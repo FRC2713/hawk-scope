@@ -30,13 +30,13 @@ unknown = "Define allowed cross-robot match resolutions and their shared request
 id = 3
 type = "story"
 title = "Import Hoot runs and preserve replay boundaries"
-description = "Extend the common decoder/import pipeline from stories 1-2 for Hoot native multi-bus run folders, retained folder provenance, match association, separate replays and flat-file evidence/manual fallback. Support sessions without WPILog and preserve recording clocks for later alignment."
-verify = "Import named real intact multi-bus, replay and ambiguous flat-file fixtures through the shared pipeline; compare expected recordings, session destinations, provenance and raw observations, including a session without WPILog."
+description = "Extend the common decoder/import pipeline from stories 1-2 for Hoot native multi-bus run folders, retained folder provenance, match association, separate replays and flat-file evidence/manual fallback. Support sessions without WPILog and preserve recording clocks for later alignment. Use the selected hoot-polars build's HootReader::updates plus schema to preserve supported observations; sparse exports require an explicit last-update-wins acceptance contract."
+verify = "Import named real intact multi-bus, replay and ambiguous flat-file fixtures through the shared pipeline; compare expected recordings, session destinations, provenance and raw observations, including a session without WPILog. Compare raw timestamps, types, exact values, duplicate multiplicity and source order against HootReader::updates plus schema; cover same-timestamp changed-value collisions, projection and batch boundaries. Validate alignment separately."
 covers = ["R1", "R2", "R4", "R8", "R11"]
 after = [2]
 hitl = false
 risk = "high"
-unknown = "Q5/Q48 evidence is in architecture-local-catalog/fixture-inspection.md. Trust selected hoot-polars output; verify application grouping, preservation, unsupported-signal diagnostics and packaging/licensing. No independent decoder comparison or row-count investigation is required."
+unknown = "Q5/Q48 evidence is in architecture-local-catalog/fixture-inspection.md. Use its 2026-11-11 Hoot repository handoff: row-count differences are wide versus device-grouped assembly; investigated rio sparse exports collapse 50,131 observations, including six changed-value overwrites. Pin the actual build/source identity and verify application grouping, observation preservation, unsupported-signal diagnostics and packaging/licensing. No independent decoder comparison or row-count investigation is required; historical build provenance and recovered/unsupported records limit completeness claims."
 
 [[entry]]
 id = 5

@@ -29,4 +29,4 @@ Validate headers/decoder compatibility and expected raw values; establish robot/
 
 ## Inspection results
 
-See [fixture inspection](fixture-inspection.md) for decoded observations, exact-value assertions, practice evidence and unresolved Hoot decoder differences.
+See [fixture inspection](fixture-inspection.md) for decoded observations, exact-value assertions, practice evidence and the resolved Hoot assembly differences and observation-preservation contract.

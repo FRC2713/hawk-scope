@@ -49,6 +49,18 @@ Q5 bus headers share start time 1773505450 Unix seconds and identify distinct bu
 
 Projected Q5 RobotEnable conversion produced 6,874 rio and 6,881 canivore observations. Both begin false at 446466 us and transition true at 153170966 us, false at 173485606 us and true at 177477227 us. Full transitions are in [q5-hoot-enable.json](fixture-evidence/q5-hoot-enable.json). These are decoder-specific observations, not an adopted resampling rule.
 
+## Hoot repository handoff (2026-11-11)
+
+The user-provided Hoot repository investigation resolves the physical row-count gap as wide versus device-grouped assembly. Standalone exports and both fresh and historical bigdata imports match per signal when compared using raw timestamps. This establishes adapter behavior, not a newly demonstrated decoding bug; old bigdata transformations remain historical evidence, not Hawk Scope's acceptance oracle.
+
+In the investigated rio sparse exports, existing last-update-wins behavior collapses 50,131 observations, including six changed-value overwrites. Canivore preserves all supported observations in the investigated data. These findings are fixture-specific, not a completeness guarantee for all Hoot recordings. Sparse export rows must not serve as an observation-preserving baseline.
+
+For story 2.3, use the selected hoot-polars build's `HootReader::updates` plus schema as the observation-preservation contract. Compare each signal's raw timestamps, declared types, exact values, duplicate multiplicity and source order through import, storage and raw queries. Preserve same-timestamp updates and their order, including changed-value collisions. Exercise projection and different batch boundaries so neither silently drops or reorders supported observations. Validate alignment separately; aligned timestamps and assembled row counts are not substitutes for raw observation comparisons. Any sparse export path requires an explicitly last-update-wins acceptance contract and must not be described as preserving every observation.
+
+The Hoot repository handoff reports a corrected adapter contract and synthetic regressions for duplicates, collisions, projection and batching, with decoder behavior unchanged. Formatting, tests (65 passed), Clippy and package listing passed there; package/source scans found no private data or unexpected assets. These are upstream reported checks, not Hawk Scope verification. No upstream changes were committed; original recordings and existing imported libraries were untouched. Record the actual selected build/source identity rather than assuming these uncommitted changes are present in a released dependency. Historical build provenance remains incompletely attestable, and unsupported records and recovered tails limit completeness claims.
+
+Private investigation report (local, temporary evidence; not a portable fixture or release prerequisite): `C:/Users/wtoth/AppData/Local/Temp/hoot-investigation-208ee7071f2e4c61a135086aafd6080d/investigation-report.txt`. The handoff identifies reproduction commands, artifact hashes, options, first divergences and verification in that report. This summary records the supplied handoff without copying private investigation artifacts into the repository.
+
 ## Existing importer cross-check
 
 The existing bigdata binary imported all three Q5 files into an isolated library with no failed/skipped files, under 2026marea/qm5. [Source inspection](fixture-evidence/bigdata-q5-sources.json) reports 10,342 WPILog rows, 158,029 rio rows and 779,957 canivore rows. Those differ from standalone Hoot sparse timestamp counts. Use the selected decoder output as the integration baseline; these different physical counts are not interchangeable and need no separate decoder investigation here.
@@ -61,5 +73,5 @@ The old importer automatically estimated enable-edge offsets of 33,931,064 us fo
 - Hoot inspection: `../hoot-polars/target/release/hoot-polars.exe info <input> --json --semantic-stats`. Projection: `convert <input> <temporary-output> --signal RobotEnable`.
 - [Tool hashes](fixture-evidence/tool-hashes.json) identify the binaries/reader used, not approved dependency pins. Source hashes are in the candidate manifest and WPILog observations.
 - Framing and types follow the [WPILib format specification](https://raw.githubusercontent.com/wpilibsuite/allwpilib/main/datalog/doc/datalog.adoc).
-- Before Hoot acceptance: verify preservation of the selected library output, expose its unsupported-signal diagnostics, verify application grouping decisions and validate packaged library integration on all targets. Decoder revalidation is out of scope.
+- Before Hoot acceptance: verify preservation against `HootReader::updates` plus schema using the handoff contract above, expose its unsupported-signal diagnostics, verify application grouping decisions and validate packaged library integration on all targets. Decoder revalidation is out of scope.
 - Application read-only enforcement, crash recovery and platform packaging were not tested here. REV remains deferred indefinitely.
