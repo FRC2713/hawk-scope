@@ -57,3 +57,15 @@ This pass found one further issue: a new result inherited the previous table's s
 The final build was launched for its targeted native recheck, but Computer Use reported a physical Escape interruption before its state was observed. Automation stopped immediately. Native verification of this last scroll correction remains pending; the passed cases above refer to the preceding build. The implementation plan remains in review, separate from the user's authorization to commit the work.
 
 Timeout, indeterminate import outcomes, and hiding an actively running import remain covered by automated state/process checks rather than this native run. No screen-reader, all-scaling, clean-host packaging, or broader human Story 2.1 acceptance claim is made.
+
+## Catalog tree refinement
+
+The subsequent user request replaces the left Robot selector/session table with robot/season branches and session leaves. Search and Refresh occupy one compact row. Field and result tables use plain labels with native table selection instead of embedded selectable buttons. Explicit import reveal expands the correct branch without hiding other robots; ordinary branch collapse and navigation preserve the inspector and SQL.
+
+Windows build SHA-256: `69103F607557909F4968A82DCFA48492F8410F2418923C677EBABF1BAA5145B4`.
+
+- `cargo test --locked --features desktop --lib`: all 20 tests passed with normal parallel execution. New interaction tests cover independent robot identities, search/empty states, explicit reveal, collapse across navigation/refresh, pointer/Enter selection, and exact clipboard output. The long-name render regression checks pane bounds and header placement at 800 x 560. Existing result-scroll and outcome tests also passed.
+- Formatting, Windows build, and diff whitespace checks passed. Core/CLI/dependencies did not change; their previously passed suite was not repeated for this presentation-only refinement.
+- Parent diff inspection and a context-free BMAD quick review found no remaining issues. The review made no native-accessibility claim.
+
+Computer Use was not resumed. The new tree/flat-cell appearance and native interaction checks remain pending, as does the earlier final scroll-fix native recheck. Automated egui frame interaction/render checks are distinct from native Windows verification.

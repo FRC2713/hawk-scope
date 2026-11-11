@@ -2,16 +2,7 @@ use super::*;
 
 impl Desktop {
     pub(super) fn reconcile_selection(&mut self) {
-        if self
-            .robot_filter
-            .as_ref()
-            .is_some_and(|id| self.catalog.robot(id).is_none())
-        {
-            self.robot_filter = None;
-        }
-        let sessions = self
-            .catalog
-            .matching_sessions(self.robot_filter.as_deref(), &self.search);
+        let sessions = self.catalog.matching_sessions(&self.search);
         if self.selected_session.is_some()
             && !sessions
                 .iter()
@@ -23,7 +14,7 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|id| self.catalog.session(id).is_some())
                 {
-                    "Selected session is outside these filters. Select another session."
+                    "Selected session is outside this search. Select another session."
                 } else {
                     "Selected session is no longer available. Select another session."
                 }
@@ -31,6 +22,13 @@ impl Desktop {
             );
             self.selected_session = None;
             self.selected_field = None;
+        }
+        if self
+            .pending_tree_reveal
+            .as_ref()
+            .is_some_and(|id| !sessions.iter().any(|session| &session.id == id))
+        {
+            self.pending_tree_reveal = None;
         }
     }
 
@@ -97,51 +95,23 @@ impl Desktop {
     }
 
     fn session_list(&mut self, ui: &mut egui::Ui) {
-        let old_filter = self.robot_filter.clone();
         ui.horizontal(|ui| {
-            ui.label("Robot");
-            // Bound the selector independently of its text, leaving room for Refresh.
-            let width = (ui.available_width() - 80.0).max(60.0);
-            ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| {
-                egui::ComboBox::from_id_salt("catalog_robot")
-                    .selected_text(
-                        self.robot_filter
-                            .as_ref()
-                            .map(|id| self.catalog.robot_label(id))
-                            .unwrap_or_else(|| "All robots".into()),
-                    )
-                    .width((width - 32.0).max(40.0))
-                    .truncate()
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.robot_filter, None, "All robots");
-                        for robot in &self.catalog.robots {
-                            ui.selectable_value(
-                                &mut self.robot_filter,
-                                Some(robot.id.clone()),
-                                self.catalog.robot_label(&robot.id),
-                            );
-                        }
-                    });
-            });
-            if ui
-                .add_enabled(self.catalog_job.is_none(), egui::Button::new("Refresh"))
-                .clicked()
-            {
-                self.reload();
-            }
-        });
-        let changed = ui
-            .horizontal(|ui| {
-                ui.label("Find");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(self.catalog_job.is_none(), egui::Button::new("Refresh"))
+                    .clicked()
+                {
+                    self.reload();
+                }
                 ui.add(
                     egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Session, event or robot")
-                        .desired_width(f32::INFINITY),
-                )
-                .changed()
-            })
-            .inner;
-        if changed || old_filter != self.robot_filter {
+                        .hint_text("Find session, event or robot")
+                        .desired_width(ui.available_width()),
+                );
+            });
+        });
+        let search_changed = self.tree_search != self.search;
+        if search_changed {
             self.reconcile_selection();
         }
         if self.catalog_job.is_some() {
@@ -153,62 +123,116 @@ impl Desktop {
         if !self.loaded {
             return;
         }
+        self.tree_search.clone_from(&self.search);
         let sessions: Vec<_> = self
             .catalog
-            .matching_sessions(self.robot_filter.as_deref(), &self.search)
+            .matching_sessions(&self.search)
             .into_iter()
             .cloned()
             .collect();
-        ui.weak(format!("{} sessions", sessions.len()));
-        if sessions.is_empty() {
-            if self.catalog.sessions.is_empty() {
-                ui.label("Import a log to add a session.");
-            } else {
-                ui.label("No matching sessions.");
-                if ui.button("Clear filters").clicked() {
-                    self.robot_filter = None;
-                    self.search.clear();
-                    self.reconcile_selection();
-                }
-            }
-            return;
-        }
-        TableBuilder::new(ui)
-            .id_salt("session_table")
-            .striped(true)
-            .resizable(true)
-            .column(Column::remainder().at_least(100.0))
-            .column(Column::initial(130.0).at_least(80.0))
-            .header(22.0, |mut header| {
-                header.col(|ui| {
-                    ui.strong("Session");
-                });
-                header.col(|ui| {
-                    ui.strong("Robot / event");
-                });
+        let search = self.search.trim().to_lowercase();
+        let robots: Vec<_> = self
+            .catalog
+            .robots
+            .iter()
+            .filter(|robot| {
+                search.is_empty()
+                    || self
+                        .catalog
+                        .robot_label(&robot.id)
+                        .to_lowercase()
+                        .contains(&search)
+                    || sessions.iter().any(|session| session.robot == robot.id)
             })
-            .body(|body| {
-                body.rows(42.0, sessions.len(), |mut row| {
-                    let session = &sessions[row.index()];
-                    let selected = self.selected_session.as_ref() == Some(&session.id);
-                    row.set_selected(selected);
-                    let mut clicked = false;
-                    row.col(|ui| {
-                        clicked = ui
-                            .selectable_label(selected, session.title())
-                            .on_hover_text(&session.name)
-                            .clicked();
-                    });
-                    row.col(|ui| {
-                        ui.add(
-                            egui::Label::new(self.catalog.robot_label(&session.robot)).truncate(),
-                        );
-                        ui.add(egui::Label::new(RichText::new(session.group()).small()).truncate());
-                    });
-                    if clicked || row.response().clicked() {
-                        self.select_session(session.id.clone());
+            .map(|robot| (robot.id.clone(), self.catalog.robot_label(&robot.id)))
+            .collect();
+        if robots.is_empty() && !search.is_empty() {
+            ui.label("No matching sessions or robots.");
+            if ui.button("Clear search").clicked() {
+                self.search.clear();
+                self.reconcile_selection();
+            }
+        } else if self.catalog.sessions.is_empty() && search.is_empty() {
+            ui.label("Import a log to add a session.");
+        }
+        let reveal = self.pending_tree_reveal.clone();
+        let reveal_robot = reveal
+            .as_ref()
+            .and_then(|id| self.catalog.session(id))
+            .map(|session| session.robot.clone());
+        egui::ScrollArea::vertical()
+            .id_salt("session_tree")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (robot_id, label) in robots {
+                    // CollapsingHeader otherwise extends beyond a narrow pane, even
+                    // when the surrounding UI requests truncation.
+                    let text = egui::WidgetText::from(label.as_str()).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        (ui.available_width()
+                            - ui.spacing().indent
+                            - ui.spacing().button_padding.x)
+                            .max(0.0),
+                        egui::TextStyle::Button,
+                    );
+                    let should_reveal = reveal_robot.as_ref() == Some(&robot_id);
+                    let mut revealed = false;
+                    let branch = egui::CollapsingHeader::new(text)
+                        .id_salt(("catalog_robot", &robot_id))
+                        .open(
+                            (should_reveal || search_changed && !search.is_empty()).then_some(true),
+                        )
+                        .show(ui, |ui| {
+                            let mut empty = true;
+                            for session in
+                                sessions.iter().filter(|session| session.robot == robot_id)
+                            {
+                                empty = false;
+                                let selected = self.selected_session.as_ref() == Some(&session.id);
+                                let mut text = RichText::new(format!(
+                                    "{} · {}",
+                                    session.title(),
+                                    session.group()
+                                ));
+                                if selected {
+                                    text = text
+                                        .background_color(ui.visuals().selection.bg_fill)
+                                        .color(ui.visuals().selection.stroke.color);
+                                }
+                                let response = ui
+                                    .push_id(&session.id, |ui| {
+                                        ui.add(
+                                            egui::Label::new(text)
+                                                .truncate()
+                                                .selectable(false)
+                                                .sense(egui::Sense::click()),
+                                        )
+                                    })
+                                    .inner
+                                    .on_hover_text(format!(
+                                        "{}\n{}",
+                                        session.name,
+                                        session.group()
+                                    ));
+                                if response.clicked() {
+                                    response.request_focus();
+                                    self.select_session(session.id.clone());
+                                }
+                                if reveal.as_ref() == Some(&session.id) {
+                                    response.scroll_to_me(Some(egui::Align::Center));
+                                    revealed = true;
+                                }
+                            }
+                            if empty {
+                                ui.weak("No sessions yet.");
+                            }
+                        });
+                    if revealed && branch.fully_open() {
+                        self.pending_tree_reveal = None;
                     }
-                });
+                    branch.header_response.on_hover_text(label);
+                }
             });
     }
 
@@ -316,6 +340,7 @@ impl Desktop {
         let mut table = TableBuilder::new(ui)
             .id_salt(("field_table", &session.id, self.all_robot_fields))
             .striped(true)
+            .sense(egui::Sense::click())
             .resizable(true)
             .max_scroll_height(field_height)
             .column(Column::remainder().at_least(100.0))
@@ -340,21 +365,12 @@ impl Desktop {
                     let field = &fields[row.index()];
                     let selected = self.selected_field.as_ref() == Some(&field.key());
                     row.set_selected(selected);
-                    let mut clicked = false;
                     row.col(|ui| {
-                        clicked = ui
-                            .add(
-                                egui::Button::selectable(
-                                    selected,
-                                    RichText::new(&field.name).monospace(),
-                                )
-                                .truncate(),
-                            )
-                            .on_hover_text(&field.name)
-                            .clicked();
+                        table_value(ui, RichText::new(&field.name).monospace())
+                            .on_hover_text(&field.name);
                     });
                     row.col(|ui| {
-                        ui.add(egui::Label::new(&field.declared).truncate());
+                        table_value(ui, &field.declared);
                     });
                     if multiple_sources {
                         row.col(|ui| {
@@ -366,11 +382,12 @@ impl Desktop {
                             let name = source
                                 .map(|source| source.filename())
                                 .unwrap_or("Unavailable");
-                            let response = ui.add(egui::Label::new(name).truncate());
+                            let response = table_value(ui, name);
                             response.on_hover_text(format!("{} · {}", name, field.source));
                         });
                     }
-                    if clicked || row.response().clicked() {
+                    if row.response().clicked() {
+                        row.response().request_focus();
                         self.selected_field = Some(field.key());
                     }
                 });

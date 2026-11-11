@@ -40,11 +40,11 @@ Use {typography.body} for readable names and controls and {typography.code} wher
 
 ## Layout & Spacing
 
-Use {spacing.inherited}. A compact top row contains fixed **Catalog** and **SQL** selectors, **Import log...**, and a secondary menu. No closable document tabs, explorer tree, Analysis section, decorative cards or permanent storage footer.
+Use {spacing.inherited}. A compact top row contains fixed **Catalog** and **SQL** selectors, **Import log...**, and a secondary menu. No closable document tabs, global explorer sections, Analysis section, decorative cards or permanent storage footer.
 
 Compose the window with standard `Panel` and `CentralPanel`, resizable boundaries and local `ScrollArea`s. No custom docking or navigation framework is needed.
 
-Catalog has a resizable session-list area and an adjacent inspector. Robot filter and search sit above the list. The inspector shows session name, robot/season and event or practice context, then searchable fields. Session/source metadata and selected-field technical information expand in place.
+Catalog has a resizable robot/season -> session tree and an adjacent inspector. Search and Refresh sit above the tree; there is no separate robot filter or session table. Robot branches use ordinary disclosure arrows and readable names. Session leaves show compact event or practice context. The inspector shows the selected session and searchable fields; source metadata and field technical information expand in place.
 
 SQL uses the available width: editor above results, separated by a resizable boundary. Column headers remain visible while rows scroll; wide results scroll horizontally. Import uses a compact nonmodal window. The robot form appears within it rather than opening another window.
 
@@ -63,14 +63,14 @@ Inherit widget rounding, strokes and padding. No custom tab underline, badge sty
 | Component | Visual contract | Standard component |
 |---|---|---|
 | View controls | One row; {components.selection} identifies Catalog or SQL. | Selectable controls, Button, menu |
-| Session browser | Compact rows with readable session name, robot/season and event context; filter/search above. | TableBuilder, ComboBox, TextEdit |
+| Session browser | Robot/season branches with plain selectable session leaves and compact event context; search above. No framed button per entry. | CollapsingHeader, Label, ScrollArea, TextEdit |
 | Session inspector | One session heading and compact context; secondary metadata disclosed. | Label, CollapsingHeader, ScrollArea |
-| Field browser | Compact Name/Type rows; source disambiguation where needed, normal selected-row treatment. | TableBuilder, ComboBox, TextEdit |
+| Field browser | Plain Name/Type cells; source disambiguation where needed and a selected-row highlight. No embedded action button per name. | TableBuilder, Label, ComboBox, TextEdit |
 | Field inspector | Selected name, declared type and source first; Use in SQL beside technical disclosure. | Label, Button, CollapsingHeader |
 | Import window | Nonmodal; filename, size, robot selector and actions; status replaces ready controls while running. | Window, ComboBox, Button |
 | Robot form | Labeled name, season and optional team inputs, inline in import; validation beside retained values. | TextEdit, Button |
 | SQL editor | Multiline code editor; ordinary Run/Cancel controls and compact status. | TextEdit (multiline/code_editor), Button |
-| Result table | Resizable columns, stable headers, virtualized rows and both-axis scrolling. Clip long previews with an ellipsis. | TableBuilder, ScrollArea |
+| Result table | Plain selectable cells, resizable columns, stable headers, virtualized rows and both-axis scrolling. Clip long previews with an ellipsis; selection uses cell highlighting rather than button frames. | TableBuilder, Label, ScrollArea |
 | Value inspector | Selected cell's column, type, encoding and full selectable value with Copy; distinguish display syntax from copied value. | Selectable text, ScrollArea, Button |
 | Details disclosure | Useful closed label; selectable technical text and copy actions when expanded. | CollapsingHeader |
 | Status | {components.status}; concise outcome and relevant recovery beside the affected operation. | Label, Spinner, Button |

@@ -239,6 +239,7 @@ fn result_table(
         let mut table = TableBuilder::new(ui)
             .id_salt("results")
             .striped(true)
+            .sense(egui::Sense::click())
             .resizable(true)
             .min_scrolled_height(40.0);
         if reset_scroll {
@@ -268,19 +269,15 @@ fn result_table(
                     for (column_index, (value, column)) in
                         data.rows[row_index].iter().zip(&data.columns).enumerate()
                     {
-                        row.col(|ui| {
+                        row.set_selected(*selected == Some((row_index, column_index)));
+                        let (_, response) = row.col(|ui| {
                             let text = preview_value(value, column);
-                            let response = ui.add(
-                                egui::Button::selectable(
-                                    *selected == Some((row_index, column_index)),
-                                    RichText::new(text).monospace(),
-                                )
-                                .truncate(),
-                            );
-                            if response.clicked() {
-                                *selected = Some((row_index, column_index));
-                            }
+                            table_value(ui, RichText::new(text).monospace());
                         });
+                        if response.clicked() {
+                            response.request_focus();
+                            *selected = Some((row_index, column_index));
+                        }
                     }
                 });
             });

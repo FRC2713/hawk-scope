@@ -267,12 +267,7 @@ impl Desktop {
             }
         }
         if let Some(id) = open_session {
-            self.robot_filter = self
-                .catalog
-                .session(&id)
-                .map(|session| session.robot.clone());
-            self.search.clear();
-            self.select_session(id);
+            self.reveal_session(id);
             self.view = View::Catalog;
             self.intake.visible = false;
         }

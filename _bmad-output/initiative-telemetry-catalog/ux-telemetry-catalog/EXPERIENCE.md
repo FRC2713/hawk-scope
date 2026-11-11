@@ -18,7 +18,7 @@ The 2026-11-11 approval replaces the explorer/document shell with two fixed view
 
 | Surface | Entry and purpose | Flow |
 |---|---|---|
-| Catalog | Initial view; robot filter, search and recent sessions; select a row to inspect. | 1, 2 |
+| Catalog | Initial view; searchable robot/season -> session tree; select a session leaf to inspect. | 1, 2 |
 | Session inspector | Adjacent to list; robot/season/event or practice context, fields, disclosed source metadata. | 1, 2 |
 | Field browser/inspector | Within Catalog; search exact source-bound fields, inspect and prepare SQL. | 2 |
 | SQL | Fixed selector or Use in SQL; one buffer and its latest completed result. | 2, 3 |
@@ -26,7 +26,7 @@ The 2026-11-11 approval replaces the explorer/document shell with two fixed view
 | Library details | Secondary menu; library/path information and copying. | 2 |
 | External CLI | Independent headless discovery/import/query against the same library. | 4 |
 
-Switching views preserves SQL, results, catalog filters, selection and scroll positions within this app session. There is no global SQL scope selector. Selecting sessions or fields never runs or changes SQL.
+Switching views preserves SQL, results, catalog search, tree expansion, selection and scroll positions within this app session. There is no global SQL scope selector. Selecting sessions or fields never runs or changes SQL.
 
 ## Voice and Tone
 
@@ -41,7 +41,7 @@ Visuals inherit {typography.body}, {typography.code}, {spacing.inherited} and {c
 | Component | Behavioral contract |
 |---|---|
 | View controls | Catalog and SQL are fixed destinations. Import is an action. Navigation neither runs work nor discards state. |
-| Session browser | Default All robots and recent sessions; initial load may select the first session. Search readable robot, season, event, match and practice names. Use recorded metadata or existing filename fallback; no practice editing yet. Preserve stable selection across refresh where possible. If later filtering/removal hides the selected session, clear the inspector and request selection rather than silently selecting another. |
+| Session browser | Robot/season branches contain recent sessions; no separate robot filter. Initial selection and Open session reveal the correct branch/leaf. Search readable robot, season, event, match and practice names and reveal matching branches. Preserve branch expansion across navigation/refresh; collapsing a branch preserves the inspector and SQL. Empty robots remain discoverable. Use recorded metadata or existing filename fallback; no practice editing yet. Preserve stable selection across refresh; if search/removal hides it, clear the inspector without substituting another session. |
 | Session inspector | Show robot/season and event/practice context once. Disclose session/recording/source IDs, filenames, original/managed paths, size, decoder and hash. Unknown metadata remains unknown. Copy exposes complete values. |
 | Field browser | Default This session; explicit All sessions for this robot broadens discovery only. Search names/types. Keep different source bindings distinct even when names match. Clear a field selection that no longer belongs to the current scope. |
 | Field inspector | Name, declared type and source first; units only if recorded. Technical details expose exact SQL relation/column, binding and metadata. Use in SQL prepares editable SQL and focuses the editor without running. |
@@ -77,7 +77,7 @@ Visuals inherit {typography.body}, {typography.code}, {spacing.inherited} and {c
 
 ## Interaction Primitives
 
-Click session/field rows to select and inspect. Use ordinary selection/focus visuals and logical Tab traversal. Enter activates focused controls. Ctrl+Enter runs only in SQL context, not through a covering form/confirmation. Escape dismisses the active form/popup without silently cancelling running work or losing entered work.
+Expand robot branches and click session leaves or field rows to inspect. Plain result cells select the exact-value inspector. Use ordinary selection/focus visuals and logical Tab traversal; data entries have no action-button frames. Enter activates focused controls. Ctrl+Enter runs only in SQL context, not through a covering form/confirmation. Escape dismisses the active form/popup without silently cancelling running work or losing entered work.
 
 Focus robot-name entry when creation starts, SQL after Use in SQL, and the invoking control when a dialog closes. Background completion retains focus. Search/forms have labels; essential inspection/recovery does not depend on hover.
 

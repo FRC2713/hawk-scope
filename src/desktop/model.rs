@@ -216,21 +216,20 @@ impl Catalog {
             robot.label()
         }
     }
-    pub fn matching_sessions(&self, robot: Option<&str>, search: &str) -> Vec<&Session> {
+    pub fn matching_sessions(&self, search: &str) -> Vec<&Session> {
         let search = search.trim().to_lowercase();
         self.sessions
             .iter()
             .filter(|session| {
-                robot.is_none_or(|robot| session.robot == robot)
-                    && format!(
-                        "{} {} {} {}",
-                        self.robot_label(&session.robot),
-                        session.title(),
-                        session.event,
-                        session.name
-                    )
-                    .to_lowercase()
-                    .contains(&search)
+                format!(
+                    "{} {} {} {}",
+                    self.robot_label(&session.robot),
+                    session.title(),
+                    session.event,
+                    session.name
+                )
+                .to_lowercase()
+                .contains(&search)
             })
             .collect()
     }

@@ -155,8 +155,9 @@ struct Desktop {
     reload_pending: bool,
     loaded: bool,
     view: View,
-    robot_filter: Option<String>,
     selected_session: Option<String>,
+    pending_tree_reveal: Option<String>,
+    tree_search: String,
     selection_message: Option<String>,
     search: String,
     field_search: String,
@@ -184,8 +185,9 @@ impl Desktop {
             reload_pending: false,
             loaded: false,
             view: View::Catalog,
-            robot_filter: None,
             selected_session: None,
+            pending_tree_reveal: None,
+            tree_search: String::new(),
             selection_message: None,
             search: String::new(),
             field_search: String::new(),
@@ -225,6 +227,11 @@ impl Desktop {
             self.all_robot_fields = false;
         }
         self.selected_session = Some(id);
+    }
+    fn reveal_session(&mut self, id: String) {
+        self.search.clear();
+        self.select_session(id.clone());
+        self.pending_tree_reveal = Some(id);
     }
     fn use_sql(&mut self, sql: String) {
         if self.query.job.is_some() {
@@ -300,12 +307,11 @@ impl Desktop {
                     self.loaded = true;
                     self.reconcile_selection();
                     if first_load
-                        && let Some(session) = self
-                            .catalog
-                            .matching_sessions(self.robot_filter.as_deref(), &self.search)
-                            .first()
+                        && let Some(session) = self.catalog.matching_sessions(&self.search).first()
                     {
-                        self.select_session(session.id.clone());
+                        let id = session.id.clone();
+                        self.select_session(id.clone());
+                        self.pending_tree_reveal = Some(id);
                     }
                     if self.intake.robot.is_empty()
                         && self.intake.outcome.is_none()
@@ -513,6 +519,15 @@ fn copy_value(ui: &mut egui::Ui, label: &str, value: &str) {
             .wrap()
             .selectable(true),
     );
+}
+
+/// Table cells own selection and keyboard interaction; labels only render data.
+fn table_value(ui: &mut egui::Ui, text: impl Into<RichText>) -> egui::Response {
+    let mut text = text.into();
+    if ui.response().has_focus() {
+        text = text.underline();
+    }
+    ui.add(egui::Label::new(text).truncate().selectable(false))
 }
 
 impl eframe::App for Desktop {

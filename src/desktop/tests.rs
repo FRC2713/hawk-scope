@@ -100,6 +100,12 @@ pub(super) fn rendered_text(mut render: impl FnMut(&mut egui::Ui)) -> String {
         },
         |ui| render(ui),
     );
+    let text = output_text(&output);
+    output.textures_delta.clear();
+    text
+}
+
+fn output_text(output: &egui::FullOutput) -> String {
     fn collect(shape: &egui::Shape, values: &mut String) {
         match shape {
             egui::Shape::Text(text) => {
@@ -115,11 +121,88 @@ pub(super) fn rendered_text(mut render: impl FnMut(&mut egui::Ui)) -> String {
         }
     }
     let mut text = String::new();
-    output.textures_delta.clear();
-    for shape in output.shapes {
+    for shape in &output.shapes {
         collect(&shape.shape, &mut text);
     }
     text
+}
+
+fn frame(
+    context: &egui::Context,
+    events: Vec<egui::Event>,
+    mut render: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    context.global_style_mut(|style| style.animation_time = 0.0);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 560.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| render(ui),
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn text_rect(output: &egui::FullOutput, text: &str) -> egui::Rect {
+    fn find(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(egui::Rect::from_min_size(shape.pos, shape.galley.size()))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, text)),
+            _ => None,
+        }
+    }
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| find(&shape.shape, text))
+        .unwrap_or_else(|| panic!("Text {text:?} not rendered:\n{}", output_text(output)))
+}
+
+fn click(
+    context: &egui::Context,
+    position: egui::Pos2,
+    mut render: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    frame(
+        context,
+        vec![
+            egui::Event::PointerMoved(position),
+            egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        &mut render,
+    );
+    frame(
+        context,
+        vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        render,
+    )
+}
+
+fn key_event(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
 }
 
 #[test]
@@ -142,26 +225,209 @@ fn session_fields_keep_exact_source_bindings_and_sql_is_explicit() {
 }
 
 #[test]
-fn catalog_filter_changes_selection_without_changing_sql() {
+fn catalog_search_changes_selection_without_changing_sql() {
     let (_directory, mut app) = app();
     app.catalog = catalog();
     app.select_session("first".into());
     app.reconcile_selection();
     assert_eq!(app.selected_session.as_deref(), Some("first"));
     app.query.sql = "SELECT 42".into();
-    app.robot_filter = Some("old_robot".into());
+    app.search = "Other".into();
     app.reconcile_selection();
     assert_eq!(app.selected_session.as_deref(), None);
     assert!(
         app.selection_message
             .as_ref()
             .unwrap()
-            .contains("outside these filters")
+            .contains("outside this search")
     );
     assert_eq!(app.query.sql, "SELECT 42");
     app.search = "nothing matches".into();
     app.reconcile_selection();
     assert!(app.selected_session.is_none());
+    assert_eq!(app.query.sql, "SELECT 42");
+}
+
+#[test]
+fn tree_branches_have_independent_identity_and_selection_is_explicit() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    app.query.sql = "SELECT 42".into();
+    let context = egui::Context::default();
+    let newer = app.catalog.robot_label("new_robot");
+    let older = app.catalog.robot_label("old_robot");
+    assert_ne!(newer, older);
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(!output_text(&output).contains("All robots"));
+    assert!(!output_text(&output).contains("Robot / event"));
+    click(&context, text_rect(&output, &newer).center(), |ui| {
+        app.catalog_view(ui)
+    });
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Practice one · Practice"));
+    assert!(!output_text(&output).contains("Other · Practice"));
+    click(&context, text_rect(&output, &older).center(), |ui| {
+        app.catalog_view(ui)
+    });
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Practice one · Practice"));
+    assert!(output_text(&output).contains("Other · Practice"));
+    click(
+        &context,
+        text_rect(&output, "Practice two · Practice").center(),
+        |ui| app.catalog_view(ui),
+    );
+    assert_eq!(app.selected_session.as_deref(), Some("second"));
+    assert!(app.pending_tree_reveal.is_none());
+    assert_eq!(app.query.sql, "SELECT 42");
+    let session_focus = context.memory(|memory| memory.focused()).unwrap();
+    app.select_session("other".into());
+    context.memory_mut(|memory| memory.request_focus(session_focus));
+    frame(&context, vec![key_event(egui::Key::Enter)], |ui| {
+        app.catalog_view(ui)
+    });
+    assert_eq!(app.selected_session.as_deref(), Some("second"));
+    assert_eq!(app.query.sql, "SELECT 42");
+}
+
+#[test]
+fn reveal_opens_once_and_collapse_survives_view_changes_and_refresh() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    app.query.sql = "SELECT 42".into();
+    app.search = "Other".into();
+    app.reveal_session("second".into());
+    assert!(app.search.is_empty());
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Practice two · Practice"));
+    assert!(output_text(&output).contains(&app.catalog.robot_label("old_robot")));
+    assert!(app.pending_tree_reveal.is_none());
+    let label = app.catalog.robot_label("new_robot");
+    click(&context, text_rect(&output, &label).center(), |ui| {
+        app.catalog_view(ui)
+    });
+    for _ in 0..3 {
+        let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+        assert!(!output_text(&output).contains("Practice two · Practice"));
+        assert!(output_text(&output).contains("Practice two\n")); // inspector stays open
+    }
+    frame(&context, vec![], |ui| app.query_view(ui));
+    app.catalog_job = Some(Job::start(5, |_| Ok(catalog())));
+    poll_until(&mut app, |app| app.catalog_job.is_none());
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(!output_text(&output).contains("Practice two · Practice"));
+    assert_eq!(app.selected_session.as_deref(), Some("second"));
+    assert_eq!(app.query.sql, "SELECT 42");
+    app.search = "two".into();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Practice two · Practice"));
+    assert!(!output_text(&output).contains("Practice one · Practice"));
+    assert!(!output_text(&output).contains(&app.catalog.robot_label("old_robot")));
+}
+
+#[test]
+fn search_matches_robot_event_and_session_and_distinguishes_empty_states() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    app.catalog.sessions[1].event = "Championship".into();
+    assert_eq!(app.catalog.matching_sessions("COMPETITION").len(), 3);
+    assert_eq!(
+        app.catalog.matching_sessions("championship")[0].id,
+        "second"
+    );
+    assert_eq!(app.catalog.matching_sessions("two")[0].id, "second");
+    app.select_session("first".into());
+    app.selected_field = Some(("source_one".into(), "f_velocity".into()));
+    app.query.sql = "SELECT 42".into();
+    app.search = "missing".into();
+    let output = rendered_text(|ui| app.catalog_view(ui));
+    assert!(output.contains("No matching sessions or robots."));
+    assert!(app.selected_session.is_none());
+    assert!(app.selected_field.is_none());
+    assert!(!output.contains("Import a log to add a session."));
+    app.search.clear();
+    app.select_session("first".into());
+    app.catalog.sessions.retain(|session| session.id != "first");
+    app.reconcile_selection();
+    assert!(
+        app.selection_message
+            .as_ref()
+            .unwrap()
+            .contains("no longer available")
+    );
+    assert!(app.selected_session.is_none());
+    assert_eq!(app.query.sql, "SELECT 42");
+    app.catalog.sessions.clear();
+    let context = egui::Context::default();
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Import a log to add a session."));
+    let label = app.catalog.robot_label("new_robot");
+    click(&context, text_rect(&output, &label).center(), |ui| {
+        app.catalog_view(ui)
+    });
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("No sessions yet."));
+    app.search = "new_robo".into();
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains(&label));
+    assert!(!output_text(&output).contains("No matching"));
+}
+
+#[test]
+fn flat_field_and_result_cells_support_pointer_and_keyboard_selection() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    app.select_session("first".into());
+    app.query.sql = "SELECT 42".into();
+    let context = egui::Context::default();
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    click(
+        &context,
+        text_rect(&output, "Drive \"velocity\"").center(),
+        |ui| app.catalog_view(ui),
+    );
+    assert_eq!(
+        app.selected_field,
+        Some(("source_one".into(), "f_velocity".into()))
+    );
+    let field_focus = context.memory(|memory| memory.focused()).unwrap();
+    app.selected_field = None;
+    context.memory_mut(|memory| memory.request_focus(field_focus));
+    frame(&context, vec![key_event(egui::Key::Enter)], |ui| {
+        app.catalog_view(ui)
+    });
+    assert_eq!(
+        app.selected_field,
+        Some(("source_one".into(), "f_velocity".into()))
+    );
+    assert_eq!(app.query.sql, "SELECT 42");
+
+    app.query.result = Some(result());
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(
+        &context,
+        text_rect(&output, "9007199254740993").center(),
+        |ui| app.query_view(ui),
+    );
+    assert_eq!(app.query.selected_cell, Some((0, 0)));
+    let cell_focus = context.memory(|memory| memory.focused()).unwrap();
+    app.query.selected_cell = None;
+    context.memory_mut(|memory| memory.request_focus(cell_focus));
+    frame(&context, vec![key_event(egui::Key::Enter)], |ui| {
+        app.query_view(ui)
+    });
+    assert_eq!(app.query.selected_cell, Some((0, 0)));
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    assert!(output_text(&output).contains("Copy exact value"));
+    let output = click(
+        &context,
+        text_rect(&output, "Copy exact value").center(),
+        |ui| app.query_view(ui),
+    );
+    assert!(output.platform_output.commands.iter().any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == "9007199254740993")));
     assert_eq!(app.query.sql, "SELECT 42");
 }
 
@@ -194,7 +460,7 @@ fn sql_replacement_protects_edits_but_not_generated_or_exported_sql() {
 fn new_intake_defaults_newest_robot_and_pending_work_survives_hiding() {
     let (_directory, mut app) = app();
     app.catalog = catalog();
-    app.robot_filter = Some("old_robot".into());
+    app.select_session("other".into());
     app.set_import("one.wpilog".into());
     assert_eq!(app.intake.robot, "new_robot");
     app.intake.robot = "old_robot".into();
@@ -389,6 +655,12 @@ fn first_refresh_reconciles_result_snapshot_without_false_staleness() {
     poll_until(&mut app, |app| app.catalog_job.is_none());
     assert!(!app.query.stale);
     assert_eq!(app.selected_session.as_deref(), Some("second"));
+    assert_eq!(app.pending_tree_reveal.as_deref(), Some("second"));
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Practice two · Practice"));
+    assert_eq!(app.search, "two");
 }
 
 #[test]
@@ -400,37 +672,26 @@ fn catalog_pane_width_stays_stable_across_repaints() {
         season: "2026".into(),
         team: "2713".into(),
     });
-    app.robot_filter = Some("long_robot".into());
+    let mut session = catalog().sessions.remove(0);
+    session.robot = "long_robot".into();
+    session.name =
+        "A practice session with a deliberately long descriptive name and event context.wpilog"
+            .into();
+    let leaf = format!("{} · {}", session.title(), session.group());
+    app.catalog.sessions.push(session);
+    app.reveal_session("first".into());
     let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
     let mut positions = vec![];
     for _ in 0..8 {
-        let mut output = context.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1160.0, 800.0),
-                )),
-                ..Default::default()
-            },
-            |ui| app.catalog_view(ui),
-        );
-        fn find(shape: &egui::Shape) -> Option<f32> {
-            match shape {
-                egui::Shape::Text(text) if text.galley.job.text == "No sessions yet." => {
-                    Some(text.pos.x)
-                }
-                egui::Shape::Vec(shapes) => shapes.iter().find_map(find),
-                _ => None,
-            }
-        }
-        positions.push(
-            output
-                .shapes
-                .iter()
-                .find_map(|shape| find(&shape.shape))
-                .unwrap(),
-        );
-        output.textures_delta.clear();
+        let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+        let inspector_x = text_rect(&output, "Fields").left();
+        let header = text_rect(&output, &app.catalog.robot_label("long_robot"));
+        assert!(text_rect(&output, "Refresh").top() < 30.0);
+        assert!(header.top() < 70.0);
+        assert!(header.right() < inspector_x);
+        assert!(text_rect(&output, &leaf).right() < inspector_x);
+        positions.push(inspector_x);
     }
     let smallest = positions.iter().copied().fold(f32::INFINITY, f32::min);
     let largest = positions.iter().copied().fold(f32::NEG_INFINITY, f32::max);
