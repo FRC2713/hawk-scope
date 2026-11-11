@@ -29,3 +29,6 @@
 !.env.example
 *.key
 *.pem
+
+/runtime/
+/hawk-library/

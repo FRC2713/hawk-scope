@@ -1,118 +1,86 @@
 ---
 name: Hawk Scope
-description: Simplified dark desktop IDE for robot telemetry and analysis.
+description: A compact native telemetry catalog and SQL tool built directly from egui components.
 status: final
-updated: 2026-11-10
-ui-system: egui/eframe with egui_plot
-token-status: provisional-mock-derived
-colors:
-  surface: '#15171B'
-  panel: '#1B1E23'
-  sidebar: '#191C21'
-  text: '#E6E8EC'
-  text-secondary: '#A4ADB9'
-  border: '#343940'
-  accent: '#A8C5F4'
-  on-accent: '#111C2B'
-  selected: '#2B3A50'
-  attention: '#EDC17C'
-  error: '#E8A2A2'
+updated: 2026-11-11
+scope: Story 2.1 desktop simplification
+ui-system: egui/eframe 0.37 with egui_extras tables
+colors: {}
 typography:
   body:
-    note: Inherit egui proportional text; mock uses system sans-serif.
+    note: Inherit egui TextStyle::Body and Button; names and ordinary labels use proportional text.
   code:
-    note: Inherit egui monospace text; mock uses system monospace.
+    note: Inherit egui TextStyle::Monospace for SQL, field paths, exact values and technical identifiers.
   heading:
-    note: Inherit egui heading role; modest hierarchy.
-rounded:
-  control: 4px
-  group: 6px
+    note: Inherit egui TextStyle::Heading sparingly for the selected session or dialog title.
+rounded: {}
 spacing:
-  compact: 8px
-  row: 12px
-  section: 24px
-  workspace: 32px
+  inherited:
+    note: Inherit egui Spacing for controls, rows, margins and separators; no product spacing scale.
 components:
-  explorer:
-    background: '{colors.sidebar}'
-  document-tab:
-    active-indicator: '{colors.accent}'
-  action:
-    background: '{colors.accent}'
-    foreground: '{colors.on-accent}'
-  import-group:
-    background: '{colors.panel}'
-    radius: '{rounded.group}'
+  selection:
+    note: Inherit egui selected and focused widget visuals; selection and keyboard focus remain distinct.
+  status:
+    note: Use normal status text and egui warning/error visuals; color never carries the state alone.
 ---
 
 ## Brand & Style
 
-Hawk Scope feels like a modern IDE made simpler: consistent navigation, identifiable working documents, restrained density, and details revealed when needed. Dark mode is sufficient for the initial design. The accepted layout supports practice, home analysis, and event-pit work.
+Hawk Scope is a small desktop tool for importing logs, finding sessions, inspecting fields and running SQL. Use egui/eframe widgets directly. Names and data lead; decoration and instructions do not compete with them. The native title bar carries the application name.
 
-Inherit egui widgets and egui_plot charts. This spine defines the product-specific composition and proposed overrides. **[ASSUMPTION] All literal tokens above are provisional values from the mockups, not individually approved design decisions.** Unspecified states inherit egui defaults pending native review.
-
-[EXPERIENCE.md](EXPERIENCE.md) owns behavior. These two spines take precedence over mocks where they conflict; an unresolved decision is not approved merely because a mock illustrates it.
+This 2026-11-11 revision supersedes the former IDE composition and provisional palette. [EXPERIENCE.md](EXPERIENCE.md) owns behavior. These two spines take precedence over visual references; [archived designs](archive/2026-11-10-ide/README.md) are historical evidence, not implementation contracts. Future capabilities remain in [deferred scope](deferred-scope.md).
 
 ## Colors
 
-Use `{colors.surface}` for the working document, `{colors.sidebar}` for the explorer, and `{colors.panel}` for bounded details. `{colors.selected}` identifies the current item; `{colors.accent}` reinforces the active document and primary action. Text uses `{colors.text}` and `{colors.text-secondary}`. Attention and error colors always accompany status words.
-
-**[ASSUMPTION] Contrast targets:** normal text at least 4.5:1; large text and meaningful controls/focus boundaries at least 3:1 against their rendered background. Decorative dividers must not be the only indication of an actionable boundary. Calculated opaque token pairs: body/surface 14.63:1, secondary/panel 7.37:1, primary-action text/background 9.76:1, text/selected 9.39:1, attention/panel 9.96:1. These checks do not verify rendered opacity, chart series, focus states, or native widget accessibility.
+Inherit egui visuals, including normal, disabled, hovered, selected, focused, warning and error states. There are no custom color overrides. Dark mode remains acceptable; a new theme system is not required. Check rendered text and focus contrast on Windows; default widgets alone are not a conformance claim.
 
 ## Typography
 
-Use `{typography.body}` for navigation, names, and metadata; `{typography.code}` for SQL, fields, filenames, and paths. `{typography.heading}` identifies the active document without dominating it. Final fonts, sizes, scaling, and minimum text size remain open. Tiny HTML review annotations are not application requirements.
+Use {typography.body} for readable names and controls and {typography.code} where exact spelling matters. Use {typography.heading} once per meaningful context. Avoid all-caps eyebrows, repeated breadcrumbs, giant counters and a second application header. Essential metadata uses ordinary readable text, not tiny annotations.
 
 ## Layout & Spacing
 
-Accepted shell: left sidebar split into independently collapsible **Catalog** and **Analysis**, main area with named document tabs, and compact storage summary. Catalog exposes robot → event → match and practice sessions. Analysis holds saved named queries. History is an independent sidebar entry outside Analysis and opens a named document tab. Advanced starts collapsed and contains the read-only Knowledge entry.
+Use {spacing.inherited}. A compact top row contains fixed **Catalog** and **SQL** selectors, **Import log...**, and a secondary menu. No closable document tabs, explorer tree, Analysis section, decorative cards or permanent storage footer.
 
-Use `{spacing.compact}` within related controls, `{spacing.row}` between rows, and `{spacing.section}` between tasks. Import review separates **Needs your decision**, **Ready to import**, and **Excluded**. Ready sessions show one summary each, with files and metadata collapsed.
+Compose the window with standard `Panel` and `CentralPanel`, resizable boundaries and local `ScrollArea`s. No custom docking or navigation framework is needed.
 
-Sidebar dimensions, splitters, persistence, minimum window size, and overflow remain open. Mock widths are illustrative. References: [catalog](mockups/key-catalog.html), [import hierarchy](mockups/key-import.html), [named query](mockups/key-query.html), [new query](mockups/key-query-new.html).
+Catalog has a resizable session-list area and an adjacent inspector. Robot filter and search sit above the list. The inspector shows session name, robot/season and event or practice context, then searchable fields. Session/source metadata and selected-field technical information expand in place.
+
+SQL uses the available width: editor above results, separated by a resizable boundary. Column headers remain visible while rows scroll; wide results scroll horizontally. Import uses a compact nonmodal window. The robot form appears within it rather than opening another window.
+
+At reduced window sizes, preserve access through resizable panes and local scrolling. Do not shrink text to make all content fit. Dimensions are implementation choices verified in the native app; there is no web breakpoint contract.
 
 ## Elevation & Depth
 
-**[ASSUMPTION]** Prefer tone, spacing, and separators over shadows. The simulated HTML window shadow is presentation scaffolding. The focused Create robot form retains the pending import visibly behind it; dialog widget styling inherits egui. Its mock shadow and dimensions remain illustrative.
+Use ordinary panels and separators. Inherit egui window frames and modal backdrops. Do not add shadows or boxed groups merely to decorate summaries.
 
 ## Shapes
 
-**[ASSUMPTION]** `{rounded.control}` for controls and `{rounded.group}` for import groups and details. Rectangular tabs and aligned rows maintain the IDE character; final styling inherits egui unless draft overrides are accepted.
+Inherit widget rounding, strokes and padding. No custom tab underline, badge style or primary-button paint scheme.
 
 ## Components
 
-| Component | Visual contract |
-|---|---|
-| Explorer section | Distinct Catalog/Analysis headers, disclosure indicators, consistent indentation. |
-| Catalog item | Robot/season and session name primary; source types and practice tags secondary. |
-| Analysis item | Saved query name and SQL type; current item uses `{colors.selected}`. |
-| Document tab | Readable identity and `{components.document-tab.active-indicator}`; avoid anonymous “Query” labels. |
-| Action | egui button baseline, explicit verb, primary colors from `{components.action.background}` and `{components.action.foreground}`. |
-| Search/input | egui baseline with associated label; placeholder supplements meaning. Robot creation groups name, season and optional team number in a focused form over the preserved import. |
-| Disclosure | Consistent indicator; meaningful summary when collapsed. |
-| Session details | Labeled metadata, source formats, practice name/tags, and compact alignment status. |
-| Import group | `{components.import-group.background}` and `{components.import-group.radius}`; destination, log count, formats, and status in summary. |
-| Status message | Plain status text; attention/error styling subordinate to the explanation. Import results pair summary counts with per-file outcomes; recovery messages sit beside retained work. |
-| SQL editor | Monospace content, named document, associated run/save controls; syntax colors provisional. |
-| Field/help panel | Robot identity, field name/type/units when known; secondary to editor. |
-| Fields & mappings | Named robot-specific tab; aligned old/new field rows, types, units, and affected sessions. [Visual reference](mockups/key-fields.html). |
-| Chart setup | Compact, on-demand controls for chart type, axes, and series beside the query's results. Reuse input styling. [Visual reference](mockups/key-query.html). |
-| Knowledge viewer | Secondary named tab; readable note with source, applicability, and inferred/confirmed labels. [Visual reference](mockups/key-knowledge.html). |
-| Result table | Clear headers and contributing robot/session context. |
-| Chart | egui_plot baseline; readable axes/units and distinguishable series. Line, scatter, and bar types share labeling conventions; series palette remains provisional. |
-| Storage summary | Compact total size and explicit folder action. |
-| History entry | Compact rows with query identity/SQL excerpt primary, timestamp/outcome/context secondary; selected execution details use existing panels. [History reference](mockups/key-history.html). |
-| Alignment preview | Offline HTML using the same color and typography roles, paired before/after overlays, visible units, recording identity, gaps/reset boundaries, offset and uncertainty. Clearly label Candidate / Not applied; evidence follows the plots. Browser report rather than a new desktop editor; illustrative [report layout](mockups/key-alignment.html). |
-
-Additional references: [focused robot creation](mockups/key-robot-create.html), [per-file import outcomes](mockups/key-import-results.html), and [separate recovery states](mockups/key-recovery.html) reuse the action, input, status and document components above.
+| Component | Visual contract | Standard component |
+|---|---|---|
+| View controls | One row; {components.selection} identifies Catalog or SQL. | Selectable controls, Button, menu |
+| Session browser | Compact rows with readable session name, robot/season and event context; filter/search above. | TableBuilder, ComboBox, TextEdit |
+| Session inspector | One session heading and compact context; secondary metadata disclosed. | Label, CollapsingHeader, ScrollArea |
+| Field browser | Compact Name/Type rows; source disambiguation where needed, normal selected-row treatment. | TableBuilder, ComboBox, TextEdit |
+| Field inspector | Selected name, declared type and source first; Use in SQL beside technical disclosure. | Label, Button, CollapsingHeader |
+| Import window | Nonmodal; filename, size, robot selector and actions; status replaces ready controls while running. | Window, ComboBox, Button |
+| Robot form | Labeled name, season and optional team inputs, inline in import; validation beside retained values. | TextEdit, Button |
+| SQL editor | Multiline code editor; ordinary Run/Cancel controls and compact status. | TextEdit (multiline/code_editor), Button |
+| Result table | Resizable columns, stable headers, virtualized rows and both-axis scrolling. Clip long previews with an ellipsis. | TableBuilder, ScrollArea |
+| Value inspector | Selected cell's column, type, encoding and full selectable value with Copy; distinguish display syntax from copied value. | Selectable text, ScrollArea, Button |
+| Details disclosure | Useful closed label; selectable technical text and copy actions when expanded. | CollapsingHeader |
+| Status | {components.status}; concise outcome and relevant recovery beside the affected operation. | Label, Spinner, Button |
+| Loss confirmation | Only for genuine SQL loss or interruption of active work. | Modal |
 
 ## Do's and Don'ts
 
 | Do | Don't |
 |---|---|
-| Distinguish navigation, actions, and disclosures consistently. | Reuse bare labels for unrelated menu/popup/navigation behavior. |
-| Keep query identity visible. | Show an anonymous editor with unclear origin. |
-| Show grouping summaries before file details. | Expand all files, warnings, and edit controls at once. |
-| Keep saved analyses separate from exploratory history. | Add every execution to Analysis. |
-| Keep source and uncertainty labels explicit. | Imply synchronization through shared grouping or color. |
-
+| Put actions beside their object and preserve selection. | Repeat navigation or add buttons to every field row. |
+| Show useful names and essentials first. | Lead with UUIDs, paths, hashes or explanatory paragraphs. |
+| Use standard components and restrained spacing. | Recreate an IDE shell or elaborate design system. |
+| Expose exact values and state in text. | Hide truncation or make essential inspection hover-only. |

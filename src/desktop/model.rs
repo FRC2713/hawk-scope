@@ -1,0 +1,341 @@
+use crate::core::{
+    Control, Error, Library, Result,
+    query::{Limits, QueryResult},
+};
+use serde_json::Value;
+
+#[derive(Clone, Debug)]
+pub struct Robot {
+    pub id: String,
+    pub name: String,
+    pub season: String,
+    pub team: String,
+}
+impl Robot {
+    pub fn label(&self) -> String {
+        format!("{} / {}", self.name, self.season)
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub id: String,
+    pub robot: String,
+    pub kind: String,
+    pub event: String,
+    pub number: String,
+    pub match_type: String,
+    pub name: String,
+}
+impl Session {
+    pub fn title(&self) -> String {
+        if self.kind == "match" {
+            let kind = match self.match_type.as_str() {
+                "2" => "Qualification",
+                "3" => "Elimination",
+                _ => "Match",
+            };
+            format!("{kind} {}", self.number)
+        } else {
+            self.name
+                .strip_suffix(".wpilog")
+                .unwrap_or(&self.name)
+                .to_owned()
+        }
+    }
+    pub fn group(&self) -> &str {
+        if self.kind == "match" {
+            &self.event
+        } else {
+            "Practice"
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub id: String,
+    pub session: String,
+    pub recording: String,
+    pub original: String,
+    pub retained: String,
+    pub bytes: u64,
+    pub observations: String,
+    pub hash: String,
+    pub decoder: String,
+}
+impl Source {
+    pub fn filename(&self) -> &str {
+        self.original
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&self.original)
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub robot: String,
+    pub source: String,
+    pub name: String,
+    pub declared: String,
+    pub column: String,
+    pub metadata: String,
+}
+#[derive(Clone, Default)]
+pub struct Catalog {
+    pub robots: Vec<Robot>,
+    pub sessions: Vec<Session>,
+    pub sources: Vec<Source>,
+    pub fields: Vec<Field>,
+    pub snapshot: String,
+}
+impl Catalog {
+    pub fn load(library: &Library, control: &Control) -> Result<Self> {
+        if !library.root.join("catalog.sqlite").exists() {
+            return Ok(Self::default());
+        }
+        let snapshot = library.snapshot(control)?;
+        let read = |sql: &str| -> Result<QueryResult> {
+            let r = snapshot.execute(
+                sql,
+                Limits {
+                    rows: 1_000_000,
+                    bytes: 64 * 1024 * 1024,
+                },
+                control,
+            )?;
+            if !r.complete {
+                return Err(Error::new(
+                    "catalog_limit",
+                    "Catalog is too large to display completely. Use CLI discovery to inspect it.",
+                ));
+            }
+            Ok(r)
+        };
+        let robots =
+            read("SELECT id,name,season,team FROM catalog.robots ORDER BY created_sequence DESC")?
+                .rows
+                .into_iter()
+                .map(|r| Robot {
+                    id: text(&r[0]),
+                    name: text(&r[1]),
+                    season: text(&r[2]),
+                    team: text(&r[3]),
+                })
+                .collect();
+        let session_rows = read(
+            "SELECT id, robot_id, kind, event, match_number, match_type, name
+             FROM catalog.sessions ORDER BY modified_sequence DESC",
+        )?;
+        let sessions = session_rows
+            .rows
+            .into_iter()
+            .map(|row| Session {
+                id: text(&row[0]),
+                robot: text(&row[1]),
+                kind: text(&row[2]),
+                event: text(&row[3]),
+                number: text(&row[4]),
+                match_type: text(&row[5]),
+                name: text(&row[6]),
+            })
+            .collect();
+        let source_rows = read(
+            "SELECT s.id, r.session_id, s.recording_id, s.original_path,
+                    s.retained_path, s.byte_length, s.observations, s.sha256, s.decoder
+             FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id",
+        )?;
+        let sources = source_rows
+            .rows
+            .into_iter()
+            .map(|row| Source {
+                id: text(&row[0]),
+                session: text(&row[1]),
+                recording: text(&row[2]),
+                original: text(&row[3]),
+                retained: text(&row[4]),
+                bytes: text(&row[5]).parse().unwrap_or(0),
+                observations: text(&row[6]),
+                hash: text(&row[7]),
+                decoder: text(&row[8]),
+            })
+            .collect();
+        let field_rows = read(
+            "SELECT robot_id, source_id, name, declared_type, column_name, metadata
+             FROM catalog.fields ORDER BY name, source_id",
+        )?;
+        let fields = field_rows
+            .rows
+            .into_iter()
+            .map(|row| Field {
+                robot: text(&row[0]),
+                source: text(&row[1]),
+                name: text(&row[2]),
+                declared: text(&row[3]),
+                column: text(&row[4]),
+                metadata: text(&row[5]),
+            })
+            .collect();
+        Ok(Self {
+            robots,
+            sessions,
+            sources,
+            fields,
+            snapshot: snapshot.snapshot_id.clone(),
+        })
+    }
+    pub fn robot(&self, id: &str) -> Option<&Robot> {
+        self.robots.iter().find(|r| r.id == id)
+    }
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id == id)
+    }
+    pub fn sources_for<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Source> {
+        self.sources.iter().filter(move |s| s.session == id)
+    }
+    pub fn robot_label(&self, id: &str) -> String {
+        let Some(robot) = self.robot(id) else {
+            return id.to_owned();
+        };
+        if self
+            .robots
+            .iter()
+            .filter(|other| other.name == robot.name && other.season == robot.season)
+            .count()
+            > 1
+        {
+            let mut length = robot.id.len().min(8);
+            while length < robot.id.len()
+                && self
+                    .robots
+                    .iter()
+                    .any(|other| other.id != robot.id && other.id.starts_with(&robot.id[..length]))
+            {
+                length += 1;
+            }
+            format!("{} ({})", robot.label(), &robot.id[..length])
+        } else {
+            robot.label()
+        }
+    }
+    pub fn matching_sessions(&self, robot: Option<&str>, search: &str) -> Vec<&Session> {
+        let search = search.trim().to_lowercase();
+        self.sessions
+            .iter()
+            .filter(|session| {
+                robot.is_none_or(|robot| session.robot == robot)
+                    && format!(
+                        "{} {} {} {}",
+                        self.robot_label(&session.robot),
+                        session.title(),
+                        session.event,
+                        session.name
+                    )
+                    .to_lowercase()
+                    .contains(&search)
+            })
+            .collect()
+    }
+    pub fn matching_fields(&self, session_id: &str, all_robot: bool, search: &str) -> Vec<&Field> {
+        let Some(session) = self.session(session_id) else {
+            return vec![];
+        };
+        let search = search.trim().to_lowercase();
+        self.fields
+            .iter()
+            .filter(|field| {
+                field.robot == session.robot
+                    && (all_robot
+                        || self
+                            .sources_for(session_id)
+                            .any(|source| source.id == field.source))
+                    && (field.name.to_lowercase().contains(&search)
+                        || field.declared.to_lowercase().contains(&search))
+            })
+            .collect()
+    }
+}
+impl Field {
+    pub fn key(&self) -> (String, String) {
+        (self.source.clone(), self.column.clone())
+    }
+    pub fn unit(&self) -> Option<String> {
+        let metadata: Value = serde_json::from_str(&self.metadata).ok()?;
+        metadata
+            .get("unit")
+            .or_else(|| metadata.get("units"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+}
+pub fn text(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        _ => v.to_string(),
+    }
+}
+pub fn quoted(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+pub fn field_sql(field: &Field) -> String {
+    format!(
+        "SELECT _hs_source_time_us, {} AS \"{}\"\nFROM memory.raw.robot_{}\nWHERE _hs_source_id = {}\n  AND {} IS NOT NULL\nORDER BY _hs_source_sequence\nLIMIT 1000;",
+        field.column,
+        field.name.replace('"', "\"\""),
+        field.robot,
+        quoted(&field.source),
+        field.column
+    )
+}
+pub fn session_sql(session: &Session) -> String {
+    format!(
+        "SELECT *\nFROM memory.raw.robot_{}\nWHERE _hs_session_id = {}\nORDER BY _hs_source_id, _hs_source_sequence\nLIMIT 100;",
+        session.robot,
+        quoted(&session.id)
+    )
+}
+pub fn bytes_label(bytes: u64) -> String {
+    let n = bytes as f64;
+    if n >= 1_073_741_824.0 {
+        format!("{:.1} GiB", n / 1_073_741_824.0)
+    } else if n >= 1_048_576.0 {
+        format!("{:.1} MiB", n / 1_048_576.0)
+    } else {
+        format!("{:.1} KiB", n / 1024.0)
+    }
+}
+
+/// Formatting uses UTC explicitly; this does not infer a log's recorded date.
+pub fn utc_timestamp() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let (year, month, day) = civil_date((seconds / 86400) as i64);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+pub fn current_year() -> i32 {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        / 86400;
+    civil_date(days as i64).0
+}
+fn civil_date(days: i64) -> (i32, u32, u32) {
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    (year as i32, month as u32, day as u32)
+}

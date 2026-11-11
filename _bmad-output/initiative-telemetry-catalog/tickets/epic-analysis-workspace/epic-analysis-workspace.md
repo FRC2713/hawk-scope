@@ -22,9 +22,9 @@ An analyst can save, inspect and rerun local analyses without losing edits or co
 
 ## Done when
 
-- Named SQL tabs query all catalog data; selection only prefills editable filters.
+- Identifiable editable SQL queries all catalog data; selection only prefills editable filters. Extend the current compact Catalog/SQL design when this epic is refined; named temporary tabs and the former explorer shell are not required.
 - Explicitly saved SQL/chart configuration persists; line/scatter/bar and required interactions match current rows with repair on incompatible results.
-- History outside Analysis supports search, Open as new draft and explicit rerun without altering original executions or saved analyses.
+- History remains distinct from saved analyses and supports search, Open as new draft and explicit rerun without altering original executions or saved analyses. Its navigation placement is refined with this epic.
 - Deliver the installed offline workspace and verify save conflicts, cancellation, stale-result labels and native keyboard/scaling behavior.
 
 ## Boundaries

@@ -16,7 +16,7 @@ Verdict: **Pass for draft breakdown review; not ready for implementation.** The 
 | R3-R4 discovery and headless raw query | 2.1 baseline; 2.3-2.5 format/choice extensions; 2.6 completed discovery |
 | R5-R7 naming, catalog shell and native framework | 2.1 baseline; 2.5-2.6 complete catalog workflows; 2.11 installed acceptance |
 | R8-R9 Hoot/REV rules | 2.3-2.4 core support; 2.5 mixed review; 2.7 regeneration |
-| R10 platform delivery | 2.1 native baseline and human launch verification; 2.11 installed delivery |
+| R10 platform delivery | 2.1 Windows native baseline and human launch verification; 2.11 Windows installed handoff; Linux/macOS verification deferred to release preparation |
 | R11 retained sources and regeneration | 2.1 retention; 2.2 failure safety; 2.7 regeneration; 2.8-2.9 lifecycle |
 | R12-R14 practice metadata, import recovery and storage access | 2.2 core outcomes; 2.5 review/recovery; 2.6 discovery and storage access |
 | R15 backup/restore and retention | 2.7 regeneration prerequisite; 2.8 backup/restore; 2.9 safe reclamation |

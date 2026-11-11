@@ -1,5 +1,7 @@
 # UX update adversarial gate
 
+> Historical UX handoff review from 2026-11-10. This gate records the prior architecture update; it is not a review of the 2026-11-11 desktop redesign or a runtime acceptance result. The [current UX contract](../../ux-telemetry-catalog/ux-telemetry-catalog.md) and current Windows development/release-preparation platform policy supersede older presentation and verification-timing statements. The architecture decision rationale remains historical evidence.
+
 Verdict: PASS; no pair of compliant implementations was found that creates a new ungoverned cross-feature semantic divergence.
 
 Attempted competing implementations:

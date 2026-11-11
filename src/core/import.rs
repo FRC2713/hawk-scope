@@ -1,0 +1,423 @@
+use super::*;
+use duckdb::{appender_params_from_iter, params, types::Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::{File, OpenOptions},
+    io::{Read, Write},
+};
+use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
+pub const DECODER: &str = "wpilog-polars@fb2a65bae3a825692f5dfb43dd1f102385208977";
+#[derive(Debug, Serialize)]
+pub struct ImportOutcome {
+    pub status: String,
+    pub source_id: String,
+    pub robot_id: String,
+    pub observations: i64,
+}
+struct Field {
+    id: String,
+    entry: u32,
+    lifecycle: i64,
+    name: String,
+    declared: String,
+    metadata: String,
+    sql_type: &'static str,
+}
+fn sql_type(t: &str) -> &'static str {
+    match t {
+        "boolean" => "BOOLEAN",
+        "int64" => "BIGINT",
+        "float" => "FLOAT",
+        "double" => "DOUBLE",
+        "string" | "json" => "VARCHAR",
+        "boolean[]" => "BOOLEAN[]",
+        "int64[]" => "BIGINT[]",
+        "float[]" => "FLOAT[]",
+        "double[]" => "DOUBLE[]",
+        "string[]" => "VARCHAR[]",
+        _ => "BLOB",
+    }
+}
+pub fn decode_value(r: &DataLogRecord<'_>, t: &str) -> Result<Value> {
+    Ok(match t {
+        "boolean" => Value::Boolean(r.get_boolean()?),
+        "int64" => Value::BigInt(r.get_integer()?),
+        "float" => Value::Float(r.get_float()?),
+        "double" => Value::Double(r.get_double()?),
+        "string" | "json" => Value::Text(r.get_string()),
+        "boolean[]" => Value::List(
+            r.get_boolean_array()
+                .into_iter()
+                .map(Value::Boolean)
+                .collect(),
+        ),
+        "int64[]" => Value::List(
+            r.get_integer_array()?
+                .into_iter()
+                .map(Value::BigInt)
+                .collect(),
+        ),
+        "float[]" => Value::List(r.get_float_array()?.into_iter().map(Value::Float).collect()),
+        "double[]" => Value::List(
+            r.get_double_array()?
+                .into_iter()
+                .map(Value::Double)
+                .collect(),
+        ),
+        "string[]" => Value::List(r.get_string_array()?.into_iter().map(Value::Text).collect()),
+        _ => Value::Blob(r.data.to_vec()),
+    })
+}
+impl Library {
+    pub fn import(&self, input: &Path, robot: &str, c: &Control) -> Result<ImportOutcome> {
+        self.import_with_progress(input, robot, c, |_| Ok(()))
+    }
+    /// Progress observers can cancel or fail an operation before publication.
+    /// The observer must not start another writer operation on this library.
+    pub fn import_with_progress(
+        &self,
+        input: &Path,
+        robot: &str,
+        c: &Control,
+        mut progress: impl FnMut(ImportPhase) -> Result<()>,
+    ) -> Result<ImportOutcome> {
+        let original_path = std::fs::canonicalize(input)?;
+        let _life = self.lifecycle(c)?;
+        if !self.root.join("catalog.sqlite").exists() {
+            return Err(Error::new(
+                "missing_library",
+                "Create a robot before import",
+            ));
+        }
+        let source = id();
+        let staging = self.root.join("staging").join(format!("{source}.wpilog"));
+        let mut original = File::open(input)?;
+        let mut staged = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staging)?;
+        let mut hash = Sha256::new();
+        let mut length = 0i64;
+        let mut buffer = vec![0u8; 1024 * 1024];
+        loop {
+            c.check()?;
+            progress(ImportPhase::Reading)?;
+            let n = original.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            staged.write_all(&buffer[..n])?;
+            hash.update(&buffer[..n]);
+            length += n as i64;
+        }
+        staged.sync_all()?;
+        drop(staged);
+        let digest = format!("{:x}", hash.finalize());
+        let bytes = std::fs::read(&staging)?;
+        let reader = DataLogReader::new(&bytes);
+        let mut fields = Vec::<Field>::new();
+        let mut active = HashMap::new();
+        let mut observations = 0i64;
+        let mut event = String::new();
+        let mut match_number = 0i64;
+        let mut match_type = 0i64;
+        for item in reader.records()? {
+            c.check()?;
+            let record = item?;
+            if record.is_start() {
+                let s = record.get_start_data()?;
+                let index = fields.len();
+                fields.push(Field {
+                    id: id(),
+                    entry: s.entry,
+                    lifecycle: index as i64,
+                    name: s.name,
+                    declared: s.type_name.clone(),
+                    metadata: s.metadata,
+                    sql_type: sql_type(&s.type_name),
+                });
+                active.insert(s.entry, index);
+            } else if record.is_finish() {
+                active.remove(&record.get_finish_entry()?);
+            } else if !record.is_control() {
+                let f = &fields[*active.get(&record.entry).ok_or_else(|| {
+                    Error::new(
+                        "decode",
+                        format!("Observation references inactive entry {}", record.entry),
+                    )
+                })?];
+                let value = decode_value(&record, &f.declared)?;
+                i64::try_from(record.timestamp)
+                    .map_err(|_| Error::new("decode", "Timestamp exceeds signed microseconds"))?;
+                if f.name.ends_with("/EventName") {
+                    if let Value::Text(v) = &value {
+                        if !v.is_empty() {
+                            event = v.clone()
+                        }
+                    }
+                }
+                if f.name.ends_with("/MatchNumber") {
+                    if let Value::BigInt(v) = value {
+                        if v > 0 {
+                            match_number = v
+                        }
+                    }
+                }
+                if f.name.ends_with("/MatchType") {
+                    if let Value::BigInt(v) = value {
+                        if v > 0 {
+                            match_type = v
+                        }
+                    }
+                }
+                observations += 1;
+            }
+        }
+        progress(ImportPhase::Prepared)?;
+        let _writer = self.writer(c)?;
+        c.check()?;
+        let conn = self.connect(false)?;
+        let exists: i64 = conn.query_row(
+            "SELECT count(*) FROM catalog.robots WHERE id=?",
+            [robot],
+            |r| r.get(0),
+        )?;
+        if exists != 1 {
+            return Err(Error::new(
+                "missing_entity",
+                "Destination robot does not exist; list catalog robots",
+            ));
+        }
+        let prior = conn.query_row(
+            "SELECT id,robot_id,observations FROM catalog.sources WHERE sha256=? AND byte_length=?",
+            params![digest, length],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        );
+        match prior {
+            Ok((id, owner, count)) => {
+                if owner != robot {
+                    return Err(Error::new(
+                        "required_choice",
+                        format!(
+                            "Identical content already belongs to robot {owner} (source {id}); no data was published"
+                        ),
+                    ));
+                }
+                std::fs::remove_file(staging)?;
+                return Ok(ImportOutcome {
+                    status: "duplicate_skipped".into(),
+                    source_id: id,
+                    robot_id: owner,
+                    observations: count,
+                });
+            }
+            Err(duckdb::Error::QueryReturnedNoRows) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let relative = format!("originals/{source}.wpilog");
+        let retained = self.root.join(&relative);
+        promote_original(&staging, &retained)?;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&retained)?
+            .sync_all()?;
+        #[cfg(unix)]
+        File::open(self.root.join("originals"))?.sync_all()?;
+        conn.execute_batch(
+            "BEGIN; UPDATE catalog.library SET modified_sequence=modified_sequence+1;",
+        )?;
+        let result = (|| -> Result<()> {
+            progress(ImportPhase::Writing)?;
+            let session = id();
+            let recording = id();
+            conn.execute("INSERT INTO catalog.sessions SELECT ?,?,?,?,?,?,?,modified_sequence FROM catalog.library",params![session,robot,if match_number>0 && !event.is_empty(){"match"}else{"practice"},event,match_number,match_type,input.file_name().unwrap_or_default().to_string_lossy().as_ref()])?;
+            conn.execute("INSERT INTO catalog.recordings VALUES (?,?, 'WPILog source microseconds', 'unknown')",params![recording,session])?;
+            conn.execute("INSERT INTO catalog.sources SELECT ?,?,?,?,?,?,?,?,?,1,modified_sequence,?,? FROM catalog.library",params![source,robot,recording,digest,length,relative,original_path.to_string_lossy().as_ref(),DECODER,reader.get_version(),id(),observations])?;
+            for f in &fields {
+                conn.execute_batch(&format!(
+                    "ALTER TABLE telemetry.robot_{robot} ADD COLUMN f_{} {}",
+                    f.id, f.sql_type
+                ))?;
+                conn.execute(
+                    "INSERT INTO catalog.fields VALUES (?,?,?,?,?,?,?,?,?)",
+                    params![
+                        f.id,
+                        robot,
+                        source,
+                        f.entry,
+                        f.lifecycle,
+                        f.name,
+                        f.declared,
+                        format!("f_{}", f.id),
+                        f.metadata
+                    ],
+                )?;
+            }
+            let table = format!("robot_{robot}");
+            // Holding an appender for every field retains N wide sparse chunks,
+            // causing quadratic memory growth. Buffer narrow values and open only
+            // one telemetry appender at a time.
+            let mut buffers: Vec<Vec<(i64, i64, Value)>> =
+                (0..fields.len()).map(|_| Vec::new()).collect();
+            let mut controls = conn.appender_to_catalog_and_db("controls", "lake", "catalog")?;
+            let mut active = HashMap::new();
+            let mut field_index = 0;
+            let mut sequence = 0i64;
+            for (record_sequence, item) in reader.records()?.enumerate() {
+                c.check()?;
+                let record = item?;
+                let time = i64::try_from(record.timestamp)
+                    .map_err(|_| Error::new("decode", "Timestamp exceeds signed microseconds"))?;
+                if record.is_control() {
+                    controls.append_row(params![
+                        source,
+                        record_sequence as i64,
+                        time,
+                        record.data
+                    ])?;
+                    if record.is_start() {
+                        active.insert(record.get_start_data()?.entry, field_index);
+                        field_index += 1;
+                    } else if record.is_finish() {
+                        active.remove(&record.get_finish_entry()?);
+                    }
+                } else {
+                    let index = active[&record.entry];
+                    buffers[index].push((
+                        sequence,
+                        time,
+                        decode_value(&record, &fields[index].declared)?,
+                    ));
+                    if buffers[index].len() >= 8192 {
+                        flush_field(
+                            &conn,
+                            &table,
+                            &source,
+                            &fields[index],
+                            &mut buffers[index],
+                            c,
+                        )?;
+                    }
+                    sequence += 1;
+                }
+            }
+            for (field, buffer) in fields.iter().zip(&mut buffers) {
+                flush_field(&conn, &table, &source, field, buffer, c)?;
+            }
+            controls.flush()?;
+            drop(controls);
+            c.check()?;
+            progress(ImportPhase::BeforeCommit)?;
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(e);
+        }
+        let commit = conn.execute_batch("COMMIT");
+        drop(conn);
+        if let Err(e) = commit {
+            let recovered = self.connect(false).and_then(|r| {
+                r.query_row(
+                    "SELECT count(*) FROM catalog.sources WHERE id=?",
+                    [&source],
+                    |row| row.get::<_, i64>(0),
+                )
+                .map_err(Error::from)
+            });
+            match recovered {
+                Ok(1) => {}
+                Ok(0) => return Err(Error::new("publication_failed", e)),
+                _ => {
+                    return Err(Error::new(
+                        "indeterminate",
+                        format!(
+                            "Commit could not be reconciled; retain source {source} and retry import: {e}"
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(ImportOutcome {
+            status: "imported".into(),
+            source_id: source,
+            robot_id: robot.into(),
+            observations,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportPhase {
+    Reading,
+    Prepared,
+    Writing,
+    BeforeCommit,
+}
+
+fn promote_original(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let source: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+        let destination: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Both nul-terminated paths live through the call. WRITE_THROUGH waits for
+        // the filesystem move to reach storage before publishing catalog references.
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::MoveFileExW(
+                source.as_ptr(),
+                destination.as_ptr(),
+                windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    #[cfg(not(windows))]
+    std::fs::rename(from, to)?;
+    Ok(())
+}
+
+fn flush_field(
+    conn: &duckdb::Connection,
+    table: &str,
+    source: &str,
+    field: &Field,
+    buffer: &mut Vec<(i64, i64, Value)>,
+    control: &Control,
+) -> Result<()> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    let mut appender = conn.appender_with_columns_to_catalog_and_db(
+        table,
+        "lake",
+        "telemetry",
+        &[
+            "source_id",
+            "source_sequence",
+            "source_time_us",
+            &format!("f_{}", field.id),
+        ],
+    )?;
+    for (sequence, time, value) in buffer.drain(..) {
+        control.check()?;
+        appender.append_row(appender_params_from_iter([
+            Value::Text(source.to_owned()),
+            Value::BigInt(sequence),
+            Value::BigInt(time),
+            value,
+        ]))?;
+    }
+    appender.flush()?;
+    Ok(())
+}

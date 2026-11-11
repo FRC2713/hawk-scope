@@ -51,7 +51,7 @@ All supported desktop/CLI access uses the shared core and the same root identity
 
 ## Process coordination
 
-Use two fixed OS-backed lock files per library, with in-process coordination implementing the same rules. Lock-file existence is not ownership. Keep the files in place; do not unlink/replace them while the library is in use. Verify the exact lock implementation on each target before accepting it.
+Use two fixed OS-backed lock files per library, with in-process coordination implementing the same rules. Lock-file existence is not ownership. Keep the files in place; do not unlink/replace them while the library is in use. Verify the exact lock implementation on Windows for development acceptance. Verify Linux/macOS locking before release on those platforms; missing Linux/macOS evidence does not block stories or epic handoffs.
 
 | Operation | Lifecycle lock | Writer lock |
 | --- | --- | --- |

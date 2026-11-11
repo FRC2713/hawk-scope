@@ -18,6 +18,8 @@ Use egui/eframe for the desktop and egui_plot for charts for the current iterati
 
 This records the implementation direction; the existing executable is still the GPUI experiment. Dependency selection, replacing that experiment, and target-platform verification remain implementation work. Revisit the choice only if concrete product or platform needs warrant it.
 
+Subsequent implementation/UX update, 2026-11-11: the GPUI executable is retained under historical evidence and the current desktop uses egui/eframe. The [current UX contract](../ux-telemetry-catalog/ux-telemetry-catalog.md) calls for standard components, fixed Catalog/SQL views and contextual import instead of an IDE shell. egui_plot remains the chart direction for later chart stories; no chart feature is added to Story 2.1. This amendment records scope and does not claim native or packaging acceptance.
+
 ## Options considered
 
 - **egui/eframe with egui_plot — selected:** Documented numeric plotting, zoom/pan/reset, and linked axes/cursors reduce the chart interaction work expected for this product.
@@ -28,5 +30,5 @@ This records the implementation direction; the existing executable is still the 
 - UI layout, typography, styling, and workflows need explicit design effort; this choice does not automatically resolve the old project's appearance.
 - Gaps, recording boundaries, clock offsets, large-data handling, and query correctness remain application responsibilities.
 - The current GPUI UI must be replaced or isolated when production desktop implementation starts; retain reusable framework-independent fixture/query logic where appropriate.
-- Pin a compatible egui ecosystem dependency set and verify Windows, Linux, and macOS builds and launches. This decision does not waive the initiative's platform requirements.
+- Pin a compatible egui ecosystem dependency set and preserve Windows, Linux, and macOS build support. Verify Windows during development; verify Linux/macOS builds and launches during release preparation under the initiative development platform verification policy (2026-11-11).
 - Experimental GPUI JavaScript panels are not part of the chosen stack. Any later agent-authored visualization mechanism needs a separate design.

@@ -1,0 +1,4 @@
+﻿# DuckDB and the pinned decoder produce large native artifacts. Serial linking
+# avoids exhausting Windows commit/pagefile capacity during the full test build.
+[build]
+jobs = 1

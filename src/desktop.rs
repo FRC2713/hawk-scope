@@ -1,0 +1,581 @@
+mod catalog;
+mod import_ui;
+mod model;
+mod query_ui;
+
+use crate::core::{
+    Control, Error, Library, Result,
+    import::ImportOutcome,
+    query::{Limits, QueryResult},
+};
+use eframe::egui::{self, RichText};
+use egui_extras::{Column, TableBuilder};
+use model::Catalog;
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+struct Job<T> {
+    receiver: Receiver<Result<T>>,
+    control: Control,
+    handle: Option<JoinHandle<()>>,
+    started: Instant,
+}
+impl<T: Send + 'static> Job<T> {
+    fn start(seconds: u64, task: impl FnOnce(Control) -> Result<T> + Send + 'static) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let control = Control::new(Duration::from_secs(seconds));
+        let worker = control.clone();
+        let handle = std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(worker)))
+                .unwrap_or_else(|_| {
+                    Err(Error::new(
+                        "worker_failed",
+                        "Background operation stopped unexpectedly. Retry the operation.",
+                    ))
+                });
+            let _ = sender.send(result);
+        });
+        Self {
+            receiver,
+            control,
+            handle: Some(handle),
+            started: Instant::now(),
+        }
+    }
+    fn poll(&mut self) -> Option<Result<T>> {
+        match self.receiver.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Disconnected) => Some(Err(Error::new(
+                "worker_failed",
+                "Background operation disconnected. Retry the operation.",
+            ))),
+            Err(TryRecvError::Empty) => None,
+        }
+    }
+    fn cancel(&self) {
+        self.control.cancel();
+    }
+    fn cancelling(&self) -> bool {
+        self.control
+            .cancelled
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+impl<T> Drop for Job<T> {
+    fn drop(&mut self) {
+        self.control.cancel();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    Catalog,
+    Sql,
+}
+
+struct Query {
+    sql: String,
+    safe_sql: String,
+    job: Option<Job<QueryResult>>,
+    executed_sql: String,
+    result_sql: String,
+    result: Option<QueryResult>,
+    error: Option<Error>,
+    export_message: Option<Result<String>>,
+    elapsed: Option<Duration>,
+    result_time: String,
+    stale: bool,
+    selected_cell: Option<(usize, usize)>,
+    reset_result_scroll: bool,
+    focus_editor: bool,
+}
+impl Query {
+    fn new(sql: String) -> Self {
+        Self {
+            safe_sql: sql.clone(),
+            sql,
+            job: None,
+            executed_sql: String::new(),
+            result_sql: String::new(),
+            result: None,
+            error: None,
+            export_message: None,
+            elapsed: None,
+            result_time: String::new(),
+            stale: false,
+            selected_cell: None,
+            reset_result_scroll: false,
+            focus_editor: false,
+        }
+    }
+    fn dirty(&self) -> bool {
+        self.sql != self.safe_sql
+    }
+    fn replace(&mut self, sql: String) {
+        self.safe_sql = sql.clone();
+        self.sql = sql;
+        self.export_message = None;
+        self.focus_editor = true;
+    }
+}
+
+enum Mutation {
+    Created(String),
+    Imported(ImportOutcome),
+}
+
+#[derive(Default)]
+struct Intake {
+    visible: bool,
+    path: Option<PathBuf>,
+    robot: String,
+    attempt_robot: String,
+    outcome: Option<Result<ImportOutcome>>,
+    running: bool,
+    creating: bool,
+    focus_name: bool,
+    name: String,
+    season: i32,
+    team: String,
+    create_error: Option<Error>,
+}
+
+struct Desktop {
+    library: Library,
+    catalog: Catalog,
+    catalog_job: Option<Job<Catalog>>,
+    catalog_error: Option<Error>,
+    reload_pending: bool,
+    loaded: bool,
+    view: View,
+    robot_filter: Option<String>,
+    selected_session: Option<String>,
+    selection_message: Option<String>,
+    search: String,
+    field_search: String,
+    all_robot_fields: bool,
+    selected_field: Option<(String, String)>,
+    query: Query,
+    pending_sql: Option<String>,
+    mutation: Option<Job<Mutation>>,
+    intake: Intake,
+    library_details: bool,
+    closing: bool,
+    confirm_exit: bool,
+    notice: Option<String>,
+    import_trigger: Option<egui::Id>,
+    dialog_return_focus: Option<egui::Id>,
+}
+
+impl Desktop {
+    fn new(library: Library) -> Self {
+        let mut app = Self {
+            library,
+            catalog: Catalog::default(),
+            catalog_job: None,
+            catalog_error: None,
+            reload_pending: false,
+            loaded: false,
+            view: View::Catalog,
+            robot_filter: None,
+            selected_session: None,
+            selection_message: None,
+            search: String::new(),
+            field_search: String::new(),
+            all_robot_fields: false,
+            selected_field: None,
+            query: Query::new("SELECT * FROM catalog.sessions;".into()),
+            pending_sql: None,
+            mutation: None,
+            intake: Intake::default(),
+            library_details: false,
+            closing: false,
+            confirm_exit: false,
+            notice: None,
+            import_trigger: None,
+            dialog_return_focus: None,
+        };
+        app.reload();
+        app
+    }
+    fn reload(&mut self) {
+        if self.catalog_job.is_some() {
+            self.reload_pending = true;
+            return;
+        }
+        self.reload_pending = false;
+        self.catalog_error = None;
+        let library = self.library.clone();
+        self.catalog_job = Some(Job::start(120, move |control| {
+            Catalog::load(&library, &control)
+        }));
+    }
+    fn select_session(&mut self, id: String) {
+        self.selection_message = None;
+        if self.selected_session.as_ref() != Some(&id) {
+            self.selected_field = None;
+            self.field_search.clear();
+            self.all_robot_fields = false;
+        }
+        self.selected_session = Some(id);
+    }
+    fn use_sql(&mut self, sql: String) {
+        if self.query.job.is_some() {
+            self.notice =
+                Some("Wait for the query to finish, or cancel it before replacing SQL.".into());
+        } else if self.query.dirty() && self.query.sql != sql {
+            self.pending_sql = Some(sql);
+        } else {
+            self.query.replace(sql);
+            self.view = View::Sql;
+        }
+    }
+    fn pick_import(&mut self) {
+        if self.mutation.is_some() {
+            self.intake.visible = true;
+            return;
+        }
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("WPILog", &["wpilog"])
+            .pick_file()
+        {
+            self.set_import(path);
+        }
+    }
+    fn set_import(&mut self, path: PathBuf) {
+        if self.mutation.is_some() {
+            self.notice = Some("Wait for the current import or robot creation to finish before choosing another file.".into());
+            self.intake.visible = true;
+            return;
+        }
+        self.intake = Intake {
+            visible: true,
+            path: Some(path),
+            robot: self
+                .catalog
+                .robots
+                .first()
+                .map(|r| r.id.clone())
+                .unwrap_or_default(),
+            season: model::current_year(),
+            ..Default::default()
+        };
+    }
+    fn any_busy(&self) -> bool {
+        self.catalog_job.is_some() || self.mutation.is_some() || self.query.job.is_some()
+    }
+    fn user_work_running(&self) -> bool {
+        self.mutation.is_some() || self.query.job.is_some()
+    }
+    fn cancel_all(&self) {
+        if let Some(job) = &self.catalog_job {
+            job.cancel();
+        }
+        if let Some(job) = &self.mutation {
+            job.cancel();
+        }
+        if let Some(job) = &self.query.job {
+            job.cancel();
+        }
+    }
+    fn poll(&mut self) {
+        if let Some(result) = self.catalog_job.as_mut().and_then(Job::poll) {
+            self.catalog_job = None;
+            match result {
+                Ok(catalog) => {
+                    let first_load = !self.loaded;
+                    self.query.stale = self
+                        .query
+                        .result
+                        .as_ref()
+                        .is_some_and(|result| result.snapshot_id != catalog.snapshot);
+                    self.catalog = catalog;
+                    self.loaded = true;
+                    self.reconcile_selection();
+                    if first_load
+                        && let Some(session) = self
+                            .catalog
+                            .matching_sessions(self.robot_filter.as_deref(), &self.search)
+                            .first()
+                    {
+                        self.select_session(session.id.clone());
+                    }
+                    if self.intake.robot.is_empty()
+                        && self.intake.outcome.is_none()
+                        && !self.intake.running
+                    {
+                        self.intake.robot = self
+                            .catalog
+                            .robots
+                            .first()
+                            .map(|r| r.id.clone())
+                            .unwrap_or_default();
+                    }
+                }
+                Err(error) => self.catalog_error = Some(error),
+            }
+            if self.reload_pending && !self.closing {
+                self.reload();
+            }
+        }
+        if let Some(result) = self.mutation.as_mut().and_then(Job::poll) {
+            self.mutation = None;
+            match result {
+                Ok(Mutation::Created(id)) => {
+                    self.intake.robot = id;
+                    self.intake.creating = false;
+                    self.intake.create_error = None;
+                    self.intake.name.clear();
+                    self.intake.team.clear();
+                    self.reload();
+                }
+                Ok(Mutation::Imported(outcome)) => {
+                    self.intake.running = false;
+                    self.intake.outcome = Some(Ok(outcome));
+                    self.reload();
+                }
+                Err(error) => {
+                    if self.intake.running {
+                        self.intake.running = false;
+                        self.intake.outcome = Some(Err(error));
+                    } else {
+                        self.intake.create_error = Some(error);
+                    }
+                }
+            }
+        }
+        if let Some(result) = self.query.job.as_mut().and_then(Job::poll) {
+            let elapsed = self.query.job.as_ref().map(|job| job.started.elapsed());
+            self.query.job = None;
+            match result {
+                Ok(data) => {
+                    self.query.stale = self.loaded && data.snapshot_id != self.catalog.snapshot;
+                    self.query.elapsed = elapsed;
+                    self.query.result_sql = self.query.executed_sql.clone();
+                    self.query.result_time = model::utc_timestamp();
+                    self.query.result = Some(data);
+                    self.query.error = None;
+                    self.query.selected_cell = None;
+                    self.query.reset_result_scroll = true;
+                }
+                Err(error) => self.query.error = Some(error),
+            }
+        }
+    }
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.view, View::Catalog, "Catalog");
+                ui.selectable_value(&mut self.view, View::Sql, "SQL");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.menu_button("More", |ui| {
+                        if ui.button("Library details…").clicked() {
+                            self.library_details = true;
+                            ui.close();
+                        }
+                    });
+                    let label = if self.intake.running {
+                        "Importing…"
+                    } else if self.intake.outcome.is_some() {
+                        "Import result…"
+                    } else {
+                        "Import log…"
+                    };
+                    let response = ui.push_id("import_trigger", |ui| ui.button(label)).inner;
+                    self.import_trigger = Some(response.id);
+                    if response.clicked() {
+                        if self.intake.path.is_some() {
+                            self.intake.visible = true;
+                        } else {
+                            self.pick_import();
+                        }
+                    }
+                });
+            });
+            if let Some(message) = self.notice.clone() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(message);
+                    if ui.small_button("Dismiss").clicked() {
+                        self.notice = None;
+                    }
+                });
+            }
+            if self.closing {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Stopping work before closing…");
+                });
+            }
+        });
+    }
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.pending_sql.is_some() {
+            let response = egui::Modal::new(egui::Id::unique("replace_sql")).show(ctx, |ui| {
+                ui.heading("Replace SQL?");
+                ui.label("Your edited SQL has not been exported.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.pending_sql = None;
+                    }
+                    if ui.button("Replace SQL").clicked() {
+                        if let Some(sql) = self.pending_sql.take() {
+                            self.query.replace(sql);
+                            self.view = View::Sql;
+                        }
+                    }
+                });
+            });
+            if response.should_close() {
+                self.pending_sql = None;
+            }
+            if self.pending_sql.is_none() && self.view != View::Sql {
+                if let Some(id) = self.dialog_return_focus.take() {
+                    ctx.memory_mut(|memory| memory.request_focus(id));
+                }
+            }
+        }
+        if self.confirm_exit {
+            let response = egui::Modal::new(egui::Id::unique("close_app")).show(ctx, |ui| {
+                ui.heading("Close Hawk Scope?");
+                if self.query.dirty() {
+                    ui.label("Your edited SQL has not been exported.");
+                }
+                if self.user_work_running() {
+                    ui.label("Running work will be cancelled before closing.");
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Keep working").clicked() {
+                        self.confirm_exit = false;
+                    }
+                    if ui.button("Close").clicked() {
+                        self.confirm_exit = false;
+                        self.closing = true;
+                        self.cancel_all();
+                    }
+                });
+            });
+            if response.should_close() {
+                self.confirm_exit = false;
+            }
+            if !self.confirm_exit && !self.closing {
+                if let Some(id) = self.dialog_return_focus.take() {
+                    ctx.memory_mut(|memory| memory.request_focus(id));
+                }
+            }
+        }
+        egui::Window::new("Library details")
+            .open(&mut self.library_details)
+            .show(ctx, |ui| {
+                copy_value(ui, "Library path", &self.library.root.display().to_string());
+                ui.label(format!(
+                    "{} robots · {} sessions · {} source logs",
+                    self.catalog.robots.len(),
+                    self.catalog.sessions.len(),
+                    self.catalog.sources.len()
+                ));
+                ui.label(format!(
+                    "{} retained originals",
+                    model::bytes_label(self.catalog.sources.iter().map(|s| s.bytes).sum())
+                ));
+                copy_value(ui, "Catalog snapshot", &self.catalog.snapshot);
+            });
+    }
+}
+
+fn error_message(ui: &mut egui::Ui, title: &str, error: &Error) {
+    ui.colored_label(ui.visuals().error_fg_color, title);
+    ui.add(egui::Label::new(&error.message).wrap().selectable(true));
+    egui::CollapsingHeader::new("Error details")
+        .id_salt((title, &error.code))
+        .show(ui, |ui| {
+            ui.monospace(&error.code);
+            if let Some(details) = &error.details {
+                ui.monospace(details.to_string());
+            }
+        });
+}
+fn copy_value(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        if ui.small_button("Copy").clicked() {
+            ui.ctx().copy_text(value.to_owned());
+        }
+    });
+    ui.add(
+        egui::Label::new(RichText::new(value).monospace())
+            .wrap()
+            .selectable(true),
+    );
+}
+
+impl eframe::App for Desktop {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.query.dirty() || self.user_work_running() {
+                self.dialog_return_focus = ctx.memory(|memory| memory.focused());
+                self.confirm_exit = true;
+            } else {
+                self.closing = true;
+                self.cancel_all();
+            }
+        }
+        if self.closing {
+            self.cancel_all();
+            ctx.send_viewport_cmd(if self.any_busy() {
+                egui::ViewportCommand::CancelClose
+            } else {
+                egui::ViewportCommand::Close
+            });
+        }
+        let drops = ctx.input(|i| i.raw.dropped_files.clone());
+        if self.closing {
+            ui.disable();
+        }
+        if !self.closing && drops.len() == 1 {
+            self.set_import(drops[0].path().to_path_buf());
+        } else if drops.len() > 1 {
+            self.notice = Some("Choose one WPILog at a time.".into());
+        }
+        self.toolbar(ui);
+        match self.view {
+            View::Catalog => self.catalog_view(ui),
+            View::Sql => self.query_view(ui),
+        }
+        self.import_window(&ctx);
+        self.dialogs(&ctx);
+        if self.any_busy() || self.closing {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
+    }
+}
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        self.cancel_all();
+    }
+}
+pub fn run(library: Library) -> Result<()> {
+    eframe::run_native(
+        "Hawk Scope",
+        eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size([1160.0, 800.0])
+                .with_min_inner_size([800.0, 560.0]),
+            ..Default::default()
+        },
+        Box::new(move |_| Ok(Box::new(Desktop::new(library)))),
+    )
+    .map_err(|error| Error::new("desktop", error))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,55 +1,57 @@
-# Hawk Scope GPUI feasibility prototype
+# Hawk Scope
 
-This is a synthetic framework experiment, not production log ingestion. One executable opens a native GPUI workbench by default and dispatches CLI commands before any GUI initialization. SQLite is the spike query engine, not an architecture commitment.
+Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and optional egui desktop. Story acceptance is **incomplete** until the remaining platform and human checks in [runtime-baseline.md](docs/runtime-baseline.md) are supplied.
 
-## Reproduce
-
-Install Rustup and the native compiler prerequisites below. `rust-toolchain.toml` selects **Rust 1.96.0** with rustfmt. `Cargo.lock` locks the complete dependency graph. Direct pins are GPUI Kit 0.9.0 (GPUI pre/platform 0.3.11, component/base/assets 0.9.0), rusqlite 0.41.1 with bundled SQLite, serde 1.0.228, serde_json 1.0.145, and ctrlc 3.5.1. Rust 1.90 fails on GPUI's use of `slice_as_array`.
-
-```text
-cargo fmt --check
-cargo test --locked
-cargo build --locked
-cargo run --locked -- desktop
-cargo run --locked -- catalog
-cargo run --locked -- query "SELECT robot, session, count(*) FROM telemetry GROUP BY robot, session"
-```
-
-Use `target/debug/hawk-scope.exe` on Windows or `target/debug/hawk-scope` elsewhere to avoid Cargo build messages when scripting. Example PowerShell smoke checks:
+Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads pinned build inputs once; installed execution uses only local files:
 
 ```powershell
-./target/debug/hawk-scope.exe catalog > catalog.json
-Get-Content catalog.json | ConvertFrom-Json
-./target/debug/hawk-scope.exe query 'SELECT * FROM telemetry WHERE 0'
-./target/debug/hawk-scope.exe query 'invalid SQL'
-$LASTEXITCODE # 1
-./target/debug/hawk-scope.exe unknown
-$LASTEXITCODE # 2
-./target/debug/hawk-scope.exe query 'WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n'
-# Press Ctrl-C. JSON error kind=cancelled, exit 130.
-python tests/windows_interrupt.py # automated isolated-console CTRL_C_EVENT + recovery check
+python scripts/package_runtime.py
+cargo build --locked --no-default-features
+cargo build --locked --features desktop
 ```
 
-Successful CLI output is one JSON object with `synthetic`, `columns`, `rows`, `truncated`, `row_limit`, `byte_limit`, and `elapsed_ms`. Errors go to stderr as JSON and exit nonzero. `--help` is plain text. The Windows executable uses the console subsystem so pipes and Ctrl-C work; desktop launches may retain a console. No display is opened for CLI commands.
+Put `runtime/<platform>/` beside the executable when distributing it. Development also finds the repository's runtime directory; `HAWK_SCOPE_RUNTIME` can explicitly select an extension directory. Missing or incompatible runtime files fail with an actionable error. The SQLite extension is rebuilt with SQLite 3.54.1 because the stock 2.0.0 extension embeds vulnerable SQLite 3.38.1. See the build evidence and pins in [runtime-baseline.md](docs/runtime-baseline.md).
 
-## Workbench and fixture
+```text
+hawk-scope --library PATH robot create --name "2026 competition robot" --season 2026 --team 2713
+hawk-scope --library PATH catalog robots
+hawk-scope --library PATH import --robot ROBOT_ID source.wpilog
+hawk-scope --library PATH catalog sessions --robot ROBOT_ID
+hawk-scope --library PATH catalog sources
+hawk-scope --library PATH schema --robot ROBOT_ID
+hawk-scope --library PATH query --sql "SELECT * FROM catalog.sources"
+hawk-scope --library PATH query --file analysis.sql
+hawk-scope --library PATH runtime
+hawk-scope --library PATH desktop
+```
 
-Select a session, edit SQL, and Run. Recent queries rerun on click. Use **Slow query demo**, then **Cancel**, then **Chart fixture** to check recovery. Work is dispatched to GPUI's background executor; only one query runs at a time. History holds the last eight SQL strings in memory.
+Query also accepts stdin when neither `--sql` nor `--file` is present. `desktop` requires the desktop feature. Core/CLI builds have no GUI dependencies. The desktop supports robot creation/selection, one-file import (including file drop), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
 
-`telemetry` contains 64 deterministic rows: two robots (`alpha`, `beta`), two sessions per robot, two recordings (`A`, `B`) per session, eight samples each. Columns are `robot`, `session`, `recording`, `seq`, `time_s`, `value`, `gap`. Within each recording, raw times are `0, 0.1, 1.7, 2, 3, 3.2, 0, 0.4`; `value` is null at time 2, `gap=1` at 3.2, and the next time resets to 0. B values have +0.5 bias. Every query uses a fresh in-memory read-only fixture.
+The desktop has two fixed views: **Catalog** and **SQL**. Catalog lists sessions beside their fields and source details. Search and the robot filter only affect browsing. **Use in SQL** prepares explicit, editable SQL; the SQL view keeps one temporary buffer and its last completed result. Switching views preserves work. Export SQL writes a `.sql` file; unexported edits are protected when replacing SQL or closing the app. There is no saved-analysis or execution-history feature in this slice.
 
-The telemetry chart uses GPUI Kit `Plot`, `ScaleLinear<f64>`, one `Line` per segment, `PlotAxis`, `Grid`, and the Kit tooltip lifecycle. Return `recording`, `time_s`, `value`, `gap` (plus `robot`/`session` to disambiguate), ordered by recording and acquisition sequence. Numeric elapsed time spacing, null/gap/reset breaks, and singleton dots are preserved. B offset starts at +2 seconds and changes plotted coordinates only. Raw query rows remain unchanged. Hover within 30 pixels of a visible sample for source, value, raw time, and aligned time. A contrasting Kit Grid crosshair follows that sample. Unsupported schemas and overflowing domains show an explanation.
+**Import log** opens the native file picker and a nonmodal import window. Choose the explicit robot, or choose **Create robot…** inside its selector. New intake defaults to the newest-created robot. Closing the import window only hides it; the same top-row control reopens the pending operation or result. Running imports can be cancelled while catalog browsing and SQL remain usable. Successful and duplicate outcomes open the actual committed session after the catalog refreshes.
 
-**App viewport** Zoom +/-, Pan left/right and Reset are application-owned numeric domain controls, not native Kit zoom/pan. The separate **stock Kit LineChart** uses eight regular synthetic samples explicitly labeled by sample index, with built-in axes, dots, tooltip, grid and reference line. Toggle Grid, Curve and Reference to exercise its APIs. This point-indexed demo is not used for irregular telemetry. Scroll the workbench to see both sections and history. There is no custom canvas fallback; production decimation, linked cursors and native gesture zoom remain unimplemented.
+All command results use one JSON envelope on stdout: `api_version: 1`, `ok`, and `data` or a structured `error` with `code` and `message`. `--json` is accepted for scripts; JSON is already the default. Exit status is 0 for successful operations (including explicit result truncation), 1 for failure, 2 for invalid command arguments, and 130 for cancellation. Help/version output is plain text. A broken stdout pipe is an error and does not roll back an already committed import.
 
-Results cap at **500 rows and 1 MiB of serialized row data**, with a visible truncation flag. SQLite additionally limits individual values/SQL to 64 KiB and columns to 32. These bound result transfer, not all SQLite working memory: sorts, joins and recursive queries may consume more until cancelled. Rendered cells clip long values; the JSON CLI preserves text. The table is a simple bounded scroll container, not a production virtualized grid.
+Robot IDs are explicit, season-specific identities; optional team metadata never assigns a robot. Discovery orders robots newest-created first. Same content under the same robot is skipped even after rename. Content already belonging to another robot returns `required_choice` without publication. Original bytes are copied, hashed, flushed, and retained; external files are never modified. Failed attempts can leave unpublished staging/original files. No cleanup or deletion operation is provided.
 
-## Native build paths
+`schema` reports exact generated relations and field columns. Raw relations expose source, recording, session, robot, exact microsecond time and source observation sequence. A row represents one observation; null in another field means it was not sampled in that row. Entry reuse gets separate bindings. Unknown/custom payloads and schema observations remain binary, with their declared types and all control records retained. SQL alone selects data; desktop selection introduces no hidden predicate, alignment or filling.
 
-| Runner | CPU/target | Prerequisites |
-|---|---|---|
-| Windows 2022 | x86_64-pc-windows-msvc | Visual Studio Build Tools C++ workload, Windows SDK; Windows GPU/DirectX for GUI |
-| Ubuntu 24.04 | x86_64-unknown-linux-gnu | C/C++ tools, clang, cmake, pkg-config; ALSA, fontconfig/freetype, X11/XCB/xkbcommon, Wayland, Vulkan, OpenSSL, zstd development packages (exact apt command in workflow); display + GPU for GUI |
-| macOS 14 | aarch64-apple-darwin | Xcode command-line tools, SDK, Metal-capable desktop for GUI |
+Queries accept a single parsed SELECT/WITH statement and a documented conservative set of analytical functions in `src/core/query.rs`. The separate runtime attaches DuckLake read-only, disables extension autoload/install, restricts external access, locks configuration, and rejects indirect mutation functions. This is an application mutation boundary, not a hostile-SQL sandbox. Ordinary CTEs, joins, aggregates and windows are supported. Unsupported functions/results yield errors; cast unsupported output types explicitly. Fixed-size SQL ARRAY and nested UHUGEINT are rejected because this binding cannot encode them losslessly; WPILog arrays use supported variable-length LIST types.
 
-`.github/workflows/build.yml` configures native build/test/CLI jobs. It has not been submitted to runners as part of this local spike. This matrix is provisional and does not establish release minimum OS versions. See [the evidence report](_bmad-output/initiative-telemetry-catalog/gpui-feasibility-results.md) for observed outcomes and adoption gates.
+BIGINT/UBIGINT/HUGEINT/DECIMAL values are decimal strings, BLOB is base64, arrays follow their element encodings, null is JSON null, and nonfinite floats are `NaN`, `Infinity`, or `-Infinity`. Column order and duplicate labels are preserved. Result rows cap at 10,000 and 16 MiB by default (`--max-rows`, `--max-bytes`; maxima 1,000,000 and 64 MiB). Truncation has `complete: false` and `limit_reason`. SQL input caps at 1 MiB. Native query memory is limited to 2 GiB with four threads. The default query/discovery deadline is 120 seconds; imports allow 30 minutes (`--timeout-seconds` overrides either); writer contention waits at most five seconds and responds to cancellation. The desktop virtualizes all returned rows within the shared default limits and shows the actual truncation reason. Generated starter SQL has its own visible, editable `LIMIT`. Select a result cell to inspect its full typed/encoded value and copy the exact value; preview clipping does not alter the result.
+
+```powershell
+cargo fmt --all -- --check
+cargo test --locked --no-default-features
+cargo check --locked --features desktop
+$env:HAWK_SCOPE_Q5 = 'PRIVATE_Q5_PATH'
+$env:HAWK_SCOPE_PRACTICE = 'PRIVATE_PRACTICE_PATH'
+powershell -NoProfile -File scripts/verify-story-2-1.ps1
+```
+
+The private-fixture check fails when either required fixture is unavailable; ordinary tests mark it explicitly ignored. Private logs, runtime binaries and generated telemetry are excluded from Git. The GPUI/SQLite experiment, its lockfile, tests and original README remain independently buildable in [historical/gpui](historical/gpui/README.md). Existing architecture/UX/experiment reports remain historical evidence.
+
+Development verification policy: Windows x64 is the incremental acceptance target. Linux x64 and Apple Silicon macOS remain supported build/delivery targets; their runtime, native desktop and packaging verification is deferred to release preparation, not required for individual stories or epic handoffs. See the initiative development platform verification policy and `docs/runtime-baseline.md`.
+
+CI runs Windows on pushes and pull requests. For release preparation, manually dispatch `Native catalog builds` with `all_platforms` enabled to run the full supported matrix.

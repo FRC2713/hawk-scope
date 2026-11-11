@@ -1,30 +1,32 @@
-# UX finalization - 2026-11-10
+# UX update finalization - 2026-11-11
 
-The accepted offline-release UX is finalized in DESIGN.md and EXPERIENCE.md. Eleven reviewed HTML references were promoted to mockups; working copies remain as process history. No user-supplied imports required reconciliation.
+The user authorized replacing the implemented IDE shell and updating its BMAD design contracts. [DESIGN.md](DESIGN.md) and [EXPERIENCE.md](EXPERIENCE.md) now describe a compact egui Catalog/SQL tool. Final status records settled design direction; it does not assert implementation, native acceptance or packaging completion.
 
-## Resolved review findings
+## Reconciled decisions
 
-- R17 correction/preview: accepted offline CLI/agent candidate generation, local HTML before/after review and explicit stale-checked apply; desktop remains status/warnings only.
-- Recovery: accepted save/conflict retention, cancellation/previous-result labels, chart repair, mapping conflicts/removal, import partial success and loading/folder failure behavior.
-- Setup/history/headless reuse: eight named journeys with source requirement IDs; history entry is outside Analysis.
-- References: corrected catalog shortcut to a new draft, removed import-time practice-name/tag controls, normalized accepted-behavior annotations and promoted links.
-- Upstream reconciliation: R8/R10/R13/R14/R17 refined; R25-R30 added and UX adopted as companions. Architecture preserves stable IDs and adds AD-11/AD-12.
-- Required R23-R24 follow-on UX remains separate; it is not an offline first-release blocker.
+- Fixed Catalog/SQL views and one temporary SQL buffer replace explorer sections, Analysis draft lists and named temporary tabs.
+- Session/field inspection is adjacent to session discovery. IDs, paths, bindings and provenance are disclosed on demand; explicit Use in SQL prepares editable SQL with no hidden filters.
+- Single-file import is nonmodal. Robot creation belongs inside its selector and commits independently; cancelling import does not delete the created robot. Submitted file/robot and actual terminal outcome remain authoritative.
+- Only loss of unexported user-authored SQL and interruption of active work require confirmation. Untouched generated SQL needs no discard ceremony.
+- Exact result values, types/encodings and honest previous-result, clipping, limit and cancellation states remain required.
+- [Deferred scope](deferred-scope.md) retains later domain requirements without imposing their former screen placement. Windows is the development verification target; Linux/macOS checks belong to release preparation.
 
-## Checks performed
+The active initiative, Story 2.1, owning epic envelopes, delivery plan and architecture references now point at this scope. Historical requirement changes remain in append-only memlogs. No core/CLI/data rule was relaxed.
 
-Required distillation/extraction covered all eleven mocks, canonical decisions and initiative. Twenty component names are paired across visual/behavioral tables. Token references, requirement IDs, document paths and HTML navigation links resolve. Promoted HTML has no scripts or network assets. Structure and dependent prose passes completed; findings applied in editorial-review.md. Architecture lint and independent update gate passed.
+## Input reconciliation
 
-No browser/native rendering, runtime feature behavior or cross-platform implementation was verified in this handoff. Earlier opaque token contrast calculations do not verify native focus/chart states.
+All eleven promoted HTML mocks, working references/generator, earlier spines, review reports and handoff were inspected and moved or copied into the [superseded archive](archive/2026-11-10-ide/README.md). Each archived design/report has a historical notice; links were adjusted for its new location. The archive preserves previous decisions, including future-workflow intent and obsolete REVLOG examples, without remaining a current contract. GPUI research and library data were not touched.
 
-## Nonblocking implementation obligations
+The seven IA surfaces are spine-only in this headless update: Catalog, session inspector, field browser/inspector, SQL, import, library details and external CLI. Creative tools are off; new HTML mocks would repeat standard widgets without establishing native behavior.
 
-The literal visual tokens and inherited widget treatments are provisional starting values, not individually approved color/font specifications. Revisit during native UI implementation and verify scaling, overflow, contrast, focus, keyboard and chart alternatives on Windows/Linux/macOS. Keep the accepted composition/behavior.
+## Document checks and review
 
-Choose exact CLI/API shapes, confidence thresholds, duplicate detection, safe file-publication handling, query naming, restoration/splitter details and storage breakdown before their owning stories depend on them. Architecture separately gates storage adoption, shared query/mutation contracts, platform matrix and operational policies. AdvantageScope remains a candidate convenience, not required integration.
+The document author checked required section order, frontmatter, token references, paired component names, requirement/journey coverage, applicable states, local links and superseded-reference discoverability. [Editorial review](editorial-review.md) records the structure/prose pass and parent cross-review. Mechanical results are recorded there after execution.
 
-The proposal contains 28 offline stories and two required follow-on epics. It is not the active production ticket tree; approve the split before epic inception/refinement. The historical GPUI spike and its status were left unchanged. No code, benchmarks or implementation tests were run as part of this documentation handoff. No commit was possible because the workspace is not a Git repository.
+Parent cross-review found two useful implementation checks: preserve columns for successful zero-row queries; allow initial first-session selection but clear an inspector when later filtering/removal hides its selection. These are explicit in EXPERIENCE.md and handed to the implementation owner.
 
-## Subsequent epic inception
+No optional multi-lens reviewer dispatch or new user-input reconciliation was needed. No new product decision remains open in this update.
 
-2026-11-10: User approved the split/order. Six active epic envelopes now exist (IDs 2-7); refinement precedes executable story creation. Historical GPUI spike moved to standalone backlog preserving built/review status. No builds started.
+## Evidence limits
+
+This is document verification. The implementation owner and parent own Rust tests and native Windows evidence in the [desktop implementation plan](../plan-simplify-desktop.md). Neither archived approval statements nor this finalization establish screen-reader conformance, human usability acceptance, clean-host packaging or Linux/macOS verification. Future capabilities need presentation refinement in their owning stories.

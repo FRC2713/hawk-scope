@@ -1,0 +1,431 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn reconcile_selection(&mut self) {
+        if self
+            .robot_filter
+            .as_ref()
+            .is_some_and(|id| self.catalog.robot(id).is_none())
+        {
+            self.robot_filter = None;
+        }
+        let sessions = self
+            .catalog
+            .matching_sessions(self.robot_filter.as_deref(), &self.search);
+        if self.selected_session.is_some()
+            && !sessions
+                .iter()
+                .any(|session| Some(&session.id) == self.selected_session.as_ref())
+        {
+            self.selection_message = Some(
+                if self
+                    .selected_session
+                    .as_ref()
+                    .is_some_and(|id| self.catalog.session(id).is_some())
+                {
+                    "Selected session is outside these filters. Select another session."
+                } else {
+                    "Selected session is no longer available. Select another session."
+                }
+                .into(),
+            );
+            self.selected_session = None;
+            self.selected_field = None;
+        }
+    }
+
+    pub(super) fn catalog_view(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::left("sessions")
+            .resizable(true)
+            .default_size(360.0)
+            .size_range(240.0..=600.0)
+            .show(ui, |ui| self.session_list(ui));
+        egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(error) = &self.catalog_error {
+                error_message(ui, "Could not load catalog", error);
+                if self.loaded {
+                    ui.weak("Showing the last loaded catalog.");
+                }
+                ui.separator();
+            }
+            if !self.loaded {
+                if self.catalog_job.is_some() {
+                    ui.spinner();
+                    ui.label("Loading catalog…");
+                }
+                return;
+            }
+            let Some(session) = self
+                .selected_session
+                .as_ref()
+                .and_then(|id| self.catalog.session(id))
+                .cloned()
+            else {
+                ui.label(if let Some(message) = &self.selection_message {
+                    message.as_str()
+                } else if self.catalog.sessions.is_empty() {
+                    "No sessions yet."
+                } else {
+                    "Select a session."
+                });
+                return;
+            };
+            egui::ScrollArea::vertical()
+                .id_salt(("session_details", &session.id))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(session.title());
+                        let response = ui.add_enabled(
+                            self.query.job.is_none(),
+                            egui::Button::new("Use session in SQL"),
+                        );
+                        if response.clicked() {
+                            self.dialog_return_focus = Some(response.id);
+                            self.use_sql(model::session_sql(&session));
+                        }
+                    });
+                    ui.label(format!(
+                        "{} · {}",
+                        self.catalog.robot_label(&session.robot),
+                        session.group()
+                    ));
+                    self.session_details(ui, &session);
+                    ui.separator();
+                    self.fields(ui, &session);
+                });
+        });
+    }
+
+    fn session_list(&mut self, ui: &mut egui::Ui) {
+        let old_filter = self.robot_filter.clone();
+        ui.horizontal(|ui| {
+            ui.label("Robot");
+            // Bound the selector independently of its text, leaving room for Refresh.
+            let width = (ui.available_width() - 80.0).max(60.0);
+            ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| {
+                egui::ComboBox::from_id_salt("catalog_robot")
+                    .selected_text(
+                        self.robot_filter
+                            .as_ref()
+                            .map(|id| self.catalog.robot_label(id))
+                            .unwrap_or_else(|| "All robots".into()),
+                    )
+                    .width((width - 32.0).max(40.0))
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.robot_filter, None, "All robots");
+                        for robot in &self.catalog.robots {
+                            ui.selectable_value(
+                                &mut self.robot_filter,
+                                Some(robot.id.clone()),
+                                self.catalog.robot_label(&robot.id),
+                            );
+                        }
+                    });
+            });
+            if ui
+                .add_enabled(self.catalog_job.is_none(), egui::Button::new("Refresh"))
+                .clicked()
+            {
+                self.reload();
+            }
+        });
+        let changed = ui
+            .horizontal(|ui| {
+                ui.label("Find");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text("Session, event or robot")
+                        .desired_width(f32::INFINITY),
+                )
+                .changed()
+            })
+            .inner;
+        if changed || old_filter != self.robot_filter {
+            self.reconcile_selection();
+        }
+        if self.catalog_job.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Loading…");
+            });
+        }
+        if !self.loaded {
+            return;
+        }
+        let sessions: Vec<_> = self
+            .catalog
+            .matching_sessions(self.robot_filter.as_deref(), &self.search)
+            .into_iter()
+            .cloned()
+            .collect();
+        ui.weak(format!("{} sessions", sessions.len()));
+        if sessions.is_empty() {
+            if self.catalog.sessions.is_empty() {
+                ui.label("Import a log to add a session.");
+            } else {
+                ui.label("No matching sessions.");
+                if ui.button("Clear filters").clicked() {
+                    self.robot_filter = None;
+                    self.search.clear();
+                    self.reconcile_selection();
+                }
+            }
+            return;
+        }
+        TableBuilder::new(ui)
+            .id_salt("session_table")
+            .striped(true)
+            .resizable(true)
+            .column(Column::remainder().at_least(100.0))
+            .column(Column::initial(130.0).at_least(80.0))
+            .header(22.0, |mut header| {
+                header.col(|ui| {
+                    ui.strong("Session");
+                });
+                header.col(|ui| {
+                    ui.strong("Robot / event");
+                });
+            })
+            .body(|body| {
+                body.rows(42.0, sessions.len(), |mut row| {
+                    let session = &sessions[row.index()];
+                    let selected = self.selected_session.as_ref() == Some(&session.id);
+                    row.set_selected(selected);
+                    let mut clicked = false;
+                    row.col(|ui| {
+                        clicked = ui
+                            .selectable_label(selected, session.title())
+                            .on_hover_text(&session.name)
+                            .clicked();
+                    });
+                    row.col(|ui| {
+                        ui.add(
+                            egui::Label::new(self.catalog.robot_label(&session.robot)).truncate(),
+                        );
+                        ui.add(egui::Label::new(RichText::new(session.group()).small()).truncate());
+                    });
+                    if clicked || row.response().clicked() {
+                        self.select_session(session.id.clone());
+                    }
+                });
+            });
+    }
+
+    fn session_details(&self, ui: &mut egui::Ui, session: &model::Session) {
+        egui::CollapsingHeader::new("Session and source details")
+            .id_salt(&session.id)
+            .show(ui, |ui| {
+                let robot = self.catalog.robot(&session.robot);
+                if let Some(robot) = robot {
+                    if !robot.team.is_empty() {
+                        ui.label(format!("Team {}", robot.team));
+                    }
+                    copy_value(ui, "Robot ID", &robot.id);
+                }
+                copy_value(ui, "Session ID", &session.id);
+                ui.label(if session.kind == "match" {
+                    "Competition match"
+                } else {
+                    "Practice"
+                });
+                ui.weak("Raw source timestamps; recording alignment is not established.");
+                for source in self.catalog.sources_for(&session.id) {
+                    egui::CollapsingHeader::new(format!(
+                        "{} · {} · {} observations",
+                        source.filename(),
+                        model::bytes_label(source.bytes),
+                        source.observations
+                    ))
+                    .id_salt(&source.id)
+                    .show(ui, |ui| {
+                        copy_value(ui, "Original path", &source.original);
+                        copy_value(
+                            ui,
+                            "Managed original",
+                            &self
+                                .library
+                                .root
+                                .join(&source.retained)
+                                .display()
+                                .to_string(),
+                        );
+                        copy_value(ui, "Source ID", &source.id);
+                        copy_value(ui, "Recording ID", &source.recording);
+                        copy_value(ui, "SHA-256", &source.hash);
+                        copy_value(ui, "Decoder", &source.decoder);
+                    });
+                }
+            });
+    }
+
+    fn fields(&mut self, ui: &mut egui::Ui, session: &model::Session) {
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Fields");
+            let old_scope = self.all_robot_fields;
+            egui::ComboBox::from_id_salt("field_scope")
+                .selected_text(if self.all_robot_fields {
+                    "All sessions for this robot"
+                } else {
+                    "This session"
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.all_robot_fields, false, "This session");
+                    ui.selectable_value(
+                        &mut self.all_robot_fields,
+                        true,
+                        "All sessions for this robot",
+                    );
+                });
+            if old_scope != self.all_robot_fields {
+                self.selected_field = None;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Find field");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.field_search)
+                    .hint_text("Name or type")
+                    .desired_width(f32::INFINITY),
+            );
+        });
+        let fields: Vec<_> = self
+            .catalog
+            .matching_fields(&session.id, self.all_robot_fields, &self.field_search)
+            .into_iter()
+            .cloned()
+            .collect();
+        if self
+            .selected_field
+            .as_ref()
+            .is_some_and(|key| !fields.iter().any(|field| &field.key() == key))
+        {
+            self.selected_field = None;
+        }
+        ui.weak(format!("{} field bindings", fields.len()));
+        if fields.is_empty() {
+            ui.label(if self.field_search.trim().is_empty() {
+                "No recorded fields."
+            } else {
+                "No matching fields."
+            });
+            return;
+        }
+        let field_height = (ui.ctx().content_rect().height() - 380.0).clamp(120.0, 400.0);
+        let multiple_sources = fields.iter().any(|field| field.source != fields[0].source);
+        let mut table = TableBuilder::new(ui)
+            .id_salt(("field_table", &session.id, self.all_robot_fields))
+            .striped(true)
+            .resizable(true)
+            .max_scroll_height(field_height)
+            .column(Column::remainder().at_least(100.0))
+            .column(Column::initial(90.0).at_least(70.0));
+        if multiple_sources {
+            table = table.column(Column::initial(170.0).at_least(80.0));
+        }
+        table
+            .header(22.0, |mut header| {
+                for name in if multiple_sources {
+                    &["Name", "Type", "Source"][..]
+                } else {
+                    &["Name", "Type"][..]
+                } {
+                    header.col(|ui| {
+                        ui.strong(*name);
+                    });
+                }
+            })
+            .body(|body| {
+                body.rows(24.0, fields.len(), |mut row| {
+                    let field = &fields[row.index()];
+                    let selected = self.selected_field.as_ref() == Some(&field.key());
+                    row.set_selected(selected);
+                    let mut clicked = false;
+                    row.col(|ui| {
+                        clicked = ui
+                            .add(
+                                egui::Button::selectable(
+                                    selected,
+                                    RichText::new(&field.name).monospace(),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&field.name)
+                            .clicked();
+                    });
+                    row.col(|ui| {
+                        ui.add(egui::Label::new(&field.declared).truncate());
+                    });
+                    if multiple_sources {
+                        row.col(|ui| {
+                            let source = self
+                                .catalog
+                                .sources
+                                .iter()
+                                .find(|source| source.id == field.source);
+                            let name = source
+                                .map(|source| source.filename())
+                                .unwrap_or("Unavailable");
+                            let response = ui.add(egui::Label::new(name).truncate());
+                            response.on_hover_text(format!("{} · {}", name, field.source));
+                        });
+                    }
+                    if clicked || row.response().clicked() {
+                        self.selected_field = Some(field.key());
+                    }
+                });
+            });
+        if let Some(field) = fields
+            .iter()
+            .find(|field| self.selected_field.as_ref() == Some(&field.key()))
+        {
+            ui.separator();
+            ui.add(
+                egui::Label::new(RichText::new(&field.name).monospace().strong())
+                    .wrap()
+                    .selectable(true),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(&field.declared);
+                if let Some(unit) = field.unit() {
+                    ui.label(format!("Unit: {unit}"));
+                }
+                let response =
+                    ui.add_enabled(self.query.job.is_none(), egui::Button::new("Use in SQL"));
+                if response.clicked() {
+                    self.dialog_return_focus = Some(response.id);
+                    self.use_sql(model::field_sql(field));
+                }
+            });
+            if let Some(source) = self
+                .catalog
+                .sources
+                .iter()
+                .find(|source| source.id == field.source)
+            {
+                let source_session = self
+                    .catalog
+                    .session(&source.session)
+                    .map(|session| format!("{} · {}", session.title(), session.group()))
+                    .unwrap_or_default();
+                ui.add(
+                    egui::Label::new(format!("{} · {}", source.filename(), source_session)).wrap(),
+                );
+            }
+            egui::CollapsingHeader::new("Technical details")
+                .id_salt(field.key())
+                .show(ui, |ui| {
+                    copy_value(
+                        ui,
+                        "Raw relation",
+                        &format!("memory.raw.robot_{}", field.robot),
+                    );
+                    copy_value(ui, "SQL column", &field.column);
+                    copy_value(ui, "Source ID", &field.source);
+                    if !field.metadata.is_empty() {
+                        copy_value(ui, "Recorded metadata", &field.metadata);
+                    }
+                });
+        }
+    }
+}

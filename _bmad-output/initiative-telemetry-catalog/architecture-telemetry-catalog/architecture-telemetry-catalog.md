@@ -1,4 +1,4 @@
-﻿---
+---
 name: Hawk Scope telemetry catalog
 type: architecture-spine
 purpose: build-substrate
@@ -7,7 +7,7 @@ paradigm: Shared application core with interface adapters
 scope: Offline telemetry catalog, query semantics, agent knowledge and later collaboration boundaries
 status: final
 created: 2026-11-06
-updated: 2026-11-10
+updated: 2026-11-11
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30]
 sources:
   - ../initiative-telemetry-catalog.md
@@ -24,6 +24,8 @@ sources:
 ## Design Paradigm
 
 Shared application core with interface adapters. Desktop and headless CLI invoke the same application rules. Import, catalog, field mapping, alignment, knowledge, saved-analysis, history and query services belong to the core; presentation belongs to the interfaces. DuckLake is the selected starting backend; integration contracts and production validation remain gated.
+
+Presentation update, 2026-11-11: the current [UX spines](../ux-telemetry-catalog/ux-telemetry-catalog.md) replace the former IDE shell with fixed Catalog/SQL views, a single temporary SQL buffer and contextual nonmodal import. Use standard egui components directly. This changes adapter composition, not AD-1 through AD-12, persisted records or shared CLI/query behavior. Charts, saved analyses/history, mappings/alignment and knowledge remain in their owning later stories; the [deferred UX register](../ux-telemetry-catalog/deferred-scope.md) preserves their behavioral requirements without requiring their old navigation now. Windows development verification and release-preparation Linux/macOS verification remain the platform policy.
 
 ## Invariants & Rules
 
@@ -130,7 +132,7 @@ Store knowledge, saved SQL/chart analyses and query execution history as applica
 
 ## Delivery and Structural Seed
 
-Use the accepted egui/eframe and egui_plot framework direction. Exact compatible dependency pins belong to platform setup, before implementation; the existing GPUI executable is an experiment. Deliver and verify desktop launch and core CLI behavior on Windows, Linux and macOS from the beginning. One binary is preferred, not required. No migration from bigdata is required.
+Use the accepted egui/eframe and egui_plot framework direction. Exact compatible dependency pins belong to platform setup, before implementation; the existing GPUI executable is an experiment. Maintain Windows x64, Linux x64 and Apple Silicon macOS build support from the beginning. Verify Windows desktop and CLI incrementally; Linux/macOS execution and packaging verification are deferred to release preparation under the initiative development platform verification policy. One binary is preferred, not required. No migration from bigdata is required.
 
 The local application owns retained originals, regenerable telemetry, catalog/interpretation metadata, domain knowledge, saved SQL/chart analyses and execution history. Durable application records reside in the local DuckLake catalog under AD-9; original log bytes remain managed files and transient UI preferences live separately. Physical table/file layout remains the storage decision. No always-on cloud service is needed for first-release operation. Native process coordination remains a storage integration decision, not an assumed daemon requirement.
 

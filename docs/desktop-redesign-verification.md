@@ -1,0 +1,59 @@
+# Desktop simplification verification
+
+Date: 2026-11-11. Windows x64 development verification. This records the desktop redesign; it does not mark broader Story 2.1 human acceptance or clean-host packaging complete. Linux/macOS verification remains deferred to release preparation.
+
+## Change boundary
+
+Catalog and SQL are fixed views; fields remain with their session; import and inline robot creation share one nonmodal window. One SQL buffer preserves edited text and the previous completed result. The UI uses default egui/eframe 0.37 components and egui_extras 0.37 tables. Native clipboard integration is explicitly enabled because eframe default features are disabled.
+
+Shared core/CLI source and existing library data were not changed. Tests and native imports use disposable libraries. The pre-redesign dirty-tree desktop/Cargo/README snapshot is in `target/desktop-before-redesign/`, with its scoped diff in `target/desktop-redesign.diff`; this is development evidence, not a committed baseline.
+
+## Automated checks
+
+- `cargo test --locked --no-default-features`: passed all 12 public integration tests (6 catalog, 2 CLI, 4 process). The private Q5/practice decoder oracle remained explicitly ignored and was not rerun for this UI-only change.
+- `cargo test --locked --features desktop --lib`: all 16 tests passed after clipboard, bounded catalog selector sizing, and result-scroll corrections, including repeated frames with a long robot name and deferred one-shot result-scroll reset.
+- `cargo build --locked --features desktop`: passed. Final executable SHA-256 `12B63C298E3C4DD31DDC2EE40DAE377999BB56BCA316EFF7BA0FACE4B6881650`.
+- `cargo fmt --all -- --check`: passed.
+- `cargo tree --locked --no-default-features -e normal`: passed; no eframe, egui, egui_extras, or rfd in the CLI dependency tree.
+
+Regression coverage includes exact source-bound field SQL; discovery filtering without SQL changes; dirty replacement and export baseline behavior; preserving pending intake; committed-source session resolution; refresh/mutation races; prior-result provenance after errors/cancellation/timeouts; zero-row columns; distinct null/string/array/binary representations; clipped previews with exact full values; invalid robot form retention; indeterminate outcomes without blind retry; and SQL shortcut focus/modal isolation.
+
+## Independent review
+
+The parent agent inspected code and exercised the Windows app while the implementation agent ran checks. This adapts BMAD's independent review to the user's explicit two-worker arrangement. It is not claimed as a context-free reviewer run. The UX worker separately reconciled the implementation contract and current BMAD spines.
+
+Findings corrected during review: generated session SQL newline escapes, duplicate-name identity labels, focus-gated Ctrl+Enter, modal Escape/focus return, explicit hidden/missing session selection, zero-row result headers, initial snapshot staleness, first-load filtered selection, redundant single-source field columns, missing-glyph overflow labels, growing catalog-pane width, disabled native clipboard support, and inherited scroll position for new results.
+
+## Native Windows checks
+
+Parent-operated inspection, first build SHA-256 `1C03A5D85E71FC31FB68075A9AD858B5AF48BDC0800B3924276C88A7B7AB6504`, using disposable data:
+
+- Empty catalog and native Q5 fixture picker.
+- Create robot (`ux`, season 2026) from the import selector.
+- Successful 63-observation import, with Open session unavailable until refreshed source resolution.
+- Correct Qualification 5 / MAREA session, six session-scoped fields.
+- Inline `/Drive/Velocity` inspection; Use in SQL creates an explicit source predicate and focuses the editor.
+- Ctrl+Enter produces 20 rows; selected-cell inspection preserves `0.6000000000000001` exactly.
+- Untouched generated SQL closes without a discard confirmation; shutdown completes.
+
+Computer Use was initially interrupted by the user. It resumed only after the user's explicit request on 2026-11-11. The following checks passed on build SHA-256 `986F27E67FF413B9AB6FC2121781D10E806C3C7256A052D60736E7F8367E1BD2`, using `target/desktop-redesign-native/library` and synthetic fixtures:
+
+- Stable catalog pane width across navigation and repaints; readable More menus.
+- Native paste into SQL; exact-value Copy followed by Ctrl+V returns `9007199254740993` without precision loss. Empty string, null, empty list, text `NULL`, and base64 binary remain visibly distinct.
+- Invalid SQL reports failure while retaining the previous result under Previous result. A successful zero-row query retains its column name and type.
+- A 20,000-row query returns 10,000 rows with an explicit result-limit notice. An expensive query shows Running and Cancel, then Query cancelled while retaining the previous output and its truncation notice.
+- Catalog navigation leaves edited SQL intact. Use in SQL prompts before replacement; Escape cancels and restores trigger focus. Confirmed replacement produces editable source-bound SQL and focuses its editor.
+- Search with no matches clears the selected session and presents a distinct empty state. Clearing filters restores the list without silently selecting a substitute.
+- Native resizing from a 1160 x 800 client area to 800 x 560, editor/result splitter adjustment, and result-table scrolling remain usable.
+- Fresh import defaults to the newest-created robot. Importing Q5 under a different robot reports the existing owner and no added/reassigned data; retrying under the owner reports Already imported — no data added.
+- Invalid WPILog reports Import failed. Hiding and reopening its nonmodal window preserves file, robot, and error.
+- At 800 x 560, create `UX final` / 2026 inside the import selector, import Q6 (63 observations), wait for catalog refresh, open Qualification 6 / MAREA, inspect `/Drive/Velocity`, generate SQL, and execute with Ctrl+Enter (20 rows).
+- Untouched generated SQL closes without a discard prompt; the app exits cleanly.
+
+CLI readback after this pass confirmed two sources total: the original Q5 and newly imported Q6. Duplicate and invalid import attempts added no sources.
+
+This pass found one further issue: a new result inherited the previous table's scroll position. The final build resets horizontal and vertical offsets once when a successful result next renders, preserving column widths and ordinary navigation state. Failed queries and cancellation retain the previous result's scroll position. Cell inspection keeps separate scroll state per run/cell. All 16 desktop tests, formatting, and the Windows build passed after this correction.
+
+The final build was launched for its targeted native recheck, but Computer Use reported a physical Escape interruption before its state was observed. Automation stopped immediately. Native verification of this last scroll correction remains pending; the passed cases above refer to the preceding build. The implementation plan remains in review, separate from the user's authorization to commit the work.
+
+Timeout, indeterminate import outcomes, and hiding an actively running import remain covered by automated state/process checks rather than this native run. No screen-reader, all-scaling, clean-host packaging, or broader human Story 2.1 acceptance claim is made.

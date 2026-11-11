@@ -63,14 +63,14 @@ Deliver the first working WPILog import-to-query slice through the shared applic
 8. **Usable desktop and exact CLI results** (R4, R5, R6, R7)
    **Given** the installed Hawk Scope application,
    **When** a user imports one file, browses its fields and runs a raw query,
-   **Then** the egui catalog shell follows the accepted design and displays success, duplicate, failure or required-choice outcomes accurately.
+   **Then** the desktop follows the 2026-11-11 compact egui design: fixed Catalog/SQL views, adjacent session/field inspection, one temporary SQL buffer, and nonmodal single-file import with robot creation inside its selector; it displays success, duplicate, failure, cancellation, timeout, indeterminate or required-choice outcomes accurately.
    **And** CLI discovery/import/query uses the same rules and versioned structured results; exact integers, binary/custom values, arrays and null remain distinguishable. Results have explicit truncation when a limit is reached; cancellation/timeouts are not empty success. Document commands and effective limits. GUI dependencies are excluded from a core/CLI build.
 
 9. **SQLite-WAL and native baseline** (R7, R10)
-   **Given** fresh installations on Windows x64, Linux x64 and Apple Silicon macOS,
+   **Given** a fresh installation on Windows x64,
    **When** desktop and CLI run offline import, reopen, discovery and raw-query journeys,
    **Then** each uses the packaged DuckDB/DuckLake/SQLite combination, actual WAL mode is confirmed, the packaged SQLite WAL-reset fix is verified and shutdown releases resources cleanly.
-   **And** exact dependency versions and tested OS/build environments are recorded. Missing platform evidence remains incomplete acceptance, not a claimed pass. Human step: verify native desktop launch and the import/browse/query journey on each target.
+   **And** exact dependency versions and tested OS/build environments are recorded. Missing Windows evidence remains incomplete story acceptance, not a claimed pass. Human step: verify native desktop launch and the import/browse/query journey on Windows. Linux/macOS remain supported targets, with their builds, runtime/native journeys and packaging verification deferred to release preparation; they do not gate this story.
 
 ## Boundaries
 
@@ -79,6 +79,7 @@ Deliver the first working WPILog import-to-query slice through the shared applic
 - Hoot integration is story 2.3. REV is deferred indefinitely.
 - Full mixed-batch UI, explicit cross-robot resolution choices, regeneration, backup, cleanup operations and integrated release remain later stories. This story establishes their safe publication/read foundations.
 - No mapping, clock alignment, chart composition, saved analyses/history, cloud service or browser sharing in this slice.
+- The current UX spines supersede the earlier IDE shell and mocks. Robot creation commits independently of a later import; cancelling that import does not delete the robot. Catalog/field selection never changes SQL except through an explicit editable-prefill action. Preserve unexported user-authored SQL on replacement/exit; untouched generated SQL requires no discard prompt.
 - Preserve historical GPUI evidence; no prototype-data migration or bigdata command compatibility is required.
 
 ## References
@@ -95,4 +96,4 @@ Deliver the first working WPILog import-to-query slice through the shared applic
 
 - Decision: User authorized finalization and entry to development. Product choices are settled; concrete DDL, package versions, locking primitives, command spelling and resource limits are implementation-plan decisions within the accepted invariants. The linked proposals are implementation seeds, not a claim that the full epic architecture is finalized.
 - Risk: High because publication or query-boundary failures can corrupt or unexpectedly modify the library. Additional check: terminate a disposable import process near publication and verify reopen/retry preserves previously committed sources.
-- Completion evidence: record automated results and separate native human checks. Do not mark complete while a required target or safety check is unverified.
+- Completion evidence: record automated results and separate native human checks. Do not mark complete while a required Windows or safety check is unverified. Deferred Linux/macOS release checks do not block story completion.

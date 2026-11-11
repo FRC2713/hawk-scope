@@ -25,6 +25,8 @@ sources:
 
 Inherit the shared application core and interface adapters from the parent spine. DuckLake with a local SQLite-WAL catalog is selected under amended parent AD-9. This draft continues refinement of its integration contracts.
 
+The 2026-11-11 desktop correction uses the current [Catalog/SQL UX](../../../ux-telemetry-catalog/EXPERIENCE.md), not the archived IDE shell. Adapter simplification leaves LC-1 through LC-10, library data and core/CLI behavior unchanged. Later import/lifecycle capabilities remain scoped by their stories.
+
 ## Inherited Invariants
 
 The parent architecture remains authoritative. Its decision identifiers retain their original meaning.
@@ -62,7 +64,7 @@ The parent architecture remains authoritative. Its decision identifiers retain t
 
 - **Binds:** Local persistence, desktop/CLI catalog access and packaging.
 - **Prevents:** Independent catalog-engine choices or a required local Quack service for catalog sharing.
-- **Rule:** Use SQLite in WAL mode for the local DuckLake catalog, with desktop and CLI accessing it through the shared core. Verify WAL is active on that catalog and the packaged SQLite implementation includes the documented WAL-reset fix. Define bounded write-contention handling and checkpoint behavior; verify held-query consistency, crash recovery and offline launch on all three targets. Logical-source uniqueness and active-reader file retention remain application responsibilities. This does not select the placement of every application record or physical robot table layout. The remote catalog and its promotion/reconciliation design remain epic 6 decisions.
+- **Rule:** Use SQLite in WAL mode for the local DuckLake catalog, with desktop and CLI accessing it through the shared core. Verify WAL is active on that catalog and the packaged SQLite implementation includes the documented WAL-reset fix. Define bounded write-contention handling and checkpoint behavior; verify held-query consistency, crash recovery and offline launch on Windows during development, and on Linux/macOS during release preparation. Missing Linux/macOS evidence is not a story or epic handoff gate. Logical-source uniqueness and active-reader file retention remain application responsibilities. This does not select the placement of every application record or physical robot table layout. The remote catalog and its promotion/reconciliation design remain epic 6 decisions.
 
 ### LC-4 — Telemetry and interpretation share a transaction boundary [ADOPTED]
 
@@ -110,7 +112,7 @@ The parent architecture remains authoritative. Its decision identifiers retain t
 
 - Import assumes files copied from another machine, typically after recording. No special live-recording detection, stability waiting or changing-file deferral workflow is required. Decode the supplied bytes according to the format rules, including supported abrupt-power-loss endings; absence of a clean recording shutdown is not by itself an import failure. Ordinary read/decode failures and atomic completed-import publication still apply. Completed import means successful processing/publication of the supplied file, not proof that the recorder shut down cleanly.
 
-- Initial targets: Windows x64, Linux x64 and Apple Silicon macOS, as approved in the initiative.
+- Supported release targets: Windows x64, Linux x64 and Apple Silicon macOS. Incremental development acceptance runs on Windows only; Linux/macOS builds, native journeys and packaging checks are deferred to release preparation per the initiative policy dated 2026-11-11.
 - Several seasons of telemetry; approximately 10 GB total uploaded cloud storage is the initial planning target. Local retained originals, derived telemetry and temporary files may require more space.
 - The implementation contract is the only requested deliverable for this architecture run.
 

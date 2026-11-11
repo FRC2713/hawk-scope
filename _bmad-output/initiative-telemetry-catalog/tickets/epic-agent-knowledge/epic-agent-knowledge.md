@@ -24,8 +24,8 @@ An analyst can obtain evidenced agent answers and reuse sourced robot/season kno
 
 - Both Claude Code and Codex answer general, match and robot questions using discovered data and executed queries without desktop handoff.
 - A later conversation recalls scoped sourced knowledge, excludes inapplicable robot/season notes and preserves inferred/confirmed distinctions.
-- Advanced desktop knowledge inspection is read-only and handles empty/filter/read-failure states.
-- Deliver installed packages/skills and demonstrate all eight offline UX flows across the required platform matrix, reusing verified earlier capability checks.
+- On-demand desktop knowledge inspection is read-only and handles empty/filter/read-failure states; no permanent Advanced sidebar is required.
+- Deliver installed packages/skills and demonstrate the current offline journeys plus the retained later-capability journeys in UX deferred scope on Windows, reusing verified earlier checks. Refine their presentation before implementation; the archived eight-flow shell is not binding. Verify Linux/macOS during release preparation; they do not block incremental development or epic handoffs.
 
 ## Boundaries
 
