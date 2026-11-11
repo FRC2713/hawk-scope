@@ -1,0 +1,15 @@
+{
+  "entries": 23,
+  "by_type": {
+    "assumption": 1,
+    "claim": 16,
+    "decision": 1,
+    "event": 2,
+    "source": 3
+  },
+  "claims": {
+    "unverified": 13,
+    "verified": 2
+  },
+  "claims_total": 15
+}

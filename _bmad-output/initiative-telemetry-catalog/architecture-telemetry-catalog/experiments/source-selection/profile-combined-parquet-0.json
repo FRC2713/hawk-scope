@@ -1,0 +1,345 @@
+{
+    "io": {
+        "total_bytes_read": 48502115,
+        "total_bytes_written": 0
+    },
+    "operator": [
+        {
+            "extra_info": {},
+            "intermediate_rows": 0,
+            "intermediate_size_bytes": 0,
+            "timing": 0.0000205,
+            "type": "RESULT_COLLECTOR",
+            "children": [
+                {
+                    "extra_info": {
+                        "Projections": [
+                            "#0",
+                            "#1",
+                            "#2",
+                            "#3",
+                            "#4",
+                            "#5",
+                            "\"/\"(#6, CAST(#3 AS DOUBLE))",
+                            "#7",
+                            "#8",
+                            "#9",
+                            "\"/\"(#10, CAST(#7 AS DOUBLE))"
+                        ],
+                        "Estimated Cardinality": "1"
+                    },
+                    "intermediate_rows": 1,
+                    "intermediate_size_bytes": 88,
+                    "timing": 0.0000051,
+                    "type": "PROJECTION",
+                    "children": [
+                        {
+                            "extra_info": {
+                                "Aggregates": [
+                                    "count_star()",
+                                    "min(#0)",
+                                    "max(#1)",
+                                    "count(#2)",
+                                    "min(#3)",
+                                    "max(#4)",
+                                    "sum(#5)",
+                                    "count(#6)",
+                                    "min(#7)",
+                                    "max(#8)",
+                                    "sum(#9)"
+                                ],
+                                "Estimated Cardinality": "1"
+                            },
+                            "intermediate_rows": 1,
+                            "intermediate_size_bytes": 88,
+                            "timing": 0.06080960000000003,
+                            "type": "UNGROUPED_AGGREGATE",
+                            "children": [
+                                {
+                                    "extra_info": {
+                                        "Projections": [
+                                            "timestamp",
+                                            "timestamp",
+                                            "system_stats_battery_voltage",
+                                            "system_stats_battery_voltage",
+                                            "system_stats_battery_voltage",
+                                            "system_stats_battery_voltage",
+                                            "hoot_roborio_native_can_bus_device_43_motor_voltage",
+                                            "hoot_roborio_native_can_bus_device_43_motor_voltage",
+                                            "hoot_roborio_native_can_bus_device_43_motor_voltage",
+                                            "hoot_roborio_native_can_bus_device_43_motor_voltage"
+                                        ],
+                                        "Estimated Cardinality": "2064104"
+                                    },
+                                    "intermediate_rows": 2064104,
+                                    "intermediate_size_bytes": 165670016,
+                                    "timing": 0.0007048000000000028,
+                                    "type": "PROJECTION",
+                                    "children": [
+                                        {
+                                            "extra_info": {
+                                                "Projections": [
+                                                    "timestamp",
+                                                    "hoot_roborio_native_can_bus_device_43_motor_voltage",
+                                                    "system_stats_battery_voltage"
+                                                ],
+                                                "Estimated Cardinality": "2064104"
+                                            },
+                                            "intermediate_rows": 2064104,
+                                            "intermediate_size_bytes": 49673920,
+                                            "timing": 0.0004189000000000008,
+                                            "type": "PROJECTION",
+                                            "children": [
+                                                {
+                                                    "extra_info": {
+                                                        "Projections": [
+                                                            "#0",
+                                                            "#1",
+                                                            "#2",
+                                                            "#3",
+                                                            "#4",
+                                                            "#5",
+                                                            "#6",
+                                                            "#7",
+                                                            "#8",
+                                                            "#9",
+                                                            "#10",
+                                                            "#11"
+                                                        ],
+                                                        "Estimated Cardinality": "2064104"
+                                                    },
+                                                    "intermediate_rows": 2064104,
+                                                    "intermediate_size_bytes": 281627712,
+                                                    "timing": 0.0028023000000000006,
+                                                    "type": "PROJECTION",
+                                                    "children": [
+                                                        {
+                                                            "extra_info": {
+                                                                "Projections": [
+                                                                    "last_value(HOOT:roborio_native_can_bus/device_43_motor_voltage IGNORE NULLS) OVER (PARTITION BY robot, event, match ORDER BY timestamp_aligned ASC NULLS LAST, origin ASC NULLS LAST, source ASC NULLS LAST, timestamp ASC NULLS LAST, source_sequence ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
+                                                                    "last_value(/SystemStats/BatteryVoltage IGNORE NULLS) OVER (PARTITION BY robot, event, match ORDER BY timestamp_aligned ASC NULLS LAST, origin ASC NULLS LAST, source ASC NULLS LAST, timestamp ASC NULLS LAST, source_sequence ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)"
+                                                                ],
+                                                                "Estimated Cardinality": "2064104"
+                                                            },
+                                                            "intermediate_rows": 2064104,
+                                                            "intermediate_size_bytes": 281627712,
+                                                            "timing": 3.7062616999999993,
+                                                            "type": "WINDOW",
+                                                            "children": [
+                                                                {
+                                                                    "extra_info": {
+                                                                        "Projections": [
+                                                                            "timestamp",
+                                                                            "/SystemStats/BatteryVoltage",
+                                                                            "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                                                                            "event",
+                                                                            "match",
+                                                                            "origin",
+                                                                            "robot",
+                                                                            "source",
+                                                                            "timestamp_aligned",
+                                                                            "source_sequence"
+                                                                        ],
+                                                                        "Estimated Cardinality": "2064104"
+                                                                    },
+                                                                    "intermediate_rows": 2064104,
+                                                                    "intermediate_size_bytes": 252716992,
+                                                                    "timing": 0.0007067000000000032,
+                                                                    "type": "PROJECTION",
+                                                                    "children": [
+                                                                        {
+                                                                            "extra_info": {
+                                                                                "Join Type": "LEFT",
+                                                                                "Conditions": [
+                                                                                    "robot = robot",
+                                                                                    "event = event",
+                                                                                    "match = match",
+                                                                                    "origin = origin",
+                                                                                    "source = source"
+                                                                                ],
+                                                                                "Estimated Cardinality": "2064104"
+                                                                            },
+                                                                            "intermediate_rows": 2064104,
+                                                                            "intermediate_size_bytes": 417860672,
+                                                                            "timing": 0.09722570000000036,
+                                                                            "type": "HASH_JOIN",
+                                                                            "children": [
+                                                                                {
+                                                                                    "extra_info": {
+                                                                                        "Projections": [
+                                                                                            "timestamp",
+                                                                                            "/SystemStats/BatteryVoltage",
+                                                                                            "source_sequence",
+                                                                                            "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                                                                                            "timestamp_aligned",
+                                                                                            "event",
+                                                                                            "match",
+                                                                                            "origin",
+                                                                                            "robot",
+                                                                                            "source"
+                                                                                        ],
+                                                                                        "Estimated Cardinality": "2064104"
+                                                                                    },
+                                                                                    "intermediate_rows": 2064104,
+                                                                                    "intermediate_size_bytes": 252716992,
+                                                                                    "timing": 0.0011856000000000002,
+                                                                                    "type": "PROJECTION",
+                                                                                    "children": [
+                                                                                        {
+                                                                                            "extra_info": {
+                                                                                                "Function": "READ_PARQUET",
+                                                                                                "Projections": [
+                                                                                                    "timestamp",
+                                                                                                    "/SystemStats/BatteryVoltage",
+                                                                                                    "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                                                                                                    "timestamp_aligned",
+                                                                                                    "event",
+                                                                                                    "match",
+                                                                                                    "origin",
+                                                                                                    "robot",
+                                                                                                    "source"
+                                                                                                ],
+                                                                                                "Estimated Cardinality": "2064104",
+                                                                                                "Total Files Read": "6",
+                                                                                                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet, ..."
+                                                                                            },
+                                                                                            "intermediate_rows": 2064104,
+                                                                                            "intermediate_size_bytes": 235939712,
+                                                                                            "row_groups_scanned": 208,
+                                                                                            "rows_scanned": 2064104,
+                                                                                            "timing": 0.12210439999999996,
+                                                                                            "total_row_groups_to_scan": 208,
+                                                                                            "type": "TABLE_SCAN"
+                                                                                        }
+                                                                                    ]
+                                                                                },
+                                                                                {
+                                                                                    "extra_info": {
+                                                                                        "Projections": [
+                                                                                            "#0",
+                                                                                            "#1",
+                                                                                            "#2",
+                                                                                            "#3",
+                                                                                            "#4"
+                                                                                        ],
+                                                                                        "Estimated Cardinality": "52"
+                                                                                    },
+                                                                                    "intermediate_rows": 52,
+                                                                                    "intermediate_size_bytes": 8256,
+                                                                                    "timing": 5e-7,
+                                                                                    "type": "PROJECTION",
+                                                                                    "children": [
+                                                                                        {
+                                                                                            "extra_info": {
+                                                                                                "Expression": "(robot = 'meimcounting')",
+                                                                                                "Estimated Cardinality": "52"
+                                                                                            },
+                                                                                            "intermediate_rows": 52,
+                                                                                            "intermediate_size_bytes": 8672,
+                                                                                            "timing": 0.0000316,
+                                                                                            "type": "FILTER",
+                                                                                            "children": [
+                                                                                                {
+                                                                                                    "extra_info": {
+                                                                                                        "Estimated Cardinality": "52"
+                                                                                                    },
+                                                                                                    "intermediate_rows": 52,
+                                                                                                    "intermediate_size_bytes": 4576,
+                                                                                                    "timing": 0.0000049999999999999996,
+                                                                                                    "type": "COLUMN_DATA_SCAN"
+                                                                                                }
+                                                                                            ]
+                                                                                        }
+                                                                                    ]
+                                                                                }
+                                                                            ]
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "optimizer": {
+        "aggregate_function_rewriter": 0.0000819,
+        "aggregate_reuse": 0.002246,
+        "build_side_probe_side": 0.0002214,
+        "column_lifetime": 0.0000376,
+        "common_aggregate": 0.0000095,
+        "common_subexpressions": 0.0000152,
+        "common_subplan": 0.0001365,
+        "cte_filter_pusher": 0.0000025,
+        "cte_inlining": 0.0000016,
+        "deliminator": 0.0000026,
+        "duplicate_groups": 0.000061,
+        "empty_result_pullup": 8e-7,
+        "expression_rewriter": 0.0215154,
+        "filter_pullup": 0.0000011,
+        "filter_pushdown": 0.0168423,
+        "grouping_sets": 0.0016977,
+        "in_clause": 0.0004717,
+        "join_elimination": 0.0018133,
+        "join_filter_pushdown": 0.0000077,
+        "join_order": 0.0488364,
+        "late_materialization": 0.000002,
+        "limit_pushdown": 5e-7,
+        "outer_join_simplification": 0.0006987,
+        "partial_aggregate_pushdown": 0.0018394,
+        "partitioned_execution": 0.0000013,
+        "projection_placement": 0.0000101,
+        "projection_pullup": 0.0086856,
+        "redundant_order_keys": 0.000002,
+        "regex_range": 9e-7,
+        "reorder_filter": 0.0000075,
+        "row_group_pruner": 6e-7,
+        "row_number_rewriter": 4e-7,
+        "sampling_pushdown": 5e-7,
+        "scalar_fn_pushdown": 0.0000093,
+        "statistics_propagation": 0.0447555,
+        "top_n": 4e-7,
+        "top_n_window_elimination": 0.0000035,
+        "total_time": 0.1662152,
+        "type_pushdown": 0.0000117,
+        "unnest_rewriter": 0.0000011,
+        "unused_columns": 0.0069178,
+        "window_self_join": 0.0015674
+    },
+    "physical_planner": {
+        "column_binding": 0.0000292,
+        "create_plan": 0.001404,
+        "resolve_types": 0.0000013,
+        "total_time": 0.0015176
+    },
+    "planner": {
+        "binding_time": 0.6516634,
+        "total_time": 0.6919986
+    },
+    "query": {
+        "cpu_time": 3.9922823999999992,
+        "sql": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\"),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+        "total_intermediate_rows": 16512990,
+        "total_intermediate_size_bytes": 1937855408,
+        "total_row_groups_scanned": 208,
+        "total_row_groups_to_scan": 208,
+        "total_rows_scanned": 2064104,
+        "total_time": 3.7650591
+    },
+    "system": {
+        "blocked_thread_time": 1.379429,
+        "peak_buffer_memory": 576633198,
+        "peak_streaming_buffer_size": 88,
+        "peak_temp_dir_size": 0,
+        "total_memory_allocated": 919863296
+    }
+}

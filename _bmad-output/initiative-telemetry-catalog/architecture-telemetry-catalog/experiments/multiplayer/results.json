@@ -1,0 +1,476 @@
+{
+  "started": "2026-11-09T22:48:52",
+  "scope": "same Windows host, separate Python clients, Docker PostgreSQL TCP, Moto HTTP S3 emulator",
+  "duckdb": "2.0.0",
+  "tests": {
+    "complete_snapshot": {
+      "pass": true,
+      "before": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "held_after_other_process_commit": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "new_query": [
+        2,
+        211,
+        2,
+        2
+      ],
+      "writer": {
+        "mode": "write",
+        "pid": 65796,
+        "state": [
+          2,
+          211,
+          2,
+          2
+        ],
+        "ok": true
+      }
+    },
+    "concurrent_publication": {
+      "pass": true,
+      "rows": [
+        [
+          "writer-a",
+          1
+        ],
+        [
+          "writer-b",
+          1
+        ]
+      ],
+      "workers": [
+        {
+          "mode": "append",
+          "pid": 62580,
+          "preexisting": 0,
+          "committed": true,
+          "ok": true
+        },
+        {
+          "mode": "append",
+          "pid": 63736,
+          "preexisting": 0,
+          "committed": true,
+          "ok": true
+        }
+      ]
+    },
+    "single_owner_duplicate_retry": {
+      "pass": true,
+      "first": {
+        "mode": "publish_once",
+        "pid": 46752,
+        "already_present": false,
+        "ok": true
+      },
+      "retry": {
+        "mode": "publish_once",
+        "pid": 29904,
+        "already_present": true,
+        "ok": true
+      },
+      "rows": 1,
+      "qualification": "sequential stable-source application check, not simultaneous same-source uniqueness"
+    },
+    "publication_process_failure": {
+      "pass": true,
+      "prior": [
+        5,
+        536,
+        2,
+        2
+      ],
+      "after_kill": [
+        5,
+        536,
+        2,
+        2
+      ],
+      "uncommitted_marker_count": 0,
+      "object_count_before_kill": 15,
+      "retry": {
+        "mode": "publish_once",
+        "pid": 22344,
+        "already_present": false,
+        "ok": true
+      },
+      "qualification": "process kill before commit, not power loss or lost successful commit response"
+    },
+    "coordinated_reader_retention": {
+      "pass": true,
+      "held": [
+        6,
+        647,
+        2,
+        2
+      ],
+      "after_mutation": [
+        5,
+        1046,
+        3,
+        3
+      ],
+      "expiration": [
+        [
+          0,
+          "2026-11-09 22:48:54.787686-05:00",
+          0,
+          {
+            "schemas_created": [
+              "main"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          1,
+          "2026-11-09 22:48:55.741008-05:00",
+          1,
+          {
+            "tables_created": [
+              "main.telemetry"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          2,
+          "2026-11-09 22:48:55.824427-05:00",
+          2,
+          {
+            "tables_created": [
+              "main.imports"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          3,
+          "2026-11-09 22:48:55.960337-05:00",
+          3,
+          {
+            "tables_created": [
+              "main.interpretation"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          4,
+          "2026-11-09 22:48:56.065043-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2",
+              "3"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          5,
+          "2026-11-09 22:48:58.305521-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2",
+              "3"
+            ],
+            "tables_deleted_from": [
+              "3"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          6,
+          "2026-11-09 22:49:01.233742-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          7,
+          "2026-11-09 22:49:01.886389-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          8,
+          "2026-11-09 22:49:03.284921-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          9,
+          "2026-11-09 22:49:09.387050-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "1",
+              "2"
+            ]
+          },
+          null,
+          null,
+          null
+        ],
+        [
+          10,
+          "2026-11-09 22:49:10.977605-05:00",
+          3,
+          {
+            "tables_inserted_into": [
+              "3"
+            ],
+            "tables_deleted_from": [
+              "1",
+              "3"
+            ]
+          },
+          null,
+          null,
+          null
+        ]
+      ],
+      "cleanup_dry_run": [
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-c555-715a-8969-1cf042b1c3a8.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d0ca-7872-be4a-ca86d28cdc0d.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d0ca-7dec-b1d3-d8b4ed1f9a1c.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d8e6-74aa-a7d8-2810de88306f.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-f098-7782-9e61-e9a072d9379b.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-bd2b-72b5-9876-f7c07f393227.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-c5ae-7f01-86ea-11ceb755236b.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d165-7749-8bf9-fdb8346d1498.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d17e-71ee-a38b-07b5c9a65002.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d935-7915-ac2d-6ae94af724bc.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-f117-7b1b-a9bd-7d75205ed1a5.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/interpretation/ducklake-01a1c392-bdac-7520-8d0f-e02c06a35f36.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-bcb6-7683-94f5-3da8add4b6f5.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/interpretation/ducklake-01a1c392-c66d-793a-93f7-8dae7452c9b5.parquet"
+        ]
+      ],
+      "cleanup": [
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-c555-715a-8969-1cf042b1c3a8.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d0ca-7872-be4a-ca86d28cdc0d.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d0ca-7dec-b1d3-d8b4ed1f9a1c.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-d8e6-74aa-a7d8-2810de88306f.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-f098-7782-9e61-e9a072d9379b.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-bd2b-72b5-9876-f7c07f393227.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-c5ae-7f01-86ea-11ceb755236b.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d165-7749-8bf9-fdb8346d1498.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d17e-71ee-a38b-07b5c9a65002.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-d935-7915-ac2d-6ae94af724bc.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/imports/ducklake-01a1c392-f117-7b1b-a9bd-7d75205ed1a5.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/interpretation/ducklake-01a1c392-bdac-7520-8d0f-e02c06a35f36.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/telemetry/ducklake-01a1c392-bcb6-7683-94f5-3da8add4b6f5.parquet"
+        ],
+        [
+          "s3://hawk-probe/data/main/interpretation/ducklake-01a1c392-c66d-793a-93f7-8dae7452c9b5.parquet"
+        ]
+      ],
+      "qualification": "application deferred expiration and deletion until held reader finished; does not prove automatic active-reader pinning"
+    },
+    "no_implicit_source_uniqueness": {
+      "pass": true,
+      "observed_duplicate_rows": 2,
+      "workers": [
+        {
+          "mode": "duplicate-race",
+          "pid": 22976,
+          "preexisting": 0,
+          "committed": true,
+          "ok": true
+        },
+        {
+          "mode": "duplicate-race",
+          "pid": 18236,
+          "preexisting": 0,
+          "committed": true,
+          "ok": true
+        }
+      ],
+      "meaning": "expected counterexample: both clients saw no existing source then committed it; application needs an authority/idempotency protocol"
+    },
+    "offline_reconciliation_model": {
+      "pass": true,
+      "merged": {
+        "description": "drive motor",
+        "offset": 10,
+        "rename": "voltage"
+      },
+      "same_field_conflict": {
+        "offset": {
+          "base": 0,
+          "left": 10,
+          "right": 20
+        }
+      },
+      "delete_edit_conflict": {
+        "rename": {
+          "base": "voltage",
+          "left": null,
+          "right": "battery"
+        }
+      },
+      "replayed_events_applied": [
+        {
+          "id": "edit-1",
+          "field": "description",
+          "value": "drive motor"
+        }
+      ],
+      "qualification": "bespoke in-memory three-way model, not production sync or DuckLake builtin merge; no transport persistence tested"
+    },
+    "analysis_descriptor_availability": {
+      "pass": true,
+      "object_count": 10,
+      "qualification": "saved context/results/snapshot and checked current object availability; no browser renderer, portable lake export or historical retention promise"
+    },
+    "manifest_compare_swap_emulation": {
+      "pass": true,
+      "stale_etag_rejected": true,
+      "qualification": "Moto behavior only; not validation of AWS or another provider"
+    }
+  },
+  "free_before": 49476366336,
+  "extensions": [
+    [
+      "core_functions",
+      "v2.0.0"
+    ],
+    [
+      "ducklake",
+      "417a9117f5"
+    ],
+    [
+      "httpfs",
+      "77392a7207"
+    ],
+    [
+      "icu",
+      "v2.0.0"
+    ],
+    [
+      "json",
+      "v2.0.0"
+    ],
+    [
+      "parquet",
+      "v2.0.0"
+    ],
+    [
+      "postgres_scanner",
+      "c0f5a3c0c4"
+    ]
+  ],
+  "object_bytes": 4756,
+  "status": "passed",
+  "resource_sample": {
+    "python_process_tree_rss_bytes": 336244736,
+    "postgres_hard_limit_bytes": 134217728,
+    "conservative_total_bytes": 470462464,
+    "sample_interval_seconds": 0.1,
+    "qualification": "RSS samples may miss brief peaks; Docker VM baseline excluded"
+  },
+  "free_after": 49487630336,
+  "private_file_bytes": 144706667
+}

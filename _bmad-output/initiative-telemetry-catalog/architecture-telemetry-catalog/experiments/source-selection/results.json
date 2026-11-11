@@ -1,0 +1,1525 @@
+{
+  "duckdb": "2.0.0",
+  "registration": {
+    "mixed": {
+      "ms": 13543.69410010986,
+      "files": 6,
+      "rows": 2064104
+    },
+    "wpilog": {
+      "ms": 895.9834000561386,
+      "files": 1,
+      "rows": 22443
+    },
+    "hoot": {
+      "ms": 8513.711899984628,
+      "files": 5,
+      "rows": 2041661
+    }
+  },
+  "correctness": {
+    "passed": true,
+    "assertions": [
+      "unrelated-source invariance",
+      "reset boundary",
+      "predecessor retention",
+      "early-filter negative control",
+      "offset as-of and sequence tie",
+      "no future/reset-crossing match",
+      "unknown alignment exclusion"
+    ],
+    "asof": [
+      [
+        0,
+        0,
+        null
+      ],
+      [
+        0,
+        5,
+        120.0
+      ],
+      [
+        0,
+        10,
+        130.0
+      ],
+      [
+        1,
+        0,
+        null
+      ]
+    ],
+    "limit": "Small proposed semantic fixture, not production alignment implementation."
+  },
+  "cases": {
+    "wpilog/lake_split": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          22443,
+          1627481,
+          617494363,
+          22443,
+          6.536181884765625,
+          13.07623388671875,
+          11.745594946705573
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "setup_ms": 2283.2640998531133,
+          "query_ms": 660.5064000468701,
+          "total_ms": 2943.7704998999834,
+          "engine_peak_buffer_bytes": 32269060,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 2,
+          "setup_ms": 2666.840000078082,
+          "query_ms": 594.5039000362158,
+          "total_ms": 3261.343900114298,
+          "engine_peak_buffer_bytes": 31746126,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 0,
+          "setup_ms": 2984.7254999913275,
+          "query_ms": 594.6567999199033,
+          "total_ms": 3579.382299911231,
+          "engine_peak_buffer_bytes": 31935052,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        }
+      ],
+      "median_query_ms": 594.6567999199033,
+      "median_setup_ms": 2666.840000078082,
+      "median_total_ms": 3261.343900114298,
+      "max_engine_buffer_mib": 30.774173736572266,
+      "median_bytes_read": 486109,
+      "rows_scanned": [
+        null
+      ]
+    },
+    "combined/lake_split": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\"),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2064104,
+          -5627965,
+          617494363,
+          2044039,
+          6.536181884765625,
+          13.07623388671875,
+          11.68200788990898,
+          2064053,
+          -1.33,
+          12.14,
+          1.4284309705134566
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 2,
+          "setup_ms": 3351.6160999424756,
+          "query_ms": 5000.783799914643,
+          "total_ms": 8352.399899857119,
+          "engine_peak_buffer_bytes": 611427166,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48111287,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 1,
+          "setup_ms": 2278.9980000816286,
+          "query_ms": 3870.2591999899596,
+          "total_ms": 6149.257200071588,
+          "engine_peak_buffer_bytes": 594780990,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48103776,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 0,
+          "setup_ms": 2528.483800124377,
+          "query_ms": 5320.418699877337,
+          "total_ms": 7848.902500001714,
+          "engine_peak_buffer_bytes": 611560196,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48111287,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.wpilog",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        }
+      ],
+      "median_query_ms": 5000.783799914643,
+      "median_setup_ms": 2528.483800124377,
+      "median_total_ms": 7848.902500001714,
+      "max_engine_buffer_mib": 583.2292518615723,
+      "median_bytes_read": 48111287,
+      "rows_scanned": [
+        null
+      ]
+    },
+    "wpilog/parquet": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          22443,
+          1627481,
+          617494363,
+          22443,
+          6.536181884765625,
+          13.07623388671875,
+          11.745594946705573
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 0,
+          "setup_ms": 1889.6719999611378,
+          "query_ms": 586.4788999315351,
+          "total_ms": 2476.150899892673,
+          "engine_peak_buffer_bytes": 15282464,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 502485,
+          "rows_scanned": 22443,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=wpilog/source=512ac639e01e3f57/part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 22443,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 2,
+          "setup_ms": 4760.125700151548,
+          "query_ms": 1576.3484998606145,
+          "total_ms": 6336.474200012162,
+          "engine_peak_buffer_bytes": 13988414,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 502485,
+          "rows_scanned": 22443,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=wpilog/source=512ac639e01e3f57/part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 22443,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 1,
+          "setup_ms": 2340.0361000094563,
+          "query_ms": 530.8187999762595,
+          "total_ms": 2870.8548999857157,
+          "engine_peak_buffer_bytes": 14988030,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 502485,
+          "rows_scanned": 22443,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "22443",
+                "Total Files Read": "1",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=wpilog/source=512ac639e01e3f57/part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 22443,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        }
+      ],
+      "median_query_ms": 586.4788999315351,
+      "median_setup_ms": 2340.0361000094563,
+      "median_total_ms": 2870.8548999857157,
+      "max_engine_buffer_mib": 14.574493408203125,
+      "median_bytes_read": 502485,
+      "rows_scanned": [
+        22443
+      ]
+    },
+    "combined/parquet": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\"),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2064104,
+          -5627965,
+          617494363,
+          2044039,
+          6.536181884765625,
+          13.07623388671875,
+          11.68200788990898,
+          2064053,
+          -1.33,
+          12.14,
+          1.4284309705134566
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 0,
+          "setup_ms": 3582.9127999022603,
+          "query_ms": 3767.271100077778,
+          "total_ms": 7350.183899980038,
+          "engine_peak_buffer_bytes": 576633198,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48502115,
+          "rows_scanned": 2064104,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2064104,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 2,
+          "setup_ms": 3622.132600052282,
+          "query_ms": 3578.3301000483334,
+          "total_ms": 7200.462700100616,
+          "engine_peak_buffer_bytes": 576620456,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48423310,
+          "rows_scanned": 2064104,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2064104,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 1,
+          "setup_ms": 4312.6752998214215,
+          "query_ms": 5074.908900074661,
+          "total_ms": 9387.584199896082,
+          "engine_peak_buffer_bytes": 593352216,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48423310,
+          "rows_scanned": 2064104,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "/SystemStats/BatteryVoltage",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2064104,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        }
+      ],
+      "median_query_ms": 3767.271100077778,
+      "median_setup_ms": 3622.132600052282,
+      "median_total_ms": 7350.183899980038,
+      "max_engine_buffer_mib": 565.8647689819336,
+      "median_bytes_read": 48423310,
+      "rows_scanned": [
+        2064104
+      ]
+    },
+    "hoot/lake_split": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2041661,
+          -5627965,
+          595156104,
+          2041610,
+          -1.33,
+          12.14,
+          1.4299097525881692
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 1,
+          "setup_ms": 4873.134599998593,
+          "query_ms": 3685.366499936208,
+          "total_ms": 8558.501099934801,
+          "engine_peak_buffer_bytes": 550889009,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47534728,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 0,
+          "setup_ms": 2062.360699987039,
+          "query_ms": 3168.7056000810117,
+          "total_ms": 5231.066300068051,
+          "engine_peak_buffer_bytes": 566889129,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47608129,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 2,
+          "setup_ms": 2041.4613999892026,
+          "query_ms": 2981.7717999685556,
+          "total_ms": 5023.233199957758,
+          "engine_peak_buffer_bytes": 567698111,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47609569,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.hoot",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        }
+      ],
+      "median_query_ms": 3168.7056000810117,
+      "median_setup_ms": 2062.360699987039,
+      "median_total_ms": 5231.066300068051,
+      "max_engine_buffer_mib": 541.3991079330444,
+      "median_bytes_read": 47608129,
+      "rows_scanned": [
+        null
+      ]
+    },
+    "hoot/lake_mixed": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2041661,
+          -5627965,
+          595156104,
+          2041610,
+          -1.33,
+          12.14,
+          1.4299097525881692
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 2,
+          "setup_ms": 2155.6007000617683,
+          "query_ms": 3764.0097001567483,
+          "total_ms": 5919.610400218517,
+          "engine_peak_buffer_bytes": 572106374,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47625178,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'hoot')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 0,
+          "setup_ms": 3097.486099926755,
+          "query_ms": 3672.2573000006378,
+          "total_ms": 6769.743399927393,
+          "engine_peak_buffer_bytes": 571117430,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47617667,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'hoot')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 1,
+          "setup_ms": 3549.048700137064,
+          "query_ms": 4588.080300018191,
+          "total_ms": 8137.129000155255,
+          "engine_peak_buffer_bytes": 571337638,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47617611,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'hoot')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "5",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00002.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        }
+      ],
+      "median_query_ms": 3764.0097001567483,
+      "median_setup_ms": 3097.486099926755,
+      "median_total_ms": 6769.743399927393,
+      "max_engine_buffer_mib": 545.6031551361084,
+      "median_bytes_read": 47617667,
+      "rows_scanned": [
+        null
+      ]
+    },
+    "hoot/parquet": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2041661,
+          -5627965,
+          595156104,
+          2041610,
+          -1.33,
+          12.14,
+          1.4299097525881692
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 2,
+          "setup_ms": 3396.577100036666,
+          "query_ms": 3259.9750000517815,
+          "total_ms": 6656.552100088447,
+          "engine_peak_buffer_bytes": 553322874,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47754562,
+          "rows_scanned": 2041661,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2041661,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 1,
+          "setup_ms": 11439.827000023797,
+          "query_ms": 5191.1763998214155,
+          "total_ms": 16631.003399845213,
+          "engine_peak_buffer_bytes": 554068514,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47771411,
+          "rows_scanned": 2041661,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2041661,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        },
+        {
+          "rep": 0,
+          "setup_ms": 4327.824799809605,
+          "query_ms": 3863.680899841711,
+          "total_ms": 8191.505699651316,
+          "engine_peak_buffer_bytes": 553774290,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 47854429,
+          "rows_scanned": 2041661,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2041661,
+              "details": {
+                "Function": "READ_PARQUET",
+                "Projections": [
+                  "timestamp",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "timestamp_aligned",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2041661",
+                "Total Files Read": "5",
+                "Filename(s)": "C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=4d75b9024edb3f1f/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00000.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00001.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00002.parquet, C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/experiments/source-selection/data/robot=meimcounting/event=2026marea/match=ef11/origin=hoot/source=913ec10c50187f97/part-00003.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 2041661,
+          "data_scan_emitted_rows": 2041661,
+          "data_files_read": 5
+        }
+      ],
+      "median_query_ms": 3863.680899841711,
+      "median_setup_ms": 4327.824799809605,
+      "median_total_ms": 8191.505699651316,
+      "max_engine_buffer_mib": 528.4009113311768,
+      "median_bytes_read": 47771411,
+      "rows_scanned": [
+        2041661
+      ]
+    },
+    "wpilog/lake_mixed": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          22443,
+          1627481,
+          617494363,
+          22443,
+          6.536181884765625,
+          13.07623388671875,
+          11.745594946705573
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 2,
+          "setup_ms": 2335.475299973041,
+          "query_ms": 681.5772000700235,
+          "total_ms": 3017.0525000430644,
+          "engine_peak_buffer_bytes": 25281794,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'wpilog')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 1,
+          "setup_ms": 2246.78730010055,
+          "query_ms": 706.25099982135,
+          "total_ms": 2953.0382999219,
+          "engine_peak_buffer_bytes": 25149890,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'wpilog')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        },
+        {
+          "rep": 0,
+          "setup_ms": 2505.212299991399,
+          "query_ms": 1002.7855997905135,
+          "total_ms": 3507.9978997819126,
+          "engine_peak_buffer_bytes": 24953738,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 486109,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 22443,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "origin",
+                  "timestamp",
+                  "timestamp_aligned",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "robot",
+                  "source"
+                ],
+                "Filters": "(origin = 'wpilog')",
+                "Estimated Cardinality": "412820",
+                "Total Files Read": "1",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet"
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 22443,
+          "data_files_read": 1
+        }
+      ],
+      "median_query_ms": 706.25099982135,
+      "median_setup_ms": 2335.475299973041,
+      "median_total_ms": 3017.0525000430644,
+      "max_engine_buffer_mib": 24.110597610473633,
+      "median_bytes_read": 486109,
+      "rows_scanned": [
+        null
+      ]
+    },
+    "combined/lake_mixed": {
+      "query": "SELECT count(*),min(timestamp),max(timestamp),count(\"system_stats_battery_voltage\"),min(\"system_stats_battery_voltage\"),max(\"system_stats_battery_voltage\"),avg(\"system_stats_battery_voltage\"),count(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),min(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),max(\"hoot_roborio_native_can_bus_device_43_motor_voltage\"),avg(\"hoot_roborio_native_can_bus_device_43_motor_voltage\") FROM v_r3_fields",
+      "results": [
+        [
+          2064104,
+          -5627965,
+          617494363,
+          2044039,
+          6.536181884765625,
+          13.07623388671875,
+          11.68200788990898,
+          2064053,
+          -1.33,
+          12.14,
+          1.4284309705134566
+        ]
+      ],
+      "samples": [
+        {
+          "rep": 0,
+          "setup_ms": 4775.495700072497,
+          "query_ms": 9123.072300106287,
+          "total_ms": 13898.568000178784,
+          "engine_peak_buffer_bytes": 610698404,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48212555,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 1,
+          "setup_ms": 2213.335500098765,
+          "query_ms": 5276.1380998417735,
+          "total_ms": 7489.473599940538,
+          "engine_peak_buffer_bytes": 593149476,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48212555,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        },
+        {
+          "rep": 2,
+          "setup_ms": 3167.266899952665,
+          "query_ms": 4423.081799875945,
+          "total_ms": 7590.34869982861,
+          "engine_peak_buffer_bytes": 611045860,
+          "engine_peak_spill_bytes": 0,
+          "total_bytes_read": 48111287,
+          "rows_scanned": null,
+          "scans": [
+            {
+              "type": "TABLE_SCAN",
+              "rows": 2064104,
+              "details": {
+                "Table": "lake.main.mixed",
+                "Projections": [
+                  "timestamp",
+                  "timestamp_aligned",
+                  "HOOT:roborio_native_can_bus/device_43_motor_voltage",
+                  "/SystemStats/BatteryVoltage",
+                  "event",
+                  "match",
+                  "origin",
+                  "robot",
+                  "source"
+                ],
+                "Estimated Cardinality": "2064104",
+                "Total Files Read": "6",
+                "Inlined Tables Read": "1",
+                "Filename(s)": "C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00001.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=wpilog\\source=512ac639e01e3f57\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00003.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=913ec10c50187f97\\part-00000.parquet, C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\source-selection\\data\\robot=meimcounting\\event=2026marea\\match=ef11\\origin=hoot\\source=4d75b9024edb3f1f\\part-00000.parquet, ..."
+              }
+            },
+            {
+              "type": "COLUMN_DATA_SCAN",
+              "rows": 52,
+              "details": {
+                "Estimated Cardinality": "52"
+              }
+            }
+          ],
+          "engine_reported_rows_scanned": 0,
+          "data_scan_emitted_rows": 2064104,
+          "data_files_read": 6
+        }
+      ],
+      "median_query_ms": 5276.1380998417735,
+      "median_setup_ms": 3167.266899952665,
+      "median_total_ms": 7590.34869982861,
+      "max_engine_buffer_mib": 582.7387428283691,
+      "median_bytes_read": 48212555,
+      "rows_scanned": [
+        null
+      ]
+    }
+  },
+  "limits": {
+    "threads": 2,
+    "memory": "1GB",
+    "spill": "128MiB",
+    "repetitions": 3,
+    "cache": "OS cache not flushed; copied files already warm",
+    "process": "Python engine, not production app",
+    "concurrency": "small multiplayer experiment runs concurrently; screening only",
+    "semantics": "Exact exported app views after pre-window source selection; old continuity behavior is not endorsed"
+  },
+  "all_backend_equivalence_checks_passed": true,
+  "harness_sha256": "d20444d0c0c0e1f0ecb5827c1aec56dab498c81d26ea9d63a5308024660369e6",
+  "profiling_note": "DuckDB 2 nested metrics extracted from retained JSON; buffer memory is engine memory, not process RSS. DuckLake reports zero total_rows_scanned despite emitting real rows; normalized to null, raw counter retained. Data-scan emitted rows and files are separately verified. Original run retained null legacy-format metric fields until this postprocessing."
+}

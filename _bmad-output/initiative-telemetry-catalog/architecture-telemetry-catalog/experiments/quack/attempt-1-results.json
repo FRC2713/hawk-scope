@@ -1,0 +1,17 @@
+{
+  "started": "2026-11-09T23:33:20",
+  "scope": "same Windows host, separate Python clients, Quack DuckDB catalog TCP, Moto HTTP S3 emulator",
+  "duckdb": "2.0.0",
+  "tests": {},
+  "free_before": 49344741376,
+  "status": "error",
+  "error": "IO Error: Failed to attach DuckLake MetaData \"__ducklake_metadata_lake\" at path + \"quack://127.0.0.1:19494\"Cannot open file \"C:\\Users\\wtoth\\Src\\hawk-scope\\quack:\\127.0.0.1:19494\\\": The filename, directory name, or volume label syntax is incorrect.\r\n",
+  "traceback": "Traceback (most recent call last):\n  File \"C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\quack\\probe.py\", line 136, in main\n    c=conn()\n  File \"C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\quack\\probe.py\", line 22, in conn\n    c.execute(\"ATTACH 'ducklake:quack://127.0.0.1:19494' AS lake (DATA_PATH 's3://hawk-probe/data/', DATA_INLINING_ROW_LIMIT 0)\")\n    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n_duckdb.IOException: IO Error: Failed to attach DuckLake MetaData \"__ducklake_metadata_lake\" at path + \"quack://127.0.0.1:19494\"Cannot open file \"C:\\Users\\wtoth\\Src\\hawk-scope\\quack:\\127.0.0.1:19494\\\": The filename, directory name, or volume label syntax is incorrect.\r\n\n",
+  "resource_sample": {
+    "python_process_tree_rss_bytes": 209956864,
+    "sample_interval_seconds": 0.1,
+    "qualification": "RSS samples include Quack server child and may miss brief peaks; no Docker used"
+  },
+  "free_after": 49344737280,
+  "private_file_bytes": 31573
+}

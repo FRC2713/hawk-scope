@@ -1,0 +1,8 @@
+{
+  "all_expectations_passed": true,
+  "port_connect_codes_after_shutdown": {
+    "19494": 10035,
+    "15009": 10035
+  },
+  "harness_sha256": "3ab7277481cddfde44f98d8662525f13e07662441b5368d17cb49129a04b19fc"
+}

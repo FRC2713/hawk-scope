@@ -1,0 +1,143 @@
+{
+  "started": "2026-11-09T22:46:02",
+  "scope": "same Windows host, separate Python clients, Docker PostgreSQL TCP, Moto HTTP S3 emulator",
+  "duckdb": "2.0.0",
+  "tests": {
+    "complete_snapshot": {
+      "pass": true,
+      "before": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "held_after_other_process_commit": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "new_query": [
+        2,
+        211,
+        2,
+        2
+      ],
+      "writer": {
+        "mode": "write",
+        "pid": 34776,
+        "state": [
+          2,
+          211,
+          2,
+          2
+        ],
+        "ok": true
+      }
+    },
+    "concurrent_publication": {
+      "pass": true,
+      "rows": [
+        [
+          "writer-a",
+          1
+        ],
+        [
+          "writer-b",
+          1
+        ]
+      ],
+      "workers": [
+        {
+          "mode": "append",
+          "pid": 65232,
+          "committed": true,
+          "ok": true
+        },
+        {
+          "mode": "append",
+          "pid": 35552,
+          "committed": true,
+          "ok": true
+        }
+      ]
+    },
+    "single_owner_duplicate_retry": {
+      "pass": true,
+      "first": {
+        "mode": "publish_once",
+        "pid": 20132,
+        "already_present": false,
+        "ok": true
+      },
+      "retry": {
+        "mode": "publish_once",
+        "pid": 61688,
+        "already_present": true,
+        "ok": true
+      },
+      "rows": 1,
+      "qualification": "sequential stable-source application check, not simultaneous same-source uniqueness"
+    },
+    "publication_process_failure": {
+      "pass": true,
+      "prior": [
+        5,
+        536,
+        2,
+        2
+      ],
+      "after_kill": [
+        5,
+        536,
+        2,
+        2
+      ],
+      "uncommitted_marker_count": 0,
+      "object_count_before_kill": 15,
+      "retry": {
+        "mode": "publish_once",
+        "pid": 63556,
+        "already_present": false,
+        "ok": true
+      },
+      "qualification": "process kill before commit, not power loss or lost successful commit response"
+    }
+  },
+  "free_before": 49488822272,
+  "extensions": [
+    [
+      "core_functions",
+      "v2.0.0"
+    ],
+    [
+      "ducklake",
+      "417a9117f5"
+    ],
+    [
+      "httpfs",
+      "77392a7207"
+    ],
+    [
+      "icu",
+      "v2.0.0"
+    ],
+    [
+      "json",
+      "v2.0.0"
+    ],
+    [
+      "parquet",
+      "v2.0.0"
+    ],
+    [
+      "postgres_scanner",
+      "c0f5a3c0c4"
+    ]
+  ],
+  "status": "error",
+  "error": "Invalid Input Error: Required module 'pytz' failed to import, due to the following Python exception:\nModuleNotFoundError: No module named 'pytz'\n",
+  "traceback": "Traceback (most recent call last):\n  File \"C:\\Users\\wtoth\\Src\\hawk-scope\\_bmad-output\\initiative-telemetry-catalog\\architecture-telemetry-catalog\\experiments\\multiplayer\\probe.py\", line 150, in main\n    exp=c.execute(\"CALL ducklake_expire_snapshots('lake', older_than => now())\").fetchall()\n_duckdb.InvalidInputException: Invalid Input Error: Required module 'pytz' failed to import, due to the following Python exception:\nModuleNotFoundError: No module named 'pytz'\n\n",
+  "free_after": 49450934272,
+  "private_file_bytes": 143530689
+}

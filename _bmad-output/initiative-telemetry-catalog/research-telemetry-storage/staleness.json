@@ -1,0 +1,43 @@
+{
+  "today": "2026-11-08",
+  "claims": [
+    {
+      "claim": "SQLite readers and one writer across processes corroborated SQLite and DuckDB SQLite docs",
+      "class": "patterns",
+      "pub_date": "2026-08-25",
+      "recheck": "2028-08-25",
+      "stale": false
+    },
+    {
+      "claim": "DuckDB 2.0 released; old engines cannot read new native format per release",
+      "class": "compatibility",
+      "pub_date": "2026-10-21",
+      "recheck": "2026-11-21",
+      "stale": false
+    },
+    {
+      "claim": "DuckLake 1.1 released and needs DuckDB 2.0 per release and stable docs",
+      "class": "compatibility",
+      "pub_date": "2026-10-21",
+      "recheck": "2026-11-21",
+      "stale": false
+    },
+    {
+      "claim": "chDB Rust 2.1.0 experimental with Linux/macOS target list; Windows unproven; corrected cached 2.0.0",
+      "class": "compatibility",
+      "pub_date": "2026-11-05",
+      "recheck": "2026-12-05",
+      "stale": false
+    },
+    {
+      "claim": "ClickHouse packages list stable 26.10.3.7; no operational test",
+      "class": "compatibility",
+      "pub_date": "2026-10-25",
+      "recheck": "2026-11-25",
+      "stale": false
+    }
+  ],
+  "stale_count": 0,
+  "earliest_recheck": "2026-11-21",
+  "no_window_classes": []
+}

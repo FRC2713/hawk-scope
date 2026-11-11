@@ -1,0 +1,164 @@
+127.0.0.1 - - [09/Nov/2026 23:34:40] "PUT /hawk-probe HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-a51c-70c5-aca0-b944a577ed9b.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-a51c-70c5-aca0-b944a577ed9b.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-a51c-70c5-aca0-b944a577ed9b.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-a566-7589-836e-05b9fea9d6cf.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-a566-7589-836e-05b9fea9d6cf.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "PUT /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-a566-7589-836e-05b9fea9d6cf.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:42] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-a566-7589-836e-05b9fea9d6cf.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-a9b5-7e54-8b46-5d1a5a74e319.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-a9b5-7e54-8b46-5d1a5a74e319.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-a9b5-7e54-8b46-5d1a5a74e319.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-a566-7589-836e-05b9fea9d6cf.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:43] "PUT /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:44] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:44] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:44] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:44] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:44] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-76b1-8f44-611b3fe62575.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-7d46-a225-ea4d75611048.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-76b1-8f44-611b3fe62575.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-7d46-a225-ea4d75611048.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-76b1-8f44-611b3fe62575.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-7d46-a225-ea4d75611048.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-afb3-762a-adfb-e2462d74c130.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-afc9-799d-8ae7-816d67f65500.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-afb3-762a-adfb-e2462d74c130.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-afc9-799d-8ae7-816d67f65500.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-afb3-762a-adfb-e2462d74c130.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-afc9-799d-8ae7-816d67f65500.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-7d46-a225-ea4d75611048.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:45] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-76b1-8f44-611b3fe62575.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-b48e-7129-9dd3-a0de0f16aa96.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-b48e-7129-9dd3-a0de0f16aa96.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-b48e-7129-9dd3-a0de0f16aa96.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-b4eb-7a25-8645-2517c71ba163.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-b4eb-7a25-8645-2517c71ba163.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:46] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-b4eb-7a25-8645-2517c71ba163.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:47] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-b4eb-7a25-8645-2517c71ba163.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:47] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-b48e-7129-9dd3-a0de0f16aa96.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-bc20-7510-abfa-a7ed15861551.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-bc20-7510-abfa-a7ed15861551.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-bc20-7510-abfa-a7ed15861551.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-bc69-73a7-bc04-58d9996ceb5a.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-bc69-73a7-bc04-58d9996ceb5a.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-bc69-73a7-bc04-58d9996ceb5a.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-bcec-7f23-bec3-7174183af018.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-bcec-7f23-bec3-7174183af018.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "PUT /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-bcec-7f23-bec3-7174183af018.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:48] "GET /hawk-probe?list-type=2&encoding-type=url HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c0a9-75ff-b3f4-25a983ef2987.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c0a9-75ff-b3f4-25a983ef2987.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c0a9-75ff-b3f4-25a983ef2987.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-c0f1-7dfe-aab6-694aca410ec8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-c0f1-7dfe-aab6-694aca410ec8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-c0f1-7dfe-aab6-694aca410ec8.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:49] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c0a9-75ff-b3f4-25a983ef2987.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:50] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a4c1-71f7-9e6e-d2651b679759.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:50] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-aa40-7817-8a69-4be146a37969.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:50] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:50] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:50] "PUT /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-a95b-721e-92dd-a7a6a5d8a261.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-76b1-8f44-611b3fe62575.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-b48e-7129-9dd3-a0de0f16aa96.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-af20-7d46-a225-ea4d75611048.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c0a9-75ff-b3f4-25a983ef2987.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-a9b5-7e54-8b46-5d1a5a74e319.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-afc9-799d-8ae7-816d67f65500.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-b4eb-7a25-8645-2517c71ba163.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-c0f1-7dfe-aab6-694aca410ec8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-afb3-762a-adfb-e2462d74c130.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-a51c-70c5-aca0-b944a577ed9b.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:51] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:52] "POST /hawk-probe/?delete= HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "PUT /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:53] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-d659-7a14-9f58-9696851776b2.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-d659-7a14-9f58-9696851776b2.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "PUT /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-d659-7a14-9f58-9696851776b2.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-d6cf-7dad-9c1f-2326ddebe841.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-d6cf-7dad-9c1f-2326ddebe841.parquet HTTP/1.1" 404 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "PUT /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-d6cf-7dad-9c1f-2326ddebe841.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-d659-7a14-9f58-9696851776b2.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "DELETE /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-d659-7a14-9f58-9696851776b2.parquet HTTP/1.1" 204 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-d6cf-7dad-9c1f-2326ddebe841.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:55] "DELETE /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-d6cf-7dad-9c1f-2326ddebe841.parquet HTTP/1.1" 204 -
+127.0.0.1 - - [09/Nov/2026 23:34:58] "GET /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:58] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:58] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:58] "GET /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 206 -
+127.0.0.1 - - [09/Nov/2026 23:34:58] "GET /hawk-probe?list-type=2&encoding-type=url HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-bc69-73a7-bc04-58d9996ceb5a.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-bcec-7f23-bec3-7174183af018.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-bc20-7510-abfa-a7ed15861551.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:34:59] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:35:00] "HEAD /hawk-probe/data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:35:00] "PUT /hawk-probe/manifest/head HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:35:00] "HEAD /hawk-probe/manifest/head HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:35:00] "PUT /hawk-probe/manifest/head HTTP/1.1" 200 -
+127.0.0.1 - - [09/Nov/2026 23:35:00] "PUT /hawk-probe/manifest/head HTTP/1.1" 412 -
+127.0.0.1 - - [09/Nov/2026 23:35:01] "GET /hawk-probe?list-type=2&encoding-type=url HTTP/1.1" 200 -
+{
+  "status": "passed",
+  "tests": {
+    "complete_snapshot": true,
+    "concurrent_publication": true,
+    "single_owner_duplicate_retry": true,
+    "publication_process_failure": true,
+    "coordinated_reader_retention": true,
+    "no_implicit_source_uniqueness": true,
+    "graceful_catalog_restart": true,
+    "killed_catalog_recovery": true,
+    "offline_reconciliation_model": true,
+    "analysis_descriptor_availability": true,
+    "manifest_compare_swap_emulation": true
+  },
+  "error": null
+}

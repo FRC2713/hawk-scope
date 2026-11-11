@@ -1,0 +1,31 @@
+/target/
+/catalog.json
+
+# Local build, tool and experiment output
+**/target/
+**/__pycache__/
+*.pyc
+/_bmad/render/
+/_bmad-output/**/experiments/**/runtime/
+/_bmad-output/**/experiments/**/data/
+*.duckdb
+*.duckdb.wal
+*.ducklake
+*.ducklake-wal
+*.ducklake-shm
+*.parquet
+
+# Local recording evidence; keep the inspection script and written findings
+/_bmad-output/**/fixture-evidence/*.json
+/_bmad-output/**/fixture-evidence/*.txt
+/_bmad-output/**/fixture-run-path.txt
+*.wpilog
+*.hoot
+*.revlog
+
+# Local secrets and environment settings
+.env
+.env.*
+!.env.example
+*.key
+*.pem

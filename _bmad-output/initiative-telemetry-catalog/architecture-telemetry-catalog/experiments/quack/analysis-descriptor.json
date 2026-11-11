@@ -1,0 +1,33 @@
+{
+  "analysis_id": "analysis-probe",
+  "parent": null,
+  "context": "disposable combined data and interpretation probe",
+  "sql": "SELECT count(*),sum(v+offset_us) FROM telemetry CROSS JOIN interpretation",
+  "lake_id": "disposable-hawk-probe",
+  "snapshot": 13,
+  "interpretation": [
+    [
+      200,
+      3
+    ]
+  ],
+  "results": [
+    7,
+    1460,
+    3,
+    3
+  ],
+  "engine": "2.0.0",
+  "available_object_keys": [
+    "data/main/imports/ducklake-01a1c3bc-bc69-73a7-bc04-58d9996ceb5a.parquet",
+    "data/main/imports/ducklake-01a1c3bc-c61d-78ab-ba43-5710f72a99e1.parquet",
+    "data/main/imports/ducklake-01a1c3bc-ce83-7835-9f33-1229079c05d3.parquet",
+    "data/main/imports/ducklake-01a1c3bc-ce9a-7395-bc19-7bf4ec358be8.parquet",
+    "data/main/interpretation/ducklake-01a1c3bc-bcec-7f23-bec3-7174183af018.parquet",
+    "data/main/interpretation/ducklake-01a1c3bc-c53a-7c4f-b023-4d4a329134d8.parquet",
+    "data/main/telemetry/ducklake-01a1c3bc-bc20-7510-abfa-a7ed15861551.parquet",
+    "data/main/telemetry/ducklake-01a1c3bc-c5ec-7fea-91a3-590d2de52efb.parquet",
+    "data/main/telemetry/ducklake-01a1c3bc-cdea-7aed-890f-cedc8941ccab.parquet",
+    "data/main/telemetry/ducklake-01a1c3bc-ce00-72d9-8fb0-17bae4c19d24.parquet"
+  ]
+}

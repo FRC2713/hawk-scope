@@ -1,0 +1,48 @@
+# Draft only: not the active tickets tree. IDs proposed until split approval.
+
+[[epic]]
+id = 1
+slug = "epic-local-catalog"
+title = "Import and find telemetry offline"
+description = "Owns opening shared storage/platform/raw-query/CLI contracts, core robot/import/discovery and egui catalog shell; delivers retained-source regeneration and lifecycle acceptance. Supplies robot-isolated committed publication and raw-query APIs to epic 2."
+covers = ["R1", "R2", "R3", "R5", "R9", "R10", "R11", "R15", "R16", "R18", "R20", "R25", "R28", "R30"]
+
+[[epic]]
+id = 2
+slug = "epic-trusted-analysis"
+title = "Compare recordings with trustworthy interpretation"
+description = "Consumes epic 1 catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic 3."
+covers = ["R4", "R7", "R8", "R17", "R21", "R22"]
+after = [{ epic = 1, needs = "Verified robot/catalog/import publication and minimal raw-query/CLI contracts" }]
+
+[[epic]]
+id = 3
+slug = "epic-analysis-workspace"
+title = "Save and reuse local analyses"
+description = "Consumes epic 2 interpretation/query APIs; owns R4/R10 workspace portion, saved-analysis/execution APIs, charts/history and full R29 workspace recovery for epic 4."
+covers = ["R4", "R10", "R13", "R14", "R26", "R29"]
+after = [{ epic = 2, needs = "Shared robot interpretation, mapping/alignment and analytical query APIs" }]
+
+[[epic]]
+id = 4
+slug = "epic-agent-knowledge"
+title = "Answer questions with reusable sourced knowledge"
+description = "Consumes epic 3 saved-analysis/execution APIs and all earlier CLI contracts; completes R5 for agent consumers and owns skills, scoped knowledge and read-only viewer. Delivers the integrated offline release."
+covers = ["R5", "R6", "R12", "R19", "R27"]
+after = [{ epic = 3, needs = "Saved-analysis/execution APIs plus stable offline CLI and query contracts" }]
+
+[[epic]]
+id = 5
+slug = "epic-shared-cloud-data"
+title = "Publish shared data for analyst-local queries"
+description = "Consumes verified offline core and stable identities; provides required shared sessions and analyst-local query access while preserving locally available offline work."
+covers = ["R23"]
+after = [{ epic = 4, needs = "Verified offline core, stable identities and interpretation for later publication" }]
+
+[[epic]]
+id = 6
+slug = "epic-shared-analysis"
+title = "Share browser analyses with context and continuation"
+description = "Consumes shared-data access and agreed provenance/hosting contracts; provides required browser-link context, interaction, copy and extension without adopting a notebook runtime."
+covers = ["R24"]
+after = [{ epic = 5, needs = "Shared-data discovery/access plus separately agreed browser context/provenance contract" }]

@@ -1,0 +1,77 @@
+[
+  {
+    "claim": "Parquet columnar nested representation corroborated Apache and DuckDB; exact performance unverified",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "DuckLake SQLite catalog supports local multiple processes per DuckLake install docs",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "DuckLake transactions snapshot data and catalog per official transactions docs",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "DuckLake cleanup requires retention exceeding readers per cleanup docs",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "SQLite readers and one writer across processes corroborated SQLite and DuckDB SQLite docs",
+    "class": "patterns",
+    "pub_date": "2026-08-25"
+  },
+  {
+    "claim": "Native DuckDB single read-write process model per official concurrency docs",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "delta-rs documents single-table transaction boundary and atomic commit primitives",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "DuckDB 2.0 released; old engines cannot read new native format per release",
+    "class": "compatibility",
+    "pub_date": "2026-10-21"
+  },
+  {
+    "claim": "Rust versioned docs and docs.rs agree 2.0 engine series crate available; same upstream author data",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "DuckLake 1.1 released and needs DuckDB 2.0 per release and stable docs",
+    "class": "compatibility",
+    "pub_date": "2026-10-21"
+  },
+  {
+    "claim": "ClickHouse official installation native Linux/macOS and Windows via WSL",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "chDB Rust 2.1.0 experimental with Linux/macOS target list; Windows unproven; corrected cached 2.0.0",
+    "class": "compatibility",
+    "pub_date": "2026-11-05"
+  },
+  {
+    "claim": "ClickHouse multistatement transactions experimental with Keeper per official docs",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "MergeTree reads query-time part set; not evidence of global application snapshot",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "ClickHouse packages list stable 26.10.3.7; no operational test",
+    "class": "compatibility",
+    "pub_date": "2026-10-25"
+  }
+]

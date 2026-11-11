@@ -1,0 +1,62 @@
+[
+    {
+        "claim":  "Eframe documents native Windows Linux macOS and run_native startup; actual combined CLI behavior is untested.",
+        "pub_date":  "unknown",
+        "class":  "compatibility"
+    },
+    {
+        "claim":  "Longbridge chart docs warn about point-index continuity; irregular telemetry placement requires prototype.",
+        "pub_date":  "unknown",
+        "class":  "capability"
+    },
+    {
+        "claim":  "Egui docs provide table/editor/plot functions; independent older app source corroborates basic plotting only.",
+        "pub_date":  "unknown",
+        "class":  "capability"
+    },
+    {
+        "claim":  "GPUI declares Apache-2.0 while full Zed is primarily GPL-3.0-or-later; source declarations are not a dependency audit.",
+        "pub_date":  "unknown",
+        "class":  "license"
+    },
+    {
+        "claim":  "GPUIX and embedded browser projects offer distinct JS integration models, not a validated first-release stack.",
+        "pub_date":  "unknown",
+        "class":  "maturity"
+    },
+    {
+        "claim":  "GPUI documents pre-1.0 breaking changes; pin dependency revisions and use matched docs.",
+        "pub_date":  "unknown",
+        "class":  "maturity"
+    },
+    {
+        "claim":  "GPUI documented desktop OS coverage is independently corroborated by Longbridge\u0027s implementation/configured native CI; actual runtime builds and snapshot compatibility are not verified.",
+        "pub_date":  "unknown",
+        "class":  "compatibility"
+    },
+    {
+        "claim":  "Longbridge pins GPUI snapshots and configures native CI; rendering test excludes Windows.",
+        "pub_date":  "unknown",
+        "class":  "compatibility"
+    },
+    {
+        "claim":  "Egui documents appearance customization and breaking upgrades; source claims only.",
+        "pub_date":  "unknown",
+        "class":  "maturity"
+    },
+    {
+        "claim":  "Longbridge GPUI Kit supplies styled controls; application SQL/schema behavior remains separate.",
+        "pub_date":  "unknown",
+        "class":  "capability"
+    },
+    {
+        "claim":  "Longbridge gpui-shell uses QuickJS for native UI descriptions and explicitly labels the integration M0 without stable interfaces.",
+        "pub_date":  "unknown",
+        "class":  "maturity"
+    },
+    {
+        "claim":  "Longbridge manifest explicitly enables SQL grammar; tables and editor documented, selected-version behavior untested.",
+        "pub_date":  "unknown",
+        "class":  "compatibility"
+    }
+]
