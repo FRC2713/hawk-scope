@@ -21,6 +21,16 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Create a consistent logical archive in a new directory.
+    Backup {
+        #[arg(long)]
+        destination: PathBuf,
+    },
+    /// Restore an archive into a new --library directory.
+    Restore {
+        #[arg(long)]
+        backup: PathBuf,
+    },
     /// Regenerate derived telemetry from a verified managed original.
     Regenerate {
         #[arg(long)]
@@ -218,7 +228,9 @@ pub fn run() -> i32 {
     let timeout = args.timeout_seconds.unwrap_or(
         if matches!(
             &args.command,
-            Command::Regenerate { .. }
+            Command::Backup { .. }
+                | Command::Restore { .. }
+                | Command::Regenerate { .. }
                 | Command::Import { .. }
                 | Command::ImportReview { .. }
                 | Command::ImportExecute { .. }
@@ -232,10 +244,17 @@ pub fn run() -> i32 {
         let control = Control::try_new(Duration::from_secs(timeout))?;
         let cancel = control.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
+        if let Command::Restore { backup } = &args.command {
+            return value(Library::restore(backup, &args.library, &control)?);
+        }
         let library = Library::open(args.library)?;
         match args.command {
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
             Command::Runtime => library.runtime_info(&control),
+            Command::Backup { destination } => value(library.backup(destination, &control)?),
+            Command::Restore { .. } => {
+                unreachable!("restore is dispatched before opening the destination")
+            }
             Command::Storage => value(library.managed_storage(&control)?),
             Command::Search { text, robot } => {
                 value(library.search_sessions(&text, robot.as_deref(), &control)?)

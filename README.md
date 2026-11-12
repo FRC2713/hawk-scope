@@ -170,4 +170,21 @@ is created when the next mutation initializes the catalog.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Compatibility is deliberately limited to catalog schema 1, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Unsupported versions and mismatched fields fail without changing committed data. Restore orchestration must first make the durable catalog, managed originals and existing derived table schema available; regeneration does not implement backup or restore, recreate missing schema, migrate decoder semantics, or reclaim files.
+Compatibility is deliberately limited to catalog schema 1, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+
+## Back up and restore a local library
+
+```powershell
+hawk-scope --library ./hawk-library backup --destination ./library-backup
+hawk-scope --library ./recovered-library restore --backup ./library-backup
+```
+
+Both destinations must be new directories with existing parent directories. Backup destinations must be outside the source library. Existing directories, even empty ones, are never replaced. Commands return the standard JSON envelope with the library ID, recovery-point sequence, table/original counts and published path. Backup and restore default to a 30-minute timeout; `--timeout-seconds` overrides it, and Ctrl+C cancels. Failed or cancelled operations clean up their private staging directory and never publish an incomplete destination.
+
+Archive format 1 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
+
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 1 requires catalog schema 1 and the same DuckDB, DuckLake and SQLite extension runtime versions; incompatible archives are rejected without migration. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+
+Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
+
+Future durable entities must live in application tables so automatic table enumeration includes them. Their owning change must extend round-trip recovery acceptance with their types and relationships. New durable files outside the existing referenced-original convention must explicitly extend archive coverage and compatibility. Format 1 preserves table data and logical column types; adding constraints, defaults, views, sequences, or other durable database objects requires an archive-format extension before relying on them for recovery. Scheduling, cloud destinations and desktop backup controls are outside this feature.

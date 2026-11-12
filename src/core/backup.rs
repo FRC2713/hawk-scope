@@ -1,0 +1,912 @@
+//! Versioned logical archives. Only quoted identifiers and trusted SQL templates are executed.
+use super::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+};
+
+const FORMAT: u32 = 1;
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct FileEntry {
+    path: String,
+    bytes: u64,
+    sha256: String,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Table {
+    schema: String,
+    name: String,
+    columns: Vec<(String, String)>,
+    rows: i64,
+    file: FileEntry,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    format_version: u32,
+    schema_version: i64,
+    runtime: String,
+    library_id: String,
+    modified_sequence: i64,
+    tables: Vec<Table>,
+    originals: Vec<FileEntry>,
+}
+#[derive(Debug, Serialize)]
+pub struct ArchiveOutcome {
+    pub status: String,
+    pub path: PathBuf,
+    pub library_id: String,
+    pub modified_sequence: i64,
+    pub tables: usize,
+    pub originals: usize,
+}
+fn invalid(message: impl ToString) -> Error {
+    Error::new("invalid_backup", message)
+}
+fn ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+fn relation(schema: &str, name: &str) -> String {
+    format!("lake.{}.{}", ident(schema), ident(name))
+}
+fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | ':'))
+}
+fn linked(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        m.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        m.file_type().is_symlink()
+    }
+}
+fn regular(path: &Path, directory: bool) -> Result<()> {
+    let m = fs::symlink_metadata(path)?;
+    if linked(&m) || if directory { !m.is_dir() } else { !m.is_file() } {
+        return Err(invalid(
+            "Archive paths must be ordinary files and directories, without links",
+        ));
+    }
+    Ok(())
+}
+fn safe_file(root: &Path, path: &str, folder: &str) -> Result<PathBuf> {
+    let parts: Vec<_> = path.split('/').collect();
+    if parts.len() != 2
+        || parts[0] != folder
+        || parts[1].is_empty()
+        || !parts[1]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+        || parts[1] == "."
+        || parts[1] == ".."
+    {
+        return Err(invalid("Unsafe archive path"));
+    }
+    regular(root, true)?;
+    regular(&root.join(folder), true)?;
+    let p = root.join(path);
+    regular(&p, false)?;
+    Ok(p)
+}
+fn digest(path: &Path, copy: Option<&Path>, c: &Control) -> Result<(u64, String)> {
+    regular(path, false)?;
+    let mut input = File::open(path)?;
+    let mut output = copy
+        .map(|p| OpenOptions::new().write(true).create_new(true).open(p))
+        .transpose()?;
+    let mut hash = Sha256::new();
+    let mut bytes = 0u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        c.check()?;
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        bytes += n as u64;
+        if let Some(out) = &mut output {
+            out.write_all(&buffer[..n])?;
+        }
+    }
+    if let Some(out) = output {
+        out.sync_all()?;
+    }
+    c.check()?;
+    Ok((bytes, format!("{:x}", hash.finalize())))
+}
+fn verify(
+    root: &Path,
+    entry: &FileEntry,
+    folder: &str,
+    copy: Option<&Path>,
+    c: &Control,
+) -> Result<()> {
+    let path = safe_file(root, &entry.path, folder)?;
+    if fs::metadata(&path)?.len() != entry.bytes {
+        return Err(invalid("Archive file length mismatch"));
+    }
+    let (bytes, hash) = digest(&path, copy, c)?;
+    if bytes != entry.bytes || hash != entry.sha256 {
+        return Err(invalid("Archive file hash mismatch"));
+    }
+    Ok(())
+}
+fn tables(conn: &duckdb::Connection) -> Result<Vec<(String, String)>> {
+    Ok(conn.prepare("SELECT table_schema,table_name FROM information_schema.tables WHERE table_catalog='lake' AND table_type='BASE TABLE' ORDER BY table_schema,table_name")?.query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<std::result::Result<Vec<_>,_>>()?)
+}
+fn columns(conn: &duckdb::Connection, selection: &str) -> Result<Vec<(String, String)>> {
+    Ok(conn
+        .prepare(&format!("DESCRIBE {selection}"))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?)
+}
+fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
+    let count: i64 = conn.query_row("SELECT count(*) FROM lake.catalog.library", [], |r| {
+        r.get(0)
+    })?;
+    if count != 1 {
+        return Err(invalid("Expected exactly one library identity"));
+    }
+    let result = conn.query_row(
+        "SELECT id,schema_version,modified_sequence FROM lake.catalog.library",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if result.1 != 1 {
+        return Err(Error::new(
+            "incompatible_backup",
+            "Only library schema 1 is supported",
+        ));
+    }
+    Ok(result)
+}
+fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
+    let available: BTreeSet<_> = tables(conn)?.into_iter().collect();
+    let robots = conn
+        .prepare("SELECT id FROM lake.catalog.robots")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for robot in robots {
+        c.check()?;
+        let table = format!("robot_{robot}");
+        if robot.len() != 32
+            || !robot.bytes().all(|b| b.is_ascii_hexdigit())
+            || !available.contains(&("telemetry".into(), table.clone()))
+        {
+            return Err(invalid("Missing telemetry table or invalid robot binding"));
+        }
+        let physical = columns(
+            conn,
+            &format!("SELECT * FROM {}", relation("telemetry", &table)),
+        )?;
+        for (name, data_type) in [
+            ("source_id", "VARCHAR"),
+            ("source_sequence", "BIGINT"),
+            ("source_time_us", "BIGINT"),
+        ] {
+            if !physical
+                .iter()
+                .any(|column| column.0 == name && column.1 == data_type)
+            {
+                return Err(invalid("Missing or incompatible telemetry base column"));
+            }
+        }
+    }
+    let invalid_fields: i64 = conn.query_row(
+        "SELECT count(*) FROM lake.catalog.fields f
+         WHERE f.id IS NULL OR f.column_name IS NULL OR f.column_name <> 'f_' || f.id
+         OR NOT EXISTS (SELECT 1 FROM lake.catalog.robots r WHERE r.id=f.robot_id)
+         OR NOT EXISTS (SELECT 1 FROM lake.catalog.sources s WHERE s.id=f.source_id AND s.robot_id=f.robot_id)
+         OR NOT EXISTS (SELECT 1 FROM information_schema.columns c
+             WHERE c.table_catalog='lake' AND c.table_schema='telemetry'
+             AND c.table_name='robot_' || f.robot_id AND c.column_name=f.column_name)",
+        [],
+        |r| r.get(0),
+    )?;
+    if invalid_fields != 0 {
+        return Err(invalid(
+            "Missing or incompatible telemetry field-column binding",
+        ));
+    }
+    Ok(())
+}
+fn runtime(conn: &duckdb::Connection) -> Result<String> {
+    let version: (String, String) =
+        conn.query_row("PRAGMA version", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let sqlite: String = conn.query_row(
+        "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'SELECT sqlite_source_id()')",
+        [],
+        |r| r.get(0),
+    )?;
+    let extensions:Vec<(String,String)>=conn.prepare("SELECT extension_name,extension_version FROM duckdb_extensions() WHERE loaded AND extension_name IN ('ducklake','sqlite_scanner') ORDER BY extension_name")?.query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<std::result::Result<_,_>>()?;
+    serde_json::to_string(&(version, sqlite, extensions)).map_err(invalid)
+}
+fn originals(conn: &duckdb::Connection) -> Result<Vec<FileEntry>> {
+    let entries=conn.prepare("SELECT id,retained_path,byte_length,sha256 FROM lake.catalog.sources ORDER BY retained_path")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (id, path, bytes, sha256) in entries {
+        if id.len() != 32
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || ![
+                format!("originals/{id}.wpilog"),
+                format!("originals/{id}.hoot"),
+            ]
+            .contains(&path)
+            || bytes < 0
+            || !seen.insert(path.clone())
+        {
+            return Err(invalid("Invalid retained source binding"));
+        }
+        out.push(FileEntry {
+            path,
+            bytes: bytes as u64,
+            sha256,
+        });
+    }
+    Ok(out)
+}
+// The parent must already exist: this avoids creating user-visible partial destination trees.
+fn destination(path: &Path) -> Result<PathBuf> {
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(Error::new(
+            "destination_exists",
+            "Destination already exists",
+        ));
+    }
+    let absolute = std::path::absolute(path)?;
+    let parent = absolute
+        .parent()
+        .ok_or_else(|| invalid("Destination needs a parent"))?;
+    let parent = storage::normalize_path(fs::canonicalize(parent)?);
+    let name = absolute
+        .file_name()
+        .ok_or_else(|| invalid("Destination needs a name"))?;
+    Ok(parent.join(name))
+}
+struct Stage(PathBuf);
+impl Stage {
+    fn new(destination: &Path) -> Result<Self> {
+        let p = destination
+            .parent()
+            .unwrap()
+            .join(format!(".hawk-archive-{}", id()));
+        #[allow(unused_mut)]
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&p)?;
+        Ok(Self(p))
+    }
+    fn publish(&self, destination: &Path, c: &Control) -> Result<()> {
+        c.check()?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            let from: Vec<u16> = self.0.as_os_str().encode_wide().chain(Some(0)).collect();
+            let to: Vec<u16> = destination
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            if unsafe {
+                windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+            } == 0
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            unsafe extern "C" {
+                fn renameat2(
+                    oldfd: i32,
+                    old: *const std::ffi::c_char,
+                    newfd: i32,
+                    new: *const std::ffi::c_char,
+                    flags: u32,
+                ) -> i32;
+            }
+            let from = std::ffi::CString::new(self.0.as_os_str().as_bytes()).map_err(invalid)?;
+            let to = std::ffi::CString::new(destination.as_os_str().as_bytes()).map_err(invalid)?;
+            if unsafe { renameat2(-100, from.as_ptr(), -100, to.as_ptr(), 1) } != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            unsafe extern "C" {
+                fn renamex_np(
+                    old: *const std::ffi::c_char,
+                    new: *const std::ffi::c_char,
+                    flags: u32,
+                ) -> i32;
+            }
+            let from = std::ffi::CString::new(self.0.as_os_str().as_bytes()).map_err(invalid)?;
+            let to = std::ffi::CString::new(destination.as_os_str().as_bytes()).map_err(invalid)?;
+            if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), 4) } != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            return Err(Error::new(
+                "unsupported_platform",
+                "Atomic no-replace publication unavailable",
+            ));
+        }
+        Ok(())
+    }
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+impl Library {
+    pub fn backup(&self, path: impl AsRef<Path>, c: &Control) -> Result<ArchiveOutcome> {
+        self.backup_with_progress(path, c, || Ok(()))
+            .map_err(|e| c.check().err().unwrap_or(e))
+    }
+    /// Progress runs after each table/original is copied and before publication.
+    pub fn backup_with_progress(
+        &self,
+        path: impl AsRef<Path>,
+        c: &Control,
+        mut progress: impl FnMut() -> Result<()>,
+    ) -> Result<ArchiveOutcome> {
+        self.backup_inner(path.as_ref(), c, &mut progress)
+            .map_err(|e| c.check().err().unwrap_or(e))
+    }
+    fn backup_inner(
+        &self,
+        path: &Path,
+        c: &Control,
+        progress: &mut impl FnMut() -> Result<()>,
+    ) -> Result<ArchiveOutcome> {
+        c.check()?;
+        let destination = destination(path)?;
+        if destination.starts_with(storage::normalize_path(fs::canonicalize(&self.root)?)) {
+            return Err(Error::new(
+                "invalid_destination",
+                "Backup must be outside the source library",
+            ));
+        }
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        let conn = self.connect(true, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        conn.execute_batch("BEGIN")?;
+        let (library_id, schema_version, modified_sequence) = identity(&conn)?;
+        let stage = Stage::new(&destination)?;
+        fs::create_dir(stage.0.join("tables"))?;
+        fs::create_dir(stage.0.join("originals"))?;
+        let mut manifest = Manifest {
+            format_version: FORMAT,
+            schema_version,
+            runtime: runtime(&conn)?,
+            library_id,
+            modified_sequence,
+            tables: Vec::new(),
+            originals: originals(&conn)?,
+        };
+        for (schema, name) in tables(&conn)? {
+            c.check()?;
+            if !safe_name(&schema) || !safe_name(&name) {
+                return Err(invalid(
+                    "Table identifiers must not contain filesystem path syntax",
+                ));
+            }
+            let rel = relation(&schema, &name);
+            let path = format!("tables/{}.parquet", manifest.tables.len());
+            let target = stage.0.join(&path);
+            let cols = columns(&conn, &format!("SELECT * FROM {rel}"))?;
+            let rows: i64 =
+                conn.query_row(&format!("SELECT count(*) FROM {rel}"), [], |r| r.get(0))?;
+            conn.execute_batch(&format!(
+                "COPY {rel} TO {} (FORMAT PARQUET)",
+                path_sql(&target)
+            ))?;
+            let read = format!("SELECT * FROM read_parquet({})", path_sql(&target));
+            if columns(&conn, &read)? != cols {
+                return Err(Error::new(
+                    "incompatible_backup",
+                    "Parquet cannot preserve this table's logical types",
+                ));
+            }
+            let (bytes, sha256) = digest(&target, None, c)?;
+            OpenOptions::new().write(true).open(&target)?.sync_all()?;
+            progress()?;
+            c.check()?;
+            manifest.tables.push(Table {
+                schema,
+                name,
+                columns: cols,
+                rows,
+                file: FileEntry {
+                    path,
+                    bytes,
+                    sha256,
+                },
+            });
+        }
+        for entry in &manifest.originals {
+            verify(
+                &self.root,
+                entry,
+                "originals",
+                Some(&stage.0.join(&entry.path)),
+                c,
+            )?;
+            progress()?;
+            c.check()?;
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stage.0.join("manifest.json"))?;
+        serde_json::to_writer_pretty(&mut file, &manifest).map_err(invalid)?;
+        if file.metadata()?.len() > MAX_MANIFEST_BYTES {
+            return Err(invalid("Manifest exceeds 16 MiB"));
+        }
+        file.sync_all()?;
+        drop(file);
+        conn.execute_batch("COMMIT")?;
+        progress()?;
+        c.check()?;
+        stage.publish(&destination, c)?;
+        Ok(outcome("backed_up", destination, &manifest))
+    }
+    pub fn restore(
+        backup: impl AsRef<Path>,
+        path: impl AsRef<Path>,
+        c: &Control,
+    ) -> Result<ArchiveOutcome> {
+        Self::restore_with_progress(backup, path, c, || Ok(()))
+    }
+}
+impl Library {
+    /// Progress runs after verified archive copies and before publication.
+    pub fn restore_with_progress(
+        backup: impl AsRef<Path>,
+        path: impl AsRef<Path>,
+        c: &Control,
+        mut progress: impl FnMut() -> Result<()>,
+    ) -> Result<ArchiveOutcome> {
+        restore_inner(backup.as_ref(), path.as_ref(), c, &mut progress)
+            .map_err(|e| c.check().err().unwrap_or(e))
+    }
+}
+fn sync_tree(root: &Path, c: &Control) -> Result<()> {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory)? {
+            c.check()?;
+            let entry = entry?;
+            let metadata = fs::symlink_metadata(entry.path())?;
+            if linked(&metadata) {
+                return Err(invalid("Unexpected link in staged library"));
+            }
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else {
+                OpenOptions::new()
+                    .write(true)
+                    .open(entry.path())?
+                    .sync_all()?;
+            }
+        }
+    }
+    Ok(())
+}
+fn outcome(status: &str, path: PathBuf, m: &Manifest) -> ArchiveOutcome {
+    ArchiveOutcome {
+        status: status.into(),
+        path,
+        library_id: m.library_id.clone(),
+        modified_sequence: m.modified_sequence,
+        tables: m.tables.len(),
+        originals: m.originals.len(),
+    }
+}
+fn restore_inner(
+    backup: &Path,
+    path: &Path,
+    c: &Control,
+    progress: &mut impl FnMut() -> Result<()>,
+) -> Result<ArchiveOutcome> {
+    c.check()?;
+    let destination = destination(path)?;
+    regular(backup, true)?;
+    regular(&backup.join("tables"), true)?;
+    regular(&backup.join("originals"), true)?;
+    regular(&backup.join("manifest.json"), false)?;
+    let mut bytes = Vec::new();
+    File::open(backup.join("manifest.json"))?
+        .take(MAX_MANIFEST_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(invalid("Manifest exceeds 16 MiB"));
+    }
+    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
+    if manifest.format_version != FORMAT || manifest.schema_version != 1 {
+        return Err(Error::new(
+            "incompatible_backup",
+            "Unsupported archive or library schema version",
+        ));
+    }
+    let stage = Stage::new(&destination)?;
+    // First copy and verify into private staging. SQL never reads mutable archive input.
+    fs::create_dir(stage.0.join("tables"))?;
+    fs::create_dir(stage.0.join("originals"))?;
+    let mut names = BTreeSet::new();
+    let mut files = BTreeSet::new();
+    for table in &manifest.tables {
+        c.check()?;
+        if !safe_name(&table.schema)
+            || !safe_name(&table.name)
+            || !names.insert((table.schema.clone(), table.name.clone()))
+            || !files.insert(table.file.path.to_ascii_lowercase())
+        {
+            return Err(invalid("Invalid or duplicate table binding"));
+        }
+        verify(
+            backup,
+            &table.file,
+            "tables",
+            Some(&stage.0.join(&table.file.path)),
+            c,
+        )?;
+    }
+    for entry in &manifest.originals {
+        if !files.insert(entry.path.to_ascii_lowercase()) {
+            return Err(invalid("Duplicate original"));
+        }
+        verify(
+            backup,
+            entry,
+            "originals",
+            Some(&stage.0.join(&entry.path)),
+            c,
+        )?;
+    }
+    progress()?;
+    c.check()?;
+    let library = Library::open(&stage.0)?;
+    library.initialize(c)?;
+    {
+        let conn = library.connect(false, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        if runtime(&conn)? != manifest.runtime {
+            return Err(Error::new(
+                "incompatible_backup",
+                "Archive runtime differs from the packaged runtime",
+            ));
+        }
+        let required = tables(&conn)?;
+        for (schema, name) in &required {
+            // Schema 1 predates this optional analyst-owned metadata table.
+            // Drop the initializer's copy below even when the archive lacks it,
+            // preserving the legacy library's absent-metadata semantics.
+            if schema == "catalog"
+                && name == "practice_metadata"
+                && !manifest
+                    .tables
+                    .iter()
+                    .any(|t| &t.schema == schema && &t.name == name)
+            {
+                continue;
+            }
+            let expected = columns(&conn, &format!("SELECT * FROM {}", relation(schema, name)))?;
+            if !manifest
+                .tables
+                .iter()
+                .any(|t| &t.schema == schema && &t.name == name && t.columns == expected)
+            {
+                return Err(invalid(
+                    "Missing or incompatible required application table",
+                ));
+            }
+        }
+        conn.execute_batch("BEGIN")?;
+        for (schema, name) in required {
+            conn.execute_batch(&format!("DROP TABLE {}", relation(&schema, &name)))?;
+        }
+        for table in &manifest.tables {
+            c.check()?;
+            let source = format!(
+                "SELECT * FROM read_parquet({})",
+                path_sql(&stage.0.join(&table.file.path))
+            );
+            if columns(&conn, &source)? != table.columns {
+                return Err(invalid("Table column types do not match manifest"));
+            }
+            let rel = relation(&table.schema, &table.name);
+            conn.execute_batch(&format!(
+                "CREATE SCHEMA IF NOT EXISTS lake.{}; CREATE TABLE {rel} AS {source}",
+                ident(&table.schema)
+            ))?;
+            let count: i64 =
+                conn.query_row(&format!("SELECT count(*) FROM {rel}"), [], |r| r.get(0))?;
+            if count != table.rows {
+                return Err(invalid("Table row count does not match manifest"));
+            }
+        }
+        if identity(&conn)?
+            != (
+                manifest.library_id.clone(),
+                manifest.schema_version,
+                manifest.modified_sequence,
+            )
+            || originals(&conn)? != manifest.originals
+        {
+            return Err(invalid(
+                "Library identity or referenced originals do not match manifest",
+            ));
+        }
+        validate_telemetry(&conn, c)?;
+        c.check()?;
+        conn.execute_batch("COMMIT")?;
+    }
+    // Relocate the trusted catalog generated here, after closing DuckLake.
+    // Retired initializer tables can have absolute paths even when active tables
+    // are relative. Keep both current and historical metadata self-contained.
+    {
+        let sqlite = rusqlite::Connection::open(stage.0.join("catalog.sqlite"))
+            .map_err(|e| Error::new("sqlite", e))?;
+        let old_root = format!(
+            "{}/",
+            library
+                .root
+                .join("data")
+                .to_string_lossy()
+                .replace('\\', "/")
+        );
+        let data_path = format!(
+            "{}/",
+            destination
+                .join("data")
+                .to_string_lossy()
+                .replace('\\', "/")
+        );
+        sqlite
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(|e| Error::new("sqlite", e))?;
+        for table in [
+            "ducklake_schema",
+            "ducklake_table",
+            "ducklake_data_file",
+            "ducklake_delete_file",
+        ] {
+            let paths = sqlite.prepare(&format!("SELECT rowid,path FROM {table} WHERE path_is_relative IS NULL OR path_is_relative<>1"))
+                .map_err(|e| Error::new("sqlite",e))?
+                .query_map([], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))
+                .map_err(|e| Error::new("sqlite",e))?
+                .collect::<std::result::Result<Vec<_>,_>>()
+                .map_err(|e| Error::new("sqlite",e))?;
+            for (row, path) in paths {
+                c.check()?;
+                let suffix = path.strip_prefix(&old_root).ok_or_else(|| {
+                    Error::new(
+                        "incompatible_backup",
+                        "Generated DuckLake path escapes the staged data root",
+                    )
+                })?;
+                sqlite
+                    .execute(
+                        &format!("UPDATE {table} SET path=? WHERE rowid=?"),
+                        rusqlite::params![format!("{data_path}{suffix}"), row],
+                    )
+                    .map_err(|e| Error::new("sqlite", e))?;
+            }
+        }
+        let changed = sqlite
+            .execute(
+                "UPDATE ducklake_metadata SET value=? WHERE key='data_path'",
+                [data_path],
+            )
+            .map_err(|e| Error::new("sqlite", e))?;
+        if changed != 1 {
+            return Err(invalid("Missing DuckLake data root"));
+        }
+        sqlite
+            .execute_batch("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)")
+            .map_err(|e| Error::new("sqlite", e))?;
+    }
+    fs::remove_dir_all(stage.0.join("tables"))?;
+    sync_tree(&stage.0, c)?;
+    progress()?;
+    c.check()?;
+    stage.publish(&destination, c)?;
+    Ok(outcome("restored", destination, &manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restore_rejects_missing_robot_telemetry_and_base_columns() {
+        let root = tempfile::tempdir().unwrap();
+        let c = Control::default();
+        let library = Library::open(root.path().join("source")).unwrap();
+        let robot = library.create_robot("Test", 2026, None, &c).unwrap();
+        let archive = root.path().join("archive");
+        library.backup(&archive, &c).unwrap();
+        let manifest_path = archive.join("manifest.json");
+        let mut manifest: Manifest =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest.tables.retain(|t| t.schema != "telemetry");
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let target = root.path().join("restored");
+        assert_eq!(
+            Library::restore(&archive, &target, &c).unwrap_err().code,
+            "invalid_backup"
+        );
+        assert!(!target.exists());
+
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch(&format!(
+                "ALTER TABLE telemetry.robot_{robot} DROP COLUMN source_time_us"
+            ))
+            .unwrap();
+        let incomplete = root.path().join("incomplete-columns");
+        library.backup(&incomplete, &c).unwrap();
+        assert_eq!(
+            Library::restore(&incomplete, &target, &c).unwrap_err().code,
+            "invalid_backup"
+        );
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn legacy_archive_preserves_absent_practice_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let c = Control::default();
+        let library = Library::open(root.path().join("source")).unwrap();
+        let robot = library.create_robot("Legacy", 2026, None, &c).unwrap();
+        {
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch("DROP TABLE catalog.practice_metadata")
+                .unwrap();
+            conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)", [&robot]).unwrap();
+        }
+        let expected = library.discover("sessions", None, &c).unwrap().rows;
+        let archive = root.path().join("archive");
+        library.backup(&archive, &c).unwrap();
+        let absent = "SELECT table_name FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='practice_metadata'";
+        assert!(
+            library
+                .query(absent, query::Limits::default(), &c)
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        fs::remove_dir_all(&library.root).unwrap();
+        let target = root.path().join("restored");
+        Library::restore(&archive, &target, &c).unwrap();
+        let restored = Library::open(target).unwrap();
+        assert!(
+            restored
+                .query(absent, query::Limits::default(), &c)
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        assert_eq!(
+            restored.discover("sessions", None, &c).unwrap().rows,
+            expected
+        );
+        assert_eq!(
+            restored
+                .search_sessions("old", None, &c)
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        assert_eq!(expected[0][8], "[]");
+        assert_eq!(expected[0][9], false);
+    }
+
+    #[test]
+    fn telemetry_validation_requires_catalog_field_columns() {
+        let root = tempfile::tempdir().unwrap();
+        let c = Control::default();
+        let library = Library::open(root.path()).unwrap();
+        let robot = library.create_robot("Test", 2026, None, &c).unwrap();
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute(
+            "INSERT INTO catalog.sources (id,robot_id) VALUES ('source',?)",
+            [&robot],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO catalog.fields (id,robot_id,source_id,column_name) VALUES ('field',?,'source','f_field')", [&robot]).unwrap();
+        conn.execute_batch(&format!(
+            "ALTER TABLE telemetry.robot_{robot} ADD COLUMN f_field DOUBLE"
+        ))
+        .unwrap();
+        validate_telemetry(&conn, &c).unwrap();
+        conn.execute_batch(&format!(
+            "ALTER TABLE telemetry.robot_{robot} DROP COLUMN f_field"
+        ))
+        .unwrap();
+        assert_eq!(
+            validate_telemetry(&conn, &c).unwrap_err().code,
+            "invalid_backup"
+        );
+    }
+
+    #[test]
+    fn parquet_types_and_relocation() {
+        let root = tempfile::tempdir().unwrap();
+        let c = Control::default();
+        let l = Library::open(root.path().join("source")).unwrap();
+        l.initialize(&c).unwrap();
+        {
+            let conn = l.connect(false, &c).unwrap();
+            conn.execute_batch("CREATE SCHEMA future; CREATE TABLE future.\"extra table\" AS SELECT true b, 123::BIGINT i, 1.25::DOUBLE d, 'str'::VARCHAR s, from_hex('00ff') blob, [1::BIGINT,NULL] arr, 1.5::FLOAT f, NULL::VARCHAR n, [true,false] flags").unwrap();
+        }
+        let expected = l
+            .query(
+                "SELECT * FROM future.\"extra table\"",
+                query::Limits::default(),
+                &c,
+            )
+            .unwrap();
+        let backup = root.path().join("backup");
+        l.backup(&backup, &c).unwrap();
+        let restored = root.path().join("restored");
+        Library::restore(&backup, &restored, &c).unwrap();
+        {
+            let sqlite = rusqlite::Connection::open(restored.join("catalog.sqlite")).unwrap();
+            for table in [
+                "ducklake_schema",
+                "ducklake_table",
+                "ducklake_data_file",
+                "ducklake_delete_file",
+            ] {
+                let stale: i64 = sqlite
+                    .query_row(
+                        &format!("SELECT count(*) FROM {table} WHERE path LIKE '%.hawk-archive-%'"),
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(stale, 0, "{table} retains a staging path");
+            }
+        }
+        fs::remove_dir_all(&l.root).unwrap();
+        fs::remove_dir_all(backup).unwrap();
+        let actual = Library::open(&restored)
+            .unwrap()
+            .query(
+                "SELECT * FROM future.\"extra table\"",
+                query::Limits::default(),
+                &c,
+            )
+            .unwrap();
+        assert_eq!(actual.rows, expected.rows);
+    }
+}
