@@ -382,3 +382,55 @@ fn partial_run_retry_recovers_assignment_before_repaired_first_file() {
         );
     }
 }
+
+#[test]
+fn loose_create_repaired_first_retry_requires_explicit_attachment() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = Library::open(directory.path().join("library")).unwrap();
+    let c = Control::default();
+    let robot = library.create_robot("Loose", 2026, None, &c).unwrap();
+    let first = directory.path().join("a-repaired.hoot");
+    let anchor = directory.path().join("z-anchor.hoot");
+    let mut bytes = include_bytes!("fixtures/synthetic-two-double.hoot").to_vec();
+    std::fs::write(&first, b"invalid").unwrap();
+    std::fs::write(&anchor, &bytes).unwrap();
+    let inputs = vec![first.clone(), anchor];
+    let selection = ImportSelection {
+        destination: ImportDestination::CreateSession {
+            label: "Loose".into(),
+        },
+        run_directory: None,
+    };
+    let partial = library
+        .import_selection_with_progress(
+            &inputs,
+            &robot,
+            ImportOptions::default(),
+            &selection,
+            &c,
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    assert!(!partial.complete);
+    let sources = library.discover("sources", None, &c).unwrap().rows;
+    let sessions = library.discover("sessions", None, &c).unwrap().rows;
+    assert_eq!(sources.len(), 1);
+    bytes[0] = b'X';
+    std::fs::write(&first, bytes).unwrap();
+    let error = library
+        .import_selection_with_progress(
+            &inputs,
+            &robot,
+            ImportOptions::default(),
+            &selection,
+            &c,
+            |_, _| panic!("choice required before publication"),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "required_choice");
+    assert_eq!(library.discover("sources", None, &c).unwrap().rows, sources);
+    assert_eq!(
+        library.discover("sessions", None, &c).unwrap().rows,
+        sessions
+    );
+}

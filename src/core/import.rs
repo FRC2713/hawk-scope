@@ -7,9 +7,10 @@ use std::{
     io::{Read, Write},
 };
 use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
+pub mod review;
 pub const HOOT_DECODER: &str = "hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984/raw-vendored";
 pub const DECODER: &str = "wpilog-polars@fb2a65bae3a825692f5dfb43dd1f102385208977";
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ImportOutcome {
     pub status: String,
     pub source_id: String,
@@ -22,7 +23,8 @@ pub struct ImportOptions {
     pub allow_additional_robot: bool,
 }
 /// An explicit destination never infers match identity or aligns clocks.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImportDestination {
     CreateSession { label: String },
     AttachSession { session_id: String },
@@ -41,6 +43,7 @@ struct Assignment {
 }
 pub fn hoot_evidence(path: &Path) -> serde_json::Value {
     let header = (|| -> Result<hoot_reader::HootHeader> {
+        require_regular_file(path)?;
         let mut bytes = [0; hoot_reader::header::HEADER_LEN];
         File::open(path)?.read_exact(&mut bytes)?;
         Ok(hoot_reader::HootHeader::parse(&bytes)?)
@@ -53,20 +56,11 @@ pub fn is_hoot(path: &Path) -> bool {
 }
 /// Enumerate a declared run deterministically; arbitrary loose-file parents are never runs.
 pub fn run_files(directory: &Path) -> Result<Vec<PathBuf>> {
-    fn visit(directory: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in std::fs::read_dir(directory)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                visit(&entry.path(), files)?;
-            } else if kind.is_file() && is_hoot(&entry.path()) {
-                files.push(entry.path());
-            }
-        }
-        Ok(())
-    }
+    run_files_with_control(directory, &Control::default())
+}
+pub fn run_files_with_control(directory: &Path, c: &Control) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    visit(directory, &mut files)?;
+    collect_run_files(directory, c, &mut files, &mut |_| Ok(()))?;
     files.sort();
     if files.is_empty() {
         return Err(Error::new(
@@ -76,6 +70,78 @@ pub fn run_files(directory: &Path) -> Result<Vec<PathBuf>> {
     }
     Ok(files)
 }
+// Keep discovered paths in the caller's buffer even if traversal stops.
+fn collect_run_files(
+    directory: &Path,
+    c: &Control,
+    files: &mut Vec<PathBuf>,
+    discovered: &mut impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
+    c.check()?;
+    for entry in std::fs::read_dir(directory)? {
+        c.check()?;
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            collect_run_files(&entry.path(), c, files, discovered)?;
+        } else if kind.is_file() && is_hoot(&entry.path()) {
+            files.push(entry.path());
+            discovered(files.last().unwrap())?;
+            c.check()?;
+        }
+    }
+    Ok(())
+}
+fn require_regular_file(path: &Path) -> Result<()> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Import input must be a regular file",
+        ));
+    }
+    Ok(())
+}
+
+/// Content overlap is evidence for an explicit attachment choice, never proof
+/// that the user intended to resume an earlier loose group.
+fn loose_create_choice(
+    conn: &duckdb::Connection,
+    robot: &str,
+    fingerprints: impl Iterator<Item = (String, i64)>,
+) -> Result<Option<Error>> {
+    let mut sessions = Vec::new();
+    let mut has_new = false;
+    let mut statement = conn.prepare("SELECT DISTINCT r.session_id FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id JOIN catalog.sessions session ON session.id=r.session_id WHERE s.robot_id=? AND session.robot_id=? AND s.sha256=? AND s.byte_length=?")?;
+    for (digest, length) in fingerprints {
+        let found = statement
+            .query_map(params![robot, robot, digest, length], |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        has_new |= found.is_empty();
+        for session in found {
+            if !sessions.contains(&session) {
+                sessions.push(session);
+            }
+        }
+    }
+    if has_new && !sessions.is_empty() {
+        sessions.sort();
+        let mut error = Error::new(
+            "required_choice",
+            format!(
+                "Loose input mixes committed and new content; explicitly attach to a session before importing. Committed sessions: {}",
+                sessions.join(", ")
+            ),
+        );
+        error.details = Some(
+            serde_json::json!({"committed_session_ids": sessions, "choices": ["attach_session"]}),
+        );
+        return Ok(Some(error));
+    }
+    Ok(None)
+}
+
 fn hoot_value(value: hoot_reader::SignalValue) -> Value {
     use hoot_reader::SignalValue as H;
     match value {
@@ -92,7 +158,7 @@ fn hoot_value(value: hoot_reader::SignalValue) -> Value {
         H::StringArray(v) => Value::List(v.into_iter().map(Value::Text).collect()),
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ImportFileResult {
     #[serde(serialize_with = "serialize_path_display")]
     pub path: PathBuf,
@@ -105,14 +171,14 @@ fn serialize_path_display<S: serde::Serializer>(
 ) -> std::result::Result<S::Ok, S::Error> {
     serializer.collect_str(&path.display())
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ImportFileOutcome {
     Completed { data: ImportOutcome },
     Failed { error: Error },
     NotAttempted { error: Error },
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ImportBatchOutcome {
     pub complete: bool,
     pub files: Vec<ImportFileResult>,
@@ -388,7 +454,7 @@ impl Library {
         c: &Control,
     ) -> Result<()> {
         let Some(directory) = &assignment.run_directory else {
-            return Ok(());
+            return self.check_loose_destination(inputs, robot, assignment, c);
         };
         let _life = self.lifecycle(c)?;
         let conn = self.connect(true, c)?;
@@ -424,6 +490,7 @@ impl Library {
                 continue;
             }
             let fingerprint = (|| -> Result<(String, i64)> {
+                require_regular_file(path)?;
                 let mut file = File::open(path)?;
                 let mut hash = Sha256::new();
                 let mut length = 0;
@@ -474,6 +541,33 @@ impl Library {
         }
         Ok(())
     }
+    fn check_loose_destination(
+        &self,
+        inputs: &[PathBuf],
+        robot: &str,
+        assignment: &Assignment,
+        c: &Control,
+    ) -> Result<()> {
+        if assignment.label.is_none() {
+            return Ok(());
+        }
+        let _life = self.lifecycle(c)?;
+        let conn = self.connect(true, c)?;
+        let mut fingerprints = Vec::new();
+        for path in inputs {
+            match review::fingerprint(path, c) {
+                Ok(value) => fingerprints.push(value),
+                Err(error) if matches!(error.code.as_str(), "cancelled" | "timeout") => {
+                    return Err(error);
+                }
+                Err(_) => continue,
+            }
+        }
+        if let Some(error) = loose_create_choice(&conn, robot, fingerprints.into_iter())? {
+            return Err(error);
+        }
+        Ok(())
+    }
     pub fn import_with_options_and_progress(
         &self,
         input: &Path,
@@ -504,6 +598,7 @@ impl Library {
             return Err(error);
         }
         let extension = if hoot { "hoot" } else { "wpilog" };
+        require_regular_file(input)?;
         let original_path = std::fs::canonicalize(input)?;
         let _life = self.lifecycle(c)?;
         if !self.root.join("catalog.sqlite").exists() {
@@ -1006,6 +1101,47 @@ mod test_fixture;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_traversal_cancellation_retains_discovered_members() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["a.hoot", "b.hoot"] {
+            std::fs::write(temp.path().join(name), b"small").unwrap();
+        }
+        let c = Control::default();
+        let mut files = Vec::new();
+        let error = collect_run_files(temp.path(), &c, &mut files, &mut |_| {
+            c.cancel();
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "cancelled");
+        assert_eq!(files.len(), 1);
+        assert!(files[0].is_file());
+        let mut undiscovered = Vec::new();
+        assert_eq!(
+            collect_run_files(temp.path(), &c, &mut undiscovered, &mut |_| Ok(()))
+                .unwrap_err()
+                .code,
+            "cancelled"
+        );
+        assert!(undiscovered.is_empty());
+    }
+    #[test]
+    fn nonregular_inputs_are_rejected_before_content_reads() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("directory.hoot");
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(
+            review::fingerprint(&path, &Control::default())
+                .unwrap_err()
+                .code,
+            "invalid_arguments"
+        );
+        assert_eq!(
+            hoot_evidence(&path)["header_error"]["code"],
+            "invalid_arguments"
+        );
+    }
     #[test]
     #[cfg(any(unix, windows))]
     fn batch_serialization_preserves_outcomes_for_non_unicode_paths() {

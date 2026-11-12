@@ -50,6 +50,16 @@ enum Command {
         #[arg(required_unless_present = "run_directory", num_args = 1..)]
         paths: Vec<PathBuf>,
     },
+    /// Inspect a heterogeneous JSON batch without publishing any sources.
+    ImportReview {
+        #[arg(long)]
+        manifest: PathBuf,
+    },
+    /// Execute resolved groups in a heterogeneous JSON batch.
+    ImportExecute {
+        #[arg(long)]
+        manifest: PathBuf,
+    },
     Query {
         #[arg(long, conflicts_with = "file")]
         sql: Option<String>,
@@ -78,6 +88,14 @@ fn value<T: serde::Serialize>(v: T) -> Result<Value> {
     serde_json::to_value(v).map_err(|e| Error::new("serialization", e))
 }
 fn read_sql(file: Option<PathBuf>, control: &Control) -> Result<String> {
+    read_text(file, control, "SQL", "invalid_sql")
+}
+fn read_text(
+    file: Option<PathBuf>,
+    control: &Control,
+    name: &'static str,
+    error_code: &'static str,
+) -> Result<String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     // File/pipe reads can block in the OS. The command waits cancellably; the
     // process exit closes the one input worker if its producer never sends EOF.
@@ -93,11 +111,11 @@ fn read_sql(file: Option<PathBuf>, control: &Control) -> Result<String> {
                 .read_to_end(&mut bytes)?;
             if bytes.len() > hawk_scope::core::query::MAX_SQL_BYTES {
                 return Err(Error::new(
-                    "invalid_sql",
-                    "SQL exceeds the 1 MiB input limit",
+                    error_code,
+                    format!("{name} exceeds the 1 MiB input limit"),
                 ));
             }
-            String::from_utf8(bytes).map_err(|e| Error::new("invalid_sql", e))
+            String::from_utf8(bytes).map_err(|e| Error::new(error_code, e))
         })();
         let _ = sender.send(result);
     });
@@ -107,10 +125,55 @@ fn read_sql(file: Option<PathBuf>, control: &Control) -> Result<String> {
             Ok(result) => return control.check().and(result),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(Error::new("io", "SQL input worker stopped unexpectedly"));
+                return Err(Error::new(
+                    "io",
+                    format!("{name} input worker stopped unexpectedly"),
+                ));
             }
         }
     }
+}
+fn read_manifest(
+    path: PathBuf,
+    control: &Control,
+) -> Result<hawk_scope::core::import::review::ImportBatchRequest> {
+    let text = read_text(Some(path), control, "Import manifest", "invalid_arguments")?;
+    let request: hawk_scope::core::import::review::ImportBatchRequest =
+        serde_json::from_str(&text).map_err(|e| Error::new("invalid_arguments", e))?;
+    if request.groups.is_empty()
+        || request
+            .groups
+            .iter()
+            .any(|group| group.inputs.is_empty() && group.run_directory.is_none())
+    {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Every batch must contain nonempty input groups",
+        ));
+    }
+    Ok(request)
+}
+fn batch_value(batch: hawk_scope::core::import::ImportBatchOutcome) -> Result<Value> {
+    if batch.complete {
+        return value(batch);
+    }
+    let cancelled = batch.files.iter().any(|file| match &file.outcome {
+        hawk_scope::core::import::ImportFileOutcome::Failed { error }
+        | hawk_scope::core::import::ImportFileOutcome::NotAttempted { error } => {
+            error.code == "cancelled"
+        }
+        _ => false,
+    });
+    let mut error = Error::new(
+        if cancelled {
+            "cancelled"
+        } else {
+            "batch_incomplete"
+        },
+        "Some files were not imported; inspect per-file results before retrying",
+    );
+    error.details = Some(value(batch)?);
+    Err(error)
 }
 pub fn run() -> i32 {
     let args = match Args::try_parse() {
@@ -128,13 +191,16 @@ pub fn run() -> i32 {
             return 2;
         }
     };
-    let timeout =
-        args.timeout_seconds
-            .unwrap_or(if matches!(&args.command, Command::Import { .. }) {
-                1800
-            } else {
-                120
-            });
+    let timeout = args.timeout_seconds.unwrap_or(
+        if matches!(
+            &args.command,
+            Command::Import { .. } | Command::ImportReview { .. } | Command::ImportExecute { .. }
+        ) {
+            1800
+        } else {
+            120
+        },
+    );
     let result = (|| -> Result<Value> {
         let control = Control::try_new(Duration::from_secs(timeout))?;
         let cancel = control.clone();
@@ -169,7 +235,7 @@ pub fn run() -> i32 {
                     allow_additional_robot,
                 };
                 let paths = if let Some(directory) = &run_directory {
-                    hawk_scope::core::import::run_files(directory)?
+                    hawk_scope::core::import::run_files_with_control(directory, &control)?
                 } else {
                     paths
                 };
@@ -210,29 +276,20 @@ pub fn run() -> i32 {
                     } else {
                         library.import_batch(&paths, &robot, options, &control)
                     };
-                    if batch.complete {
-                        value(batch)
-                    } else {
-                        let cancelled =
-                            batch.files.iter().any(|file| match &file.outcome {
-                                hawk_scope::core::import::ImportFileOutcome::Failed { error }
-                                | hawk_scope::core::import::ImportFileOutcome::NotAttempted {
-                                    error,
-                                } => error.code == "cancelled",
-                                _ => false,
-                            });
-                        let mut error = Error::new(
-                            if cancelled {
-                                "cancelled"
-                            } else {
-                                "batch_incomplete"
-                            },
-                            "Some files were not imported; inspect per-file results before retrying",
-                        );
-                        error.details = Some(value(batch)?);
-                        Err(error)
-                    }
+                    batch_value(batch)
                 }
+            }
+            Command::ImportReview { manifest } => {
+                let request = read_manifest(manifest, &control)?;
+                value(library.review_batch(&request, &control)?)
+            }
+            Command::ImportExecute { manifest } => {
+                let request = read_manifest(manifest, &control)?;
+                batch_value(library.execute_reviewed_batch_with_progress(
+                    &request,
+                    &control,
+                    |_, _| Ok(()),
+                ))
             }
             Command::Query {
                 sql,

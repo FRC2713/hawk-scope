@@ -34,7 +34,7 @@ hawk-scope --library PATH runtime
 hawk-scope --library PATH desktop
 ```
 
-Query also accepts stdin when neither `--sql` nor `--file` is present. `desktop` requires the desktop feature. Core/CLI builds have no GUI dependencies. The desktop supports robot creation/selection, one-file import (including file drop), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
+Query also accepts stdin when neither `--sql` nor `--file` is present. `desktop` requires the desktop feature. Core/CLI builds have no GUI dependencies. The desktop supports robot creation/selection, batch import (including multiple file drops), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
 
 The desktop has two fixed views: **Catalog** and **SQL**. Catalog groups sessions in a robot/season tree beside their fields and source details. Search and tree selection only affect browsing. Fields and results use plain selectable table cells. **Use in SQL** prepares explicit, editable SQL; the SQL view keeps one temporary buffer and its last completed result. Switching views preserves work. Export SQL writes a `.sql` file; unexported edits are protected when replacing SQL or closing the app. There is no saved-analysis or execution-history feature in this slice.
 
@@ -89,3 +89,44 @@ Original bytes are retained. Query `catalog.source_provenance` for run directory
 Deduplication remains robot-scoped. Retry preserves committed sources; `--allow-additional-robot` explicitly permits identical bytes under another robot. Batch errors contain per-file outcomes, so inspect committed successes before retrying. Empty failed or duplicate attempts do not create successful recording rows.
 
 Fast verification uses tiny synthetic fixtures, including all value families and over 8192 colliding updates. The optional `small_real_hoot_matches_raw_reader` test compares one 81,920-byte Q48 rio fixture with the pinned raw reader. Constructed run layouts validate grouping but are not intact native/replay captures. Large-log, intact-native/replay provenance and cross-platform package acceptance remain follow-up checks.
+
+### Mixed batch review and execution
+
+The desktop import window retains a mixed batch, its per-group choices, and every file result when hidden and reopened. Groups appear as ready, decision required, or excluded. Creating or cancelling a robot form preserves intake; changing a target robot clears choices tied to the old target. Resolve Hoot destinations and additional-robot permission before importing. Retry retains committed successes and skips their bytes under the same robot.
+
+Headless clients use the same rules with a JSON manifest:
+
+```text
+hawk-scope --library PATH import-review --manifest batch.json
+hawk-scope --library PATH import-execute --manifest batch.json
+```
+
+`import-review` publishes no sources and returns `data.groups`, each with its expanded `request`, `state` (`ready`, `decision`, or `excluded`), `files`, and `reasons`. Build the execution manifest from these returned requests to freeze declared-run membership, then edit its choices and execute. Files added to the run afterward stay outside that reviewed selection. Both commands accept manifests up to 1 MiB. Paths resolve relative to the command's working directory. Existing `import` flags remain supported.
+
+```json
+{
+  "groups": [
+    {"inputs": ["drive.wpilog"], "robot_id": "ROBOT_ID"},
+    {
+      "inputs": ["loose.hoot"],
+      "robot_id": "ROBOT_ID",
+      "destination": {"kind": "create_session", "label": "Practice"}
+    },
+    {
+      "run_directory": "replay-run",
+      "robot_id": "ROBOT_ID",
+      "destination": {"kind": "attach_session", "session_id": "SESSION_ID"},
+      "allow_additional_robot_for": "ROBOT_ID"
+    },
+    {"inputs": ["notes.txt"], "robot_id": "ROBOT_ID", "excluded": true}
+  ]
+}
+```
+
+Returned run requests include `run_expanded: true`: retain this flag to freeze membership, including an empty run. Older nonempty input lists remain frozen; directory-only requests without the flag expand once. Failure details include zero-based `group_index` and `requested_robot`, preserving other importer diagnostics.
+
+Each group chooses its robot and optional new/attached session independently. Only `run_directory` declares a shared recording; loose files retain separate recordings. `allow_additional_robot_for` authorizes duplicate bytes only when it equals that group's `robot_id`, and final ownership checks still run under the publication locks. Unresolved and excluded groups never publish. Excluded entries return `not_attempted` with error code `excluded`; a batch containing them returns `batch_incomplete` even when every selected file succeeds. Execution retains ordered per-file outcomes using the batch envelope described above. After a partial failure, inspect every result before retrying; an indeterminate result requires reconciliation before another attempt. Retain the manifest and response for recovery across CLI processes.
+
+Review considers identical bytes requested for different robots in viable pending groups as well as existing catalog ownership. Explicitly excluded inputs are not read, and excluded run directories are not traversed. Empty groups are invalid. When a loose group contains both committed content and new or repaired files, choose `attach_session` explicitly with the intended existing session ID before retrying. Review identifies existing session IDs; it never treats matching bytes or a session label as permission to attach new files. Duplicate-only retries skip committed content. Attached loose files retain separate recordings.
+
+Ordinary manifest paths are JSON strings. Returned requests preserve non-Unicode paths using native path encodings instead of replacing their characters; retain those returned values unchanged on the same operating system. Human-readable per-file path labels are for display and may be lossy.

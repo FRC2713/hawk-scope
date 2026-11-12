@@ -345,3 +345,209 @@ fn cli_hoot_requires_destination_and_accepts_declared_run() {
     let (_, provenance) = command(&["catalog", "source_provenance", "--robot", robot]);
     assert_eq!(provenance["data"]["rows"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn cli_manifest_reviews_resolves_and_retries_mixed_groups() {
+    let (dir, library, robot) = common::setup();
+    let control = Default::default();
+    let other = library.create_robot("Other", 2026, None, &control).unwrap();
+    let wpilog = dir.path().join("input.wpilog");
+    common::fixture(&wpilog, false);
+    library.import(&wpilog, &other, &control).unwrap();
+    let hoot = dir.path().join("loose.hoot");
+    std::fs::write(&hoot, include_bytes!("fixtures/synthetic-two-double.hoot")).unwrap();
+    let excluded = dir.path().join("notes.txt");
+    std::fs::write(&excluded, "keep excluded").unwrap();
+    let manifest = dir.path().join("batch.json");
+    let mut request = serde_json::json!({"groups": [
+        {"inputs": [wpilog], "robot_id": robot},
+        {"inputs": [hoot], "robot_id": robot},
+        {"inputs": [excluded], "robot_id": robot, "excluded": true}
+    ]});
+    let run = |command: &str, request: &serde_json::Value| {
+        std::fs::write(&manifest, serde_json::to_vec(request).unwrap()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .arg(command)
+            .arg("--manifest")
+            .arg(&manifest)
+            .output()
+            .unwrap();
+        (
+            output.status,
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        )
+    };
+    let (status, review) = run("import-review", &request);
+    assert!(status.success(), "{review}");
+    assert_eq!(review["data"]["groups"][0]["state"], "decision");
+    assert_eq!(review["data"]["groups"][1]["state"], "decision");
+    assert_eq!(review["data"]["groups"][2]["state"], "excluded");
+    assert_eq!(
+        library
+            .discover("sources", None, &control)
+            .unwrap()
+            .rows
+            .len(),
+        1
+    );
+    let (status, unresolved) = run("import-execute", &request);
+    assert!(!status.success(), "{unresolved}");
+    assert_eq!(
+        library
+            .discover("sources", Some(&robot), &control)
+            .unwrap()
+            .rows
+            .len(),
+        0
+    );
+    request["groups"][0]["allow_additional_robot_for"] = serde_json::json!(robot);
+    request["groups"][1]["destination"] =
+        serde_json::json!({"kind":"create_session", "label":"Practice"});
+    let (_, review) = run("import-review", &request);
+    assert_eq!(review["data"]["groups"][0]["state"], "ready");
+    assert_eq!(review["data"]["groups"][1]["state"], "ready");
+    let (status, imported) = run("import-execute", &request);
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(imported["error"]["code"], "batch_incomplete");
+    let files = &imported["error"]["details"]["files"];
+    assert_eq!(files[0]["data"]["status"], "imported", "{imported}");
+    assert_eq!(files[1]["data"]["status"], "imported", "{imported}");
+    assert_eq!(files.as_array().unwrap().len(), 3);
+    assert_eq!(files[2]["status"], "not_attempted");
+    assert_eq!(files[2]["error"]["code"], "excluded");
+    let (_, retry) = run("import-execute", &request);
+    let files = &retry["error"]["details"]["files"];
+    assert_eq!(files[0]["data"]["status"], "duplicate_skipped", "{retry}");
+    assert_eq!(files[1]["data"]["status"], "duplicate_skipped", "{retry}");
+    assert_eq!(
+        library
+            .discover("sources", Some(&robot), &control)
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    // A permission copied to a different target is not authorization for it.
+    let third = library.create_robot("Third", 2026, None, &control).unwrap();
+    request["groups"][0]["robot_id"] = serde_json::json!(third);
+    let (_, review) = run("import-review", &request);
+    assert_eq!(review["data"]["groups"][0]["state"], "decision");
+}
+
+#[test]
+fn cli_manifest_rejects_malformed_and_oversized_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("batch.json");
+    for content in [
+        b"{broken".to_vec(),
+        vec![b' '; 1024 * 1024 + 1],
+        br#"{"groups":[{"inputs":["ignored.wpilog"],"exclude":true}]}"#.to_vec(),
+        br#"{"groups":[]}"#.to_vec(),
+        br#"{"groups":[{"inputs":[],"robot_id":"robot"}]}"#.to_vec(),
+    ] {
+        std::fs::write(&manifest, content).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["import-execute", "--manifest"])
+            .arg(&manifest)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["error"]["code"], "invalid_arguments");
+    }
+}
+
+#[test]
+fn cli_manifest_attaches_hoot_to_existing_session_with_separate_recording() {
+    let (dir, library, robot) = common::setup();
+    let c = Default::default();
+    let original = dir.path().join("original.wpilog");
+    common::fixture(&original, false);
+    library.import(&original, &robot, &c).unwrap();
+    let sessions = library.discover("sessions", None, &c).unwrap().rows;
+    let session = sessions[0][0].as_str().unwrap();
+    let hoot = dir.path().join("attached.hoot");
+    std::fs::write(&hoot, include_bytes!("fixtures/synthetic-two-double.hoot")).unwrap();
+    let manifest = dir.path().join("attached.json");
+    std::fs::write(
+        &manifest,
+        serde_json::to_vec(&serde_json::json!({"groups": [{
+            "inputs": [hoot], "robot_id": robot,
+            "destination": {"kind": "attach_session", "session_id": session}
+        }]}))
+        .unwrap(),
+    )
+    .unwrap();
+    for command in ["import-review", "import-execute"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .arg(command)
+            .arg("--manifest")
+            .arg(&manifest)
+            .output()
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{response}");
+        if command == "import-review" {
+            assert_eq!(response["data"]["groups"][0]["state"], "ready");
+            assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 1);
+        } else {
+            assert_eq!(response["data"]["files"][0]["data"]["status"], "imported");
+        }
+    }
+    let recordings = library.discover("recordings", None, &c).unwrap().rows;
+    assert_eq!(recordings.len(), 2);
+    assert!(recordings.iter().all(|r| r[1] == session));
+    assert_ne!(recordings[0][0], recordings[1][0]);
+    assert_eq!(
+        library.discover("sessions", None, &c).unwrap().rows.len(),
+        1
+    );
+}
+
+#[test]
+fn cli_repeated_path_failures_retain_requested_group_and_robot() {
+    let (dir, library, robot) = common::setup();
+    let c = Default::default();
+    let other = library.create_robot("Other", 2026, None, &c).unwrap();
+    let path = dir.path().join("broken.wpilog");
+    std::fs::write(&path, b"broken").unwrap();
+    let manifest = dir.path().join("batch.json");
+    let groups: Vec<_> = [&robot, &other]
+        .into_iter()
+        .map(|robot| {
+            serde_json::json!({
+                "inputs": [path], "robot_id": robot, "allow_additional_robot_for": robot
+            })
+        })
+        .collect();
+    std::fs::write(
+        &manifest,
+        serde_json::to_vec(&serde_json::json!({"groups": groups})).unwrap(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(dir.path())
+        .args(["import-execute", "--manifest"])
+        .arg(&manifest)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let files = response["error"]["details"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    for (index, file) in files.iter().enumerate() {
+        assert_eq!(file["status"], "failed");
+        assert_eq!(file["error"]["details"]["group_index"], index);
+        assert_eq!(
+            file["error"]["details"]["requested_robot"],
+            [&robot, &other][index].as_str()
+        );
+    }
+}

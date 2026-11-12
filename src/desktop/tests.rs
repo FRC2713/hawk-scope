@@ -31,7 +31,7 @@ fn imported_catalog_load_resolves_source_session_and_fields() {
             .all(|field| field.source == source_id && field.robot == robot)
     );
     assert_eq!(app.catalog.matching_fields(&session, false, "").len(), 5);
-    app.intake.outcome = Some(Ok(imported));
+    app.intake.history.push(single_batch(imported));
     assert_eq!(app.imported_session(), Some(session.clone()));
     app.select_session(session.clone());
     assert_eq!(app.selected_session, Some(session));
@@ -507,29 +507,29 @@ fn new_intake_defaults_newest_robot_and_pending_work_survives_hiding() {
     app.intake.running = true;
     app.mutation = Some(Job::start(5, move |_| {
         gate.recv().unwrap();
-        Ok(Mutation::Imported(ImportOutcome {
+        Ok(Mutation::Imported(single_batch(ImportOutcome {
             status: "duplicate_skipped".into(),
             source_id: "source_other".into(),
             robot_id: "old_robot".into(),
             observations: 5,
-        }))
+        })))
     }));
     app.set_import("replacement.wpilog".into());
     assert_eq!(
-        app.intake.path.as_deref(),
+        app.intake.request.groups[0]
+            .inputs
+            .first()
+            .map(PathBuf::as_path),
         Some(std::path::Path::new("one.wpilog"))
     );
     release.send(()).unwrap();
     poll_until(&mut app, |app| app.mutation.is_none());
     assert!(!app.intake.running);
     assert_eq!(
-        app.intake
-            .outcome
-            .as_ref()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .robot_id,
+        match &app.intake.history.last().unwrap().files[0].outcome {
+            ImportFileOutcome::Completed { data } => &data.robot_id,
+            _ => panic!("Expected completed file"),
+        },
         "old_robot"
     );
 }
@@ -539,7 +539,7 @@ fn import_session_resolution_never_uses_destination_as_fallback() {
     let (_directory, mut app) = app();
     app.catalog = catalog();
     app.intake.robot = "new_robot".into();
-    app.intake.outcome = Some(Ok(ImportOutcome {
+    app.intake.history.push(single_batch(ImportOutcome {
         status: "duplicate_skipped".into(),
         source_id: "source_other".into(),
         robot_id: "old_robot".into(),
@@ -735,4 +735,757 @@ fn catalog_pane_width_stays_stable_across_repaints() {
         largest - smallest < 1.0,
         "catalog panel grew across repaints: {positions:?}"
     );
+}
+
+fn single_batch(data: ImportOutcome) -> ImportBatchOutcome {
+    ImportBatchOutcome {
+        complete: true,
+        files: vec![crate::core::import::ImportFileResult {
+            path: "input.wpilog".into(),
+            outcome: ImportFileOutcome::Completed { data },
+        }],
+    }
+}
+
+#[test]
+fn mixed_batch_review_retains_groups_and_robot_form_choices() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let robot = app
+        .library
+        .create_robot("Original", 2026, None, &c)
+        .unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let wpilog = directory.path().join("input.wpilog");
+    fixture::fixture(&wpilog, false);
+    let hoot = directory.path().join("loose.hoot");
+    std::fs::write(
+        &hoot,
+        include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
+    let run = directory.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::copy(&hoot, run.join("rio.hoot")).unwrap();
+    app.add_imports(vec![
+        wpilog.clone(),
+        hoot.clone(),
+        run.clone(),
+        directory.path().join("missing.txt"),
+    ]);
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    assert_eq!(app.intake.request.groups.len(), 4);
+    let review = app.intake.review.as_ref().unwrap();
+    assert_eq!(review.groups[0].state, ReviewState::Ready);
+    assert_eq!(review.groups[1].state, ReviewState::Decision);
+    assert_eq!(review.groups[2].state, ReviewState::Decision);
+    assert_eq!(review.groups[3].state, ReviewState::Excluded);
+    assert!(
+        app.library
+            .discover("sources", None, &c)
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    let text = render_batch_text(&mut app);
+    for label in [
+        "Decisions required",
+        "Ready",
+        "Excluded",
+        "Session destination",
+        "Choose run directory",
+    ] {
+        assert!(text.contains(label), "{label}");
+    }
+    app.intake.request.groups[1].destination = Some(ImportDestination::CreateSession {
+        label: "Practice".into(),
+    });
+    app.intake.request.groups[1].allow_additional_robot_for = Some(robot);
+    app.intake.creating = true;
+    app.intake.creating_group = Some(1);
+    app.intake.name = "New robot".into();
+    app.intake.team = "invalid".into();
+    app.submit_robot();
+    assert!(app.intake.create_error.is_some());
+    assert!(app.mutation.is_none());
+    app.intake.visible = false;
+    app.intake.visible = true;
+    assert_eq!(app.intake.request.groups[1].inputs, vec![hoot.clone()]);
+    assert_eq!(app.intake.request.groups[2].run_directory, Some(run));
+    assert!(
+        matches!(&app.intake.request.groups[1].destination, Some(ImportDestination::CreateSession { label }) if label == "Practice")
+    );
+    app.cancel_robot_form();
+    assert_eq!(app.intake.request.groups.len(), 4);
+    assert!(
+        matches!(&app.intake.request.groups[1].destination, Some(ImportDestination::CreateSession { label }) if label == "Practice")
+    );
+    app.intake.creating = true;
+    app.intake.creating_group = Some(1);
+    app.intake.team.clear();
+    app.submit_robot();
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.intake.review_job.is_none() && app.catalog_job.is_none()
+    });
+    assert!(!app.intake.creating);
+    assert_eq!(app.intake.request.groups.len(), 4);
+    assert_eq!(app.intake.request.groups[1].inputs, vec![hoot]);
+    assert_eq!(app.intake.request.groups[1].robot_id, app.intake.robot);
+    assert!(
+        app.intake.request.groups[1]
+            .allow_additional_robot_for
+            .is_none()
+    );
+    assert!(
+        matches!(&app.intake.request.groups[1].destination, Some(ImportDestination::CreateSession { label }) if label == "Practice")
+    );
+    app.intake.request.groups[1].destination = Some(ImportDestination::AttachSession {
+        session_id: "old-session".into(),
+    });
+    app.intake.request.groups[1].allow_additional_robot_for = Some(app.intake.robot.clone());
+    app.change_group_robot(1, "different-robot".into());
+    assert!(app.intake.request.groups[1].destination.is_none());
+    assert!(
+        app.intake.request.groups[1]
+            .allow_additional_robot_for
+            .is_none()
+    );
+}
+
+#[test]
+fn background_batch_retains_each_outcome_and_retry_history() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    app.library.create_robot("Batch", 2026, None, &c).unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let paths: Vec<_> = (0..4)
+        .map(|index| directory.path().join(format!("{index}.wpilog")))
+        .collect();
+    fixture::fixture(&paths[0], false);
+    std::fs::write(&paths[1], b"invalid").unwrap();
+    fixture::fixture(&paths[2], true);
+    fixture::fixture(&paths[3], true);
+    app.add_imports(paths.clone());
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    let library = app.library.clone();
+    let request = app.intake.request.clone();
+    app.intake.running = true;
+    app.mutation = Some(Job::start(30, move |control| {
+        Ok(Mutation::Imported(
+            library.execute_reviewed_batch_with_progress(&request, &control, |index, _| {
+                if index == 2 {
+                    control.cancel();
+                }
+                control.check()
+            }),
+        ))
+    }));
+    app.intake.visible = false;
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.intake.review_job.is_none() && app.catalog_job.is_none()
+    });
+    app.intake.visible = true;
+    let batch = &app.intake.history[0];
+    assert_eq!(batch.files.len(), 4);
+    assert!(matches!(
+        batch.files[0].outcome,
+        ImportFileOutcome::Completed { .. }
+    ));
+    assert!(matches!(
+        batch.files[1].outcome,
+        ImportFileOutcome::Failed { .. }
+    ));
+    assert!(
+        matches!(&batch.files[2].outcome, ImportFileOutcome::Failed { error } if error.code == "cancelled")
+    );
+    assert!(
+        matches!(&batch.files[3].outcome, ImportFileOutcome::NotAttempted { error } if error.code == "cancelled")
+    );
+    assert_eq!(app.catalog.sources.len(), 1);
+    assert!(app.imported_session().is_some());
+    assert!(render_batch_text(&mut app).contains("Retry ready groups"));
+    fixture::fixture(&paths[1], true);
+    app.refresh_review();
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    app.start_batch_import();
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.intake.review_job.is_none() && app.catalog_job.is_none()
+    });
+    assert_eq!(app.intake.history.len(), 2);
+    assert_eq!(app.intake.history[0].files.len(), 4);
+    assert!(
+        matches!(&app.intake.history[1].files[0].outcome, ImportFileOutcome::Completed { data } if data.status == "duplicate_skipped")
+    );
+    assert_eq!(app.catalog.sources.len(), 2);
+}
+
+#[test]
+fn uncertain_batch_keeps_outcomes_but_does_not_offer_retry() {
+    let (_directory, mut app) = app();
+    app.intake.history.push(ImportBatchOutcome {
+        complete: false,
+        files: vec![crate::core::import::ImportFileResult {
+            path: "uncertain.wpilog".into(),
+            outcome: ImportFileOutcome::Failed {
+                error: Error::new("indeterminate", "Could not reconcile publication"),
+            },
+        }],
+    });
+    let text = render_batch_text(&mut app);
+    assert!(text.contains("Import outcome uncertain"));
+    assert!(!text.contains("Retry ready groups"));
+    assert!(text.contains("uncertain.wpilog"));
+}
+
+fn render_batch_text(app: &mut Desktop) -> String {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 6000.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.import_content(ui),
+    );
+    let text = output_text(&output);
+    output.textures_delta.clear();
+    text
+}
+
+#[test]
+fn editing_and_reset_never_wait_for_cancelled_review_worker() {
+    let (_directory, mut app) = app();
+    let (release, wait) = mpsc::channel();
+    app.intake.review_job = Some(Job::start(1800, move |_| {
+        wait.recv_timeout(Duration::from_secs(15)).unwrap();
+        Err(Error::new("cancelled", "test review"))
+    }));
+    let started = Instant::now();
+    app.schedule_review();
+    assert!(started.elapsed() < Duration::from_millis(100));
+    assert!(app.intake.review.is_none());
+    assert!(app.intake.review_due.is_some());
+    assert_eq!(app.retired_reviews.len(), 1);
+    app.reset_intake();
+    assert_eq!(app.retired_reviews.len(), 1);
+    release.send(()).unwrap();
+    poll_until(&mut app, |app| app.retired_reviews.is_empty());
+}
+
+#[test]
+fn publication_worker_failure_retains_uncertainty_and_blocks_retry() {
+    let (directory, mut app) = app();
+    let path = directory.path().join("lost.wpilog");
+    app.intake.executing_paths = vec![path.clone()];
+    app.intake.running = true;
+    app.mutation = Some(Job::start(30, |_| panic!("lost worker")));
+    poll_until(&mut app, |app| app.mutation.is_none());
+    assert_eq!(app.intake.history[0].files[0].path, path);
+    assert!(matches!(&app.intake.history[0].files[0].outcome,
+        ImportFileOutcome::Failed { error } if error.code == "indeterminate"));
+    app.start_batch_import();
+    assert!(app.mutation.is_none());
+    assert!(!render_batch_text(&mut app).contains("Retry ready groups"));
+}
+
+fn batch_frame(
+    context: &egui::Context,
+    app: &mut Desktop,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    context.global_style_mut(|style| style.animation_time = 0.0);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 900.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| app.import_content(ui));
+        },
+    );
+    output.textures_delta.clear();
+    output
+}
+fn batch_click(context: &egui::Context, app: &mut Desktop, label: &str) {
+    let mut output = batch_frame(context, app, vec![]);
+    for _ in 0..20 {
+        if output_text(&output).lines().any(|line| line == label) {
+            break;
+        }
+        output = batch_frame(
+            context,
+            app,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(600.0, 450.0)),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -350.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let pos = if label == "Create robot" {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())
+                }
+                _ => None,
+            })
+            .last()
+            .unwrap()
+    } else {
+        text_rect(&output, label).center()
+    };
+    for pressed in [true, false] {
+        batch_frame(
+            context,
+            app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+fn batch_top(context: &egui::Context, app: &mut Desktop) {
+    batch_frame(
+        context,
+        app,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(600.0, 450.0)),
+            egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 10000.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    batch_frame(context, app, vec![]);
+}
+
+#[test]
+fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let owner = app.library.create_robot("Owner", 2026, None, &c).unwrap();
+    let wpilog = directory.path().join("practice.wpilog");
+    fixture::fixture(&wpilog, false);
+    let committed = app.library.import(&wpilog, &owner, &c).unwrap();
+    let hoot = directory.path().join("drive.hoot");
+    std::fs::write(
+        &hoot,
+        include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
+    app.library
+        .import_selection_with_progress(
+            &[hoot.clone()],
+            &owner,
+            Default::default(),
+            &crate::core::import::ImportSelection {
+                destination: ImportDestination::CreateSession {
+                    label: "Prior Hoot".into(),
+                },
+                run_directory: None,
+            },
+            &c,
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    app.add_imports(vec![hoot.clone(), wpilog.clone()]);
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    let context = egui::Context::default();
+    batch_frame(&context, &mut app, vec![]);
+    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
+    batch_click(&context, &mut app, "Attach to session");
+    batch_click(&context, &mut app, "Choose session");
+    let session = app
+        .catalog
+        .sources
+        .iter()
+        .find(|s| s.id == committed.source_id)
+        .unwrap()
+        .session
+        .clone();
+    let title = app.catalog.session(&session).unwrap().title();
+    batch_click(&context, &mut app, &title);
+    assert!(
+        matches!(&app.intake.request.groups[0].destination, Some(ImportDestination::AttachSession { session_id }) if session_id == &session)
+    );
+    let robot_label = app.catalog.robot_label(&owner);
+    batch_top(&context, &mut app);
+    batch_click(&context, &mut app, &robot_label);
+    batch_click(&context, &mut app, "Create robot…");
+    batch_click(&context, &mut app, "Cancel");
+    assert!(!app.intake.creating);
+    assert_eq!(app.intake.request.groups.len(), 2);
+    batch_top(&context, &mut app);
+    batch_click(&context, &mut app, &robot_label);
+    batch_click(&context, &mut app, "Create robot…");
+    // The actual form requests focus for its name field.
+    batch_frame(
+        &context,
+        &mut app,
+        vec![egui::Event::Text("New robot".into())],
+    );
+    batch_click(&context, &mut app, "Create robot");
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.catalog_job.is_none() && app.intake.review_job.is_none()
+    });
+    assert!(!app.intake.creating);
+    assert_ne!(app.intake.request.groups[0].robot_id, owner);
+    assert!(app.intake.request.groups[0].destination.is_none());
+    batch_top(&context, &mut app);
+    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
+    batch_click(&context, &mut app, "Create session");
+    poll_until(&mut app, |app| {
+        app.intake.review_due.is_none() && app.intake.review_job.is_none()
+    });
+    batch_top(&context, &mut app);
+    batch_click(&context, &mut app, "Import under this robot too");
+    poll_until(&mut app, |app| {
+        app.intake.review_due.is_none() && app.intake.review_job.is_none()
+    });
+    assert_eq!(
+        app.intake.request.groups[0].allow_additional_robot_for,
+        Some(app.intake.request.groups[0].robot_id.clone())
+    );
+    let bad = directory.path().join("broken.wpilog");
+    std::fs::write(&bad, b"invalid log").unwrap();
+    let remaining = directory.path().join("remaining.wpilog");
+    fixture::fixture(&remaining, true);
+    app.add_imports(vec![bad.clone(), remaining]);
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    // Pause the real publication pipeline after the Hoot has committed, then
+    // exercise the rendered cancellation control before the remaining WPILog.
+    let library = app.library.clone();
+    let request = app.intake.request.clone();
+    let (paused, reached) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    app.intake.running = true;
+    app.mutation = Some(Job::start(30, move |control| {
+        let mut wait = Some(wait);
+        Ok(Mutation::Imported(
+            library.execute_reviewed_batch_with_progress(&request, &control, |index, _| {
+                if index == 3
+                    && let Some(wait) = wait.take()
+                {
+                    paused.send(()).unwrap();
+                    wait.recv_timeout(Duration::from_secs(15)).unwrap();
+                }
+                control.check()
+            }),
+        ))
+    }));
+    reached.recv_timeout(Duration::from_secs(5)).unwrap();
+    batch_click(&context, &mut app, "Cancel import");
+    assert!(app.mutation.as_ref().unwrap().cancelling());
+    release.send(()).unwrap();
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.catalog_job.is_none() && app.intake.review_job.is_none()
+    });
+    assert!(matches!(
+        app.intake.history[0].files[0].outcome,
+        ImportFileOutcome::Completed { .. }
+    ));
+    assert!(matches!(
+        &app.intake.history[0].files[2].outcome,
+        ImportFileOutcome::Failed { .. }
+    ));
+    assert!(
+        matches!(&app.intake.history[0].files[3].outcome, ImportFileOutcome::Failed { error } if error.code == "cancelled")
+    );
+    fixture::fixture(&bad, true);
+    app.refresh_review();
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    batch_click(&context, &mut app, "Retry ready groups");
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.catalog_job.is_none() && app.intake.review_job.is_none()
+    });
+    assert_eq!(app.intake.history.len(), 2);
+    assert!(
+        matches!(&app.intake.history[1].files[0].outcome, ImportFileOutcome::Completed { data } if data.status == "duplicate_skipped")
+    );
+    batch_top(&context, &mut app);
+    batch_click(&context, &mut app, "Open session");
+    assert!(app.selected_session.is_some());
+    assert_eq!(app.view, View::Catalog);
+    assert!(!app.intake.visible);
+}
+
+#[test]
+fn closing_does_not_wait_for_a_debounced_review() {
+    let (_directory, mut app) = app();
+    poll_until(&mut app, |app| app.catalog_job.is_none());
+    app.schedule_review();
+    assert!(app.any_busy());
+    app.closing = true;
+    app.cancel_all();
+    app.poll();
+    assert!(!app.any_busy());
+}
+
+#[test]
+fn rendered_cancel_review_preserves_intake_and_retires_worker() {
+    let (_directory, mut app) = app();
+    app.intake.request.groups.push(ImportGroupRequest {
+        inputs: vec!["retained.hoot".into()],
+        robot_id: "chosen-robot".into(),
+        destination: Some(ImportDestination::CreateSession {
+            label: "Chosen session".into(),
+        }),
+        ..Default::default()
+    });
+    let original = serde_json::to_value(&app.intake.request).unwrap();
+    let (release, wait) = mpsc::channel();
+    app.intake.review_job = Some(Job::start(1800, move |control| {
+        wait.recv_timeout(Duration::from_secs(15)).unwrap();
+        control.check()?;
+        unreachable!("rendered cancel must cancel the worker control")
+    }));
+    let control = app.intake.review_job.as_ref().unwrap().control.clone();
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "Cancel review");
+    assert_eq!(control.check().unwrap_err().code, "cancelled");
+    assert!(app.intake.review_job.is_none());
+    assert_eq!(app.retired_reviews.len(), 1);
+    assert_eq!(app.intake.review_error.as_ref().unwrap().code, "cancelled");
+    assert_eq!(serde_json::to_value(&app.intake.request).unwrap(), original);
+    assert!(app.intake.history.is_empty());
+    release.send(()).unwrap();
+    poll_until(&mut app, |app| app.retired_reviews.is_empty());
+}
+
+#[test]
+fn desktop_poll_freezes_reviewed_run_membership_through_refresh_and_execution() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    app.library
+        .create_robot("Run robot", 2026, None, &c)
+        .unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let run = directory.path().join("declared-run");
+    std::fs::create_dir(&run).unwrap();
+    let initial = run.join("initial.hoot");
+    let mut bytes = include_bytes!("../../tests/fixtures/synthetic-two-double.hoot").to_vec();
+    std::fs::write(&initial, &bytes).unwrap();
+    app.add_imports(vec![run.clone()]);
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    assert_eq!(app.intake.request.groups[0].inputs, vec![initial.clone()]);
+    bytes[0] = b'B';
+    let added = run.join("added-later.hoot");
+    std::fs::write(&added, &bytes).unwrap();
+    app.intake.request.groups[0].destination = Some(ImportDestination::CreateSession {
+        label: "Reviewed run".into(),
+    });
+    app.refresh_review();
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    assert_eq!(
+        app.intake.review.as_ref().unwrap().groups[0].request.inputs,
+        vec![initial.clone()]
+    );
+    app.start_batch_import();
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.intake.review_job.is_none() && app.catalog_job.is_none()
+    });
+    assert!(app.intake.history[0].complete);
+    assert_eq!(app.intake.history[0].files.len(), 1);
+    assert_eq!(app.intake.history[0].files[0].path, initial);
+    assert_eq!(app.catalog.sources.len(), 1);
+    assert_eq!(app.intake.request.groups[0].inputs.len(), 1);
+}
+
+#[test]
+fn empty_run_membership_survives_refresh_and_robot_change() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let first = app.library.create_robot("First", 2026, None, &c).unwrap();
+    let second = app.library.create_robot("Second", 2026, None, &c).unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let run = directory.path().join("empty-run");
+    std::fs::create_dir(&run).unwrap();
+    app.intake.robot = first;
+    app.add_imports(vec![run.clone()]);
+    poll_until(&mut app, |a| a.intake.review_job.is_none());
+    assert!(app.intake.request.groups[0].run_expanded);
+    std::fs::write(
+        run.join("late.hoot"),
+        include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
+    app.change_group_robot(0, second);
+    app.intake.request.groups[0].destination = Some(ImportDestination::CreateSession {
+        label: "Empty".into(),
+    });
+    app.refresh_review();
+    poll_until(&mut app, |a| a.intake.review_job.is_none());
+    assert!(app.intake.request.groups[0].inputs.is_empty());
+    assert!(
+        app.intake.review.as_ref().unwrap().groups[0]
+            .request
+            .inputs
+            .is_empty()
+    );
+    app.start_batch_import();
+    poll_until(&mut app, |a| {
+        a.mutation.is_none() && a.catalog_job.is_none() && a.intake.review_job.is_none()
+    });
+    assert!(app.catalog.sources.is_empty());
+}
+
+#[test]
+fn rendered_session_label_keeps_focus_across_review_categories() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let robot = app.library.create_robot("Focus", 2026, None, &c).unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let path = directory.path().join("focus.hoot");
+    std::fs::write(
+        &path,
+        include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
+    app.add_imports(vec![path]);
+    poll_until(&mut app, |a| a.intake.review_job.is_none());
+    app.intake.request.groups[0].robot_id = robot;
+    app.intake.request.groups[0].destination = Some(ImportDestination::CreateSession {
+        label: "Focus label".into(),
+    });
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "Focus label");
+    let focus = context.memory(|m| m.focused()).unwrap();
+    assert_eq!(focus, egui::Id::unique(("batch_session_label", 0usize)));
+    app.refresh_review();
+    poll_until(&mut app, |a| a.intake.review_job.is_none());
+    assert_eq!(
+        app.intake.review.as_ref().unwrap().groups[0].state,
+        ReviewState::Ready
+    );
+    batch_frame(&context, &mut app, vec![]);
+    assert_eq!(context.memory(|m| m.focused()), Some(focus));
+    batch_frame(&context, &mut app, vec![egui::Event::Text("x".into())]);
+    assert!(
+        matches!(&app.intake.request.groups[0].destination, Some(ImportDestination::CreateSession { label }) if label.contains('x'))
+    );
+}
+
+#[test]
+fn worker_failure_retains_exclusions_destination_context_and_reset_guard() {
+    let (_directory, mut app) = app();
+    let path = PathBuf::from("repeated.hoot");
+    app.intake.executing_paths = vec![path.clone(), path.clone(), path];
+    app.intake.executing_context = ["first", "second", "excluded"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, robot)| {
+            (
+                index,
+                ImportGroupRequest {
+                    robot_id: robot.into(),
+                    excluded: index == 2,
+                    destination: Some(ImportDestination::CreateSession {
+                        label: format!("Session {index}"),
+                    }),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    app.intake.running = true;
+    app.mutation = Some(Job::start(30, |_| panic!("lost worker")));
+    poll_until(&mut app, |a| a.mutation.is_none());
+    let outcomes = &app.intake.history[0].files;
+    for (index, file) in outcomes[..2].iter().enumerate() {
+        let ImportFileOutcome::Failed { error } = &file.outcome else {
+            panic!("expected uncertainty")
+        };
+        assert_eq!(error.details.as_ref().unwrap()["group_index"], index);
+        assert_eq!(
+            error.details.as_ref().unwrap()["requested_robot"],
+            ["first", "second"][index]
+        );
+    }
+    assert!(
+        matches!(&outcomes[2].outcome, ImportFileOutcome::NotAttempted { error } if error.code == "excluded")
+    );
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "New batch");
+    assert!(app.has_uncertain_import());
+    assert_eq!(app.intake.history.len(), 1);
+    let text = render_batch_text(&mut app);
+    assert!(text.contains("first") && text.contains("second") && text.contains("Session 1"));
+    batch_click(
+        &context,
+        &mut app,
+        "I checked committed sources; start new batch",
+    );
+    assert!(!app.has_uncertain_import());
+    assert!(app.intake.history.is_empty());
+}
+
+#[test]
+fn rendered_attachment_publishes_through_desktop_job_into_selected_session() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let robot = app.library.create_robot("Attach", 2026, None, &c).unwrap();
+    let seed = directory.path().join("seed.wpilog");
+    fixture::fixture(&seed, false);
+    app.library.import(&seed, &robot, &c).unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let session = app.catalog.sessions[0].id.clone();
+    let title = app.catalog.sessions[0].title();
+    let path = directory.path().join("attach.hoot");
+    std::fs::write(
+        &path,
+        include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
+    app.add_imports(vec![path]);
+    poll_until(&mut app, |a| a.intake.review_job.is_none());
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
+    batch_click(&context, &mut app, "Attach to session");
+    batch_click(&context, &mut app, "Choose session");
+    batch_click(&context, &mut app, &title);
+    poll_until(&mut app, |a| {
+        a.intake.review_job.is_none() && a.intake.review_due.is_none()
+    });
+    batch_click(&context, &mut app, "Import ready groups");
+    poll_until(&mut app, |a| {
+        a.mutation.is_none() && a.catalog_job.is_none() && a.intake.review_job.is_none()
+    });
+    assert!(app.intake.history[0].complete);
+    let ImportFileOutcome::Completed { data } = &app.intake.history[0].files[0].outcome else {
+        panic!("expected publication")
+    };
+    assert_eq!(
+        app.catalog
+            .sources
+            .iter()
+            .find(|s| s.id == data.source_id)
+            .unwrap()
+            .session,
+        session
+    );
+    assert_eq!(app.intake.history_context[0][0].1.robot_id, robot);
 }

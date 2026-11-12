@@ -5,7 +5,10 @@ mod query_ui;
 
 use crate::core::{
     Control, Error, Library, Result,
-    import::ImportOutcome,
+    import::{
+        ImportBatchOutcome, ImportDestination, ImportFileOutcome, ImportOutcome,
+        review::{ImportBatchRequest, ImportBatchReview, ImportGroupRequest, ReviewState},
+    },
     query::{Limits, QueryResult},
 };
 use eframe::egui::{self, RichText};
@@ -128,22 +131,26 @@ impl Query {
 
 enum Mutation {
     Created(String),
-    Imported(ImportOutcome),
+    Imported(ImportBatchOutcome),
 }
 
 #[derive(Default)]
 struct Intake {
     visible: bool,
-    path: Option<PathBuf>,
+    request: ImportBatchRequest,
+    review: Option<ImportBatchReview>,
+    review_job: Option<Job<ImportBatchReview>>,
+    review_error: Option<Error>,
+    review_due: Option<Instant>,
+    executing_paths: Vec<PathBuf>,
+    executing_context: Vec<(usize, ImportGroupRequest)>,
+    history_context: Vec<Vec<(usize, ImportGroupRequest)>>,
+    history: Vec<ImportBatchOutcome>,
+    import_error: Option<Error>,
     robot: String,
-    attempt_robot: String,
-    destination_mode: u8,
-    session_name: String,
-    session_id: String,
-    evidence: Option<serde_json::Value>,
-    outcome: Option<Result<ImportOutcome>>,
     running: bool,
     creating: bool,
+    creating_group: Option<usize>,
     focus_name: bool,
     name: String,
     season: i32,
@@ -171,6 +178,7 @@ struct Desktop {
     pending_sql: Option<String>,
     mutation: Option<Job<Mutation>>,
     intake: Intake,
+    retired_reviews: Vec<Job<ImportBatchReview>>,
     library_details: bool,
     closing: bool,
     confirm_exit: bool,
@@ -201,6 +209,7 @@ impl Desktop {
             pending_sql: None,
             mutation: None,
             intake: Intake::default(),
+            retired_reviews: Vec::new(),
             library_details: false,
             closing: false,
             confirm_exit: false,
@@ -253,53 +262,127 @@ impl Desktop {
             self.intake.visible = true;
             return;
         }
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(paths) = rfd::FileDialog::new()
             .add_filter("Robot logs", &["wpilog", "hoot"])
-            .pick_file()
+            .pick_files()
         {
-            self.set_import(path);
+            self.add_imports(paths);
         }
     }
     fn pick_run(&mut self) {
         if self.mutation.is_none()
             && let Some(path) = rfd::FileDialog::new().pick_folder()
         {
-            self.set_import(path);
+            self.add_imports(vec![path]);
         }
     }
+    #[cfg(test)]
     fn set_import(&mut self, path: PathBuf) {
         if self.mutation.is_some() {
             self.notice = Some("Wait for the current import or robot creation to finish before choosing another file.".into());
             self.intake.visible = true;
             return;
         }
-        self.intake = Intake {
-            visible: true,
-            evidence: crate::core::import::is_hoot(&path)
-                .then(|| crate::core::import::hoot_evidence(&path)),
-            session_name: path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            path: Some(path),
-            robot: self
+        self.reset_intake();
+        self.add_imports(vec![path]);
+    }
+    fn add_imports(&mut self, paths: Vec<PathBuf>) {
+        if self.mutation.is_some() {
+            self.notice = Some(
+                "Wait for the current import or robot creation to finish before adding files."
+                    .into(),
+            );
+            self.intake.visible = true;
+            return;
+        }
+        if self.intake.request.groups.is_empty() {
+            self.intake.robot = self
                 .catalog
                 .robots
                 .first()
                 .map(|r| r.id.clone())
-                .unwrap_or_default(),
-            season: model::current_year(),
-            ..Default::default()
-        };
+                .unwrap_or_default();
+            self.intake.season = model::current_year();
+        }
+        for path in paths {
+            let run = path.is_dir();
+            self.intake.request.groups.push(ImportGroupRequest {
+                inputs: if run { Vec::new() } else { vec![path.clone()] },
+                run_directory: run.then_some(path),
+                robot_id: self.intake.robot.clone(),
+                ..Default::default()
+            });
+        }
+        self.intake.visible = true;
+        self.refresh_review();
+    }
+    fn retire_review(&mut self) {
+        if let Some(job) = self.intake.review_job.take() {
+            job.cancel();
+            self.retired_reviews.push(job);
+        }
+    }
+    fn reset_intake(&mut self) {
+        if self.has_uncertain_import() {
+            self.intake.visible = true;
+            return;
+        }
+        self.clear_intake();
+    }
+    fn acknowledge_checked_sources(&mut self) {
+        self.clear_intake();
+    }
+    fn clear_intake(&mut self) {
+        self.retire_review();
+        self.intake = Intake::default();
+    }
+    fn schedule_review(&mut self) {
+        self.retire_review();
+        self.intake.review = None;
+        self.intake.review_error = None;
+        self.intake.review_due = Some(Instant::now() + Duration::from_millis(300));
+    }
+    fn refresh_review(&mut self) {
+        self.retire_review();
+        self.intake.review_due = None;
+        self.intake.review = None;
+        self.intake.review_error = None;
+        let request = self.intake.request.clone();
+        let library = self.library.clone();
+        self.intake.review_job = Some(Job::start(1800, move |control| {
+            library.review_batch(&request, &control)
+        }));
+    }
+    fn change_group_robot(&mut self, index: usize, robot: String) {
+        if let Some(group) = self.intake.request.groups.get_mut(index) {
+            if group.robot_id != robot {
+                group.robot_id = robot.clone();
+                group.allow_additional_robot_for = None;
+                if matches!(
+                    group.destination,
+                    Some(ImportDestination::AttachSession { .. })
+                ) {
+                    group.destination = None;
+                }
+            }
+        }
+        self.intake.robot = robot;
     }
     fn any_busy(&self) -> bool {
-        self.catalog_job.is_some() || self.mutation.is_some() || self.query.job.is_some()
+        self.catalog_job.is_some()
+            || self.mutation.is_some()
+            || self.query.job.is_some()
+            || self.intake.review_job.is_some()
+            || (!self.closing && self.intake.review_due.is_some())
+            || !self.retired_reviews.is_empty()
     }
     fn user_work_running(&self) -> bool {
         self.mutation.is_some() || self.query.job.is_some()
     }
     fn cancel_all(&self) {
+        if let Some(job) = &self.intake.review_job {
+            job.cancel();
+        }
         if let Some(job) = &self.catalog_job {
             job.cancel();
         }
@@ -311,6 +394,33 @@ impl Desktop {
         }
     }
     fn poll(&mut self) {
+        self.retired_reviews
+            .retain(|job| !job.handle.as_ref().is_none_or(JoinHandle::is_finished));
+        if !self.closing
+            && self
+                .intake
+                .review_due
+                .is_some_and(|due| Instant::now() >= due)
+        {
+            self.refresh_review();
+        }
+        if let Some(result) = self.intake.review_job.as_mut().and_then(Job::poll) {
+            self.intake.review_job = None;
+            match result {
+                Ok(review) => {
+                    for (group, reviewed) in
+                        self.intake.request.groups.iter_mut().zip(&review.groups)
+                    {
+                        if group.run_directory.is_some() && group.inputs.is_empty() {
+                            group.inputs = reviewed.request.inputs.clone();
+                            group.run_expanded = reviewed.request.run_expanded;
+                        }
+                    }
+                    self.intake.review = Some(review);
+                }
+                Err(error) => self.intake.review_error = Some(error),
+            }
+        }
         if let Some(result) = self.catalog_job.as_mut().and_then(Job::poll) {
             self.catalog_job = None;
             match result {
@@ -332,7 +442,7 @@ impl Desktop {
                         self.pending_tree_reveal = Some(id);
                     }
                     if self.intake.robot.is_empty()
-                        && self.intake.outcome.is_none()
+                        && self.intake.history.is_empty()
                         && !self.intake.running
                     {
                         self.intake.robot = self
@@ -353,7 +463,11 @@ impl Desktop {
             self.mutation = None;
             match result {
                 Ok(Mutation::Created(id)) => {
+                    if let Some(index) = self.intake.creating_group.take() {
+                        self.change_group_robot(index, id.clone());
+                    }
                     self.intake.robot = id;
+                    self.refresh_review();
                     self.intake.creating = false;
                     self.intake.create_error = None;
                     self.intake.name.clear();
@@ -362,13 +476,58 @@ impl Desktop {
                 }
                 Ok(Mutation::Imported(outcome)) => {
                     self.intake.running = false;
-                    self.intake.outcome = Some(Ok(outcome));
+                    self.intake.executing_paths.clear();
+                    self.intake
+                        .history_context
+                        .push(std::mem::take(&mut self.intake.executing_context));
+                    self.intake.history.push(outcome);
+                    self.refresh_review();
                     self.reload();
                 }
                 Err(error) => {
                     if self.intake.running {
                         self.intake.running = false;
-                        self.intake.outcome = Some(Err(error));
+                        let mut uncertain = Error::new(
+                            "indeterminate",
+                            format!(
+                                "Publication worker failed; reconcile every source before retrying: {error}"
+                            ),
+                        );
+                        uncertain.details = error.details.clone();
+                        let paths = std::mem::take(&mut self.intake.executing_paths);
+                        let context = std::mem::take(&mut self.intake.executing_context);
+                        self.intake.history.push(ImportBatchOutcome {
+                            complete: false,
+                            files: paths
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, path)| {
+                                    let mut error = uncertain.clone();
+                                    let excluded =
+                                        context.get(index).is_some_and(|(_, g)| g.excluded);
+                                    if excluded {
+                                        error = Error::new("excluded", "Excluded by user");
+                                    }
+                                    if let Some((group_index, group)) = context.get(index) {
+                                        crate::core::import::review::add_group_details(
+                                            &mut error,
+                                            *group_index,
+                                            &group.robot_id,
+                                        );
+                                    }
+                                    crate::core::import::ImportFileResult {
+                                        path,
+                                        outcome: if excluded {
+                                            ImportFileOutcome::NotAttempted { error }
+                                        } else {
+                                            ImportFileOutcome::Failed { error }
+                                        },
+                                    }
+                                })
+                                .collect(),
+                        });
+                        self.intake.history_context.push(context);
+                        self.intake.import_error = Some(uncertain);
                         self.reload(); // A batch can retain earlier committed files.
                     } else {
                         self.intake.create_error = Some(error);
@@ -418,7 +577,7 @@ impl Desktop {
                     });
                     let label = if self.intake.running {
                         "Importing…"
-                    } else if self.intake.outcome.is_some() {
+                    } else if !self.intake.history.is_empty() {
                         "Import result…"
                     } else {
                         "Import log…"
@@ -426,7 +585,7 @@ impl Desktop {
                     let response = ui.push_id("import_trigger", |ui| ui.button(label)).inner;
                     self.import_trigger = Some(response.id);
                     if response.clicked() {
-                        if self.intake.path.is_some() {
+                        if !self.intake.request.groups.is_empty() {
                             self.intake.visible = true;
                         } else {
                             self.pick_import();
@@ -585,10 +744,8 @@ impl eframe::App for Desktop {
         if self.closing {
             ui.disable();
         }
-        if !self.closing && drops.len() == 1 {
-            self.set_import(drops[0].path().to_path_buf());
-        } else if drops.len() > 1 {
-            self.notice = Some("Choose one WPILog at a time.".into());
+        if !self.closing && !drops.is_empty() {
+            self.add_imports(drops.iter().map(|drop| drop.path().to_path_buf()).collect());
         }
         self.toolbar(ui);
         match self.view {
