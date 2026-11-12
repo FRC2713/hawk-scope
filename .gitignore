@@ -36,3 +36,7 @@
 # Tiny synthetic Hoot preservation fixtures (never private recordings)
 !/tests/fixtures/synthetic-two-double.hoot
 !/tests/fixtures/typed-collisions.hoot
+.bmad-loop/runs/
+.bmad-loop/cache/
+.bmad-loop/policy.toml
+_bmad/render/
