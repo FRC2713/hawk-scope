@@ -21,6 +21,8 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Reclaim abandoned staging and obsolete engine-tracked derived files.
+    Maintenance,
     /// Create a consistent logical archive in a new directory.
     Backup {
         #[arg(long)]
@@ -228,7 +230,8 @@ pub fn run() -> i32 {
     let timeout = args.timeout_seconds.unwrap_or(
         if matches!(
             &args.command,
-            Command::Backup { .. }
+            Command::Maintenance
+                | Command::Backup { .. }
                 | Command::Restore { .. }
                 | Command::Regenerate { .. }
                 | Command::Import { .. }
@@ -250,6 +253,7 @@ pub fn run() -> i32 {
         let library = Library::open(args.library)?;
         match args.command {
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
+            Command::Maintenance => value(library.maintain(&control)?),
             Command::Runtime => library.runtime_info(&control),
             Command::Backup { destination } => value(library.backup(destination, &control)?),
             Command::Restore { .. } => {

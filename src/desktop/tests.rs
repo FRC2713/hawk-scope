@@ -117,7 +117,9 @@ fn result() -> QueryResult {
     }
 }
 fn poll_until(app: &mut Desktop, done: impl Fn(&Desktop) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Batch imports include read-only compatibility preflights and catalog refreshes.
+    // Bound a stalled worker without making correctness depend on disk/runtime startup speed.
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         app.poll();
         if done(app) {

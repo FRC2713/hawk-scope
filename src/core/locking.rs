@@ -15,7 +15,10 @@ impl Lock {
             .open(root.join(name))?;
         let until = Instant::now() + Duration::from_secs(5);
         loop {
-            control.check()?;
+            control.check().map_err(|mut error| {
+                error.message = format!("{} while waiting for {} at {}; close active readers and wait for import, regeneration, backup or maintenance to finish, then retry", error.message, name, root.display());
+                error
+            })?;
             let result = if exclusive {
                 file.try_lock_exclusive()
             } else {
@@ -31,7 +34,11 @@ impl Lock {
             if Instant::now() >= until {
                 return Err(Error::new(
                     "busy",
-                    "Library writer is busy; retry after the other operation finishes",
+                    format!(
+                        "Library {} lock at {} is busy; close active readers and wait for import, regeneration, backup or maintenance to finish, then retry",
+                        name,
+                        root.display()
+                    ),
                 ));
             }
             thread::sleep(Duration::from_millis(20));

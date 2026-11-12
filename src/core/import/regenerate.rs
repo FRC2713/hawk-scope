@@ -433,15 +433,12 @@ mod tests {
                 "UPDATE catalog.fields SET column_name='f_' || id".to_string(),
             ),
         ] {
-            l.connect(false, &c)
-                .unwrap()
-                .execute_batch(&change)
-                .unwrap();
+            // Keep the fixture connection: incompatible versions now refuse new writable attachments.
+            let fixture = l.connect(false, &c).unwrap();
+            fixture.execute_batch(&change).unwrap();
             assert!(l.regenerate(&source, &c).is_err(), "{change}");
-            l.connect(false, &c)
-                .unwrap()
-                .execute_batch(&restore)
-                .unwrap();
+            fixture.execute_batch(&restore).unwrap();
+            drop(fixture);
             let state = source_state(&l.connect(true, &c).unwrap(), &source).unwrap();
             assert_eq!(state.revision, result.revision);
             assert_eq!(state.token, result.publication_token);

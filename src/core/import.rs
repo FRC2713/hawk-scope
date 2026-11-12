@@ -609,6 +609,8 @@ impl Library {
                 "Create a robot before import",
             ));
         }
+        // Reject incompatible catalogs before copying any input into managed staging.
+        self.connect(true, c)?;
         let source = id();
         let staging = self
             .root

@@ -15,10 +15,19 @@ impl Library {
     pub(crate) fn lifecycle(&self, c: &Control) -> Result<Lock> {
         Lock::acquire(&self.root, "lifecycle.lock", false, c)
     }
+    pub(crate) fn exclusive_lifecycle(&self, c: &Control) -> Result<Lock> {
+        Lock::acquire(&self.root, "lifecycle.lock", true, c)
+    }
     pub(crate) fn writer(&self, c: &Control) -> Result<Lock> {
         Lock::acquire(&self.root, "writer.lock", true, c)
     }
     pub(crate) fn connect(&self, readonly: bool, c: &Control) -> Result<Connection> {
+        if !readonly {
+            self.connect(true, c)?;
+        }
+        self.connect_inner(readonly, c, true)
+    }
+    fn connect_inner(&self, readonly: bool, c: &Control, validate: bool) -> Result<Connection> {
         c.check()?;
         let config = duckdb::Config::default().allow_unsigned_extensions()?;
         let conn = Connection::open_in_memory_with_flags(config)?;
@@ -82,15 +91,40 @@ impl Library {
                     format!("Catalog requires SQLite WAL mode; found {wal}"),
                 ));
             }
+            if validate {
+                self.validate_schema(&conn)?;
+            }
             Ok(())
         })();
         drop(watchdog);
         c.check().and(result)?;
         Ok(conn)
     }
+    fn validate_schema(&self, conn: &Connection) -> Result<()> {
+        let found = (|| -> std::result::Result<Vec<Option<String>>, duckdb::Error> {
+            let mut stmt = conn
+                .prepare("SELECT CAST(schema_version AS VARCHAR) FROM catalog.library LIMIT 2")?;
+            stmt.query_map([], |r| r.get(0))?.collect()
+        })();
+        if matches!(&found, Ok(v) if v.len() == 1 && v[0].as_deref() == Some("1")) {
+            return Ok(());
+        }
+        Err(Error::new(
+            "unsupported_schema",
+            format!(
+                "Library {} has unsupported or malformed schema version {:?}; supported version: 1. Open with a matching application/runtime or restore a compatible backup into a new directory. Automatic migration is disabled; do not edit the catalog or remove originals.",
+                self.root.display(),
+                found
+            ),
+        ))
+    }
     pub fn initialize(&self, c: &Control) -> Result<()> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
+        let existing = self.root.join("catalog.sqlite").exists();
+        if existing {
+            self.connect(true, c)?;
+        }
         std::fs::create_dir_all(self.root.join("originals"))?;
         std::fs::create_dir_all(self.root.join("staging"))?;
         let sqlite = rusqlite::Connection::open(self.root.join("catalog.sqlite"))
@@ -108,7 +142,7 @@ impl Library {
             ));
         }
         drop(sqlite);
-        let conn = self.connect(false, c)?;
+        let conn = self.connect_inner(false, c, existing)?;
         conn.execute_batch("BEGIN; CREATE SCHEMA IF NOT EXISTS catalog; CREATE SCHEMA IF NOT EXISTS telemetry;
  CREATE TABLE IF NOT EXISTS catalog.library (id VARCHAR, schema_version INTEGER, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.robots (id VARCHAR, name VARCHAR, season INTEGER, team INTEGER, created_sequence BIGINT, revision BIGINT);
@@ -300,6 +334,10 @@ impl Library {
     /// Logical file lengths, including catalog, data, staging and originals. Links
     /// and Windows reparse points are excluded; no target outside the root is read.
     pub fn managed_storage(&self, c: &Control) -> Result<ManagedStorage> {
+        let _life = self.lifecycle(c)?;
+        if self.root.join("catalog.sqlite").exists() {
+            self.connect(true, c)?;
+        }
         let mut pending = vec![(self.root.clone(), 0usize)];
         let mut bytes = 0u64;
         let mut entries = 0u64;
@@ -515,7 +553,7 @@ pub struct ManagedStorage {
     pub total_bytes: u64,
     pub skipped_links: u64,
 }
-fn is_link(metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

@@ -42,7 +42,7 @@ The desktop has two fixed views: **Catalog** and **SQL**. Catalog groups session
 
 All command results use one JSON envelope on stdout: `api_version: 1`, `ok`, and `data` or a structured `error` with `code` and `message`. `--json` is accepted for scripts; JSON is already the default. Exit status is 0 for successful operations (including explicit result truncation), 1 for failure, 2 for invalid command arguments, and 130 for cancellation. Help/version output is plain text. A broken stdout pipe is an error and does not roll back an already committed import.
 
-Robot IDs are explicit, season-specific identities; optional team metadata never assigns a robot. Discovery orders robots newest-created first. Same content under the same robot is skipped even after rename. Content already belonging to another robot returns `required_choice` with `details.destination_robot_id` and an ordered `details.owners` list of robot/source IDs, without publication or held locks. Pass `--allow-additional-robot` to import those bytes under the selected robot too; the desktop offers **Import under this robot too** for that attempt. Existing assignments and provenance remain unchanged. Subsequent imports skip to the selected robot's own source ID, even when other robots own the same content. Original bytes are copied, hashed, flushed, and retained; external files are never modified. Failed attempts can leave unpublished staging/original files. No cleanup or deletion operation is provided.
+Robot IDs are explicit, season-specific identities; optional team metadata never assigns a robot. Discovery orders robots newest-created first. Same content under the same robot is skipped even after rename. Content already belonging to another robot returns `required_choice` with `details.destination_robot_id` and an ordered `details.owners` list of robot/source IDs, without publication or held locks. Pass `--allow-additional-robot` to import those bytes under the selected robot too; the desktop offers **Import under this robot too** for that attempt. Existing assignments and provenance remain unchanged. Subsequent imports skip to the selected robot's own source ID, even when other robots own the same content. Original bytes are copied, hashed, flushed, and retained; external files are never modified. Failed attempts can leave unpublished staging/original files. Maintenance reclaims known abandoned staging and obsolete derived files; explicit source deletion remains unavailable.
 
 `schema` reports exact generated relations and field columns. Raw relations expose source, recording, session, robot, exact microsecond time and source observation sequence. A row represents one observation; null in another field means it was not sampled in that row. Entry reuse gets separate bindings. Unknown/custom payloads and schema observations remain binary, with their declared types and all control records retained. SQL alone selects data; desktop selection introduces no hidden predicate, alignment or filling.
 
@@ -188,3 +188,38 @@ Restore verifies archive paths (rejecting links), compatibility, file integrity,
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
 Future durable entities must live in application tables so automatic table enumeration includes them. Their owning change must extend round-trip recovery acceptance with their types and relationships. New durable files outside the existing referenced-original convention must explicitly extend archive coverage and compatibility. Format 1 preserves table data and logical column types; adding constraints, defaults, views, sequences, or other durable database objects requires an archive-format extension before relying on them for recovery. Scheduling, cloud destinations and desktop backup controls are outside this feature.
+
+
+### Library maintenance and compatibility
+
+Run `hawk-scope --library C:\telemetry\library maintenance --json` when no readers,
+imports, regeneration or backups are active. Maintenance takes the exclusive lifecycle
+lock before the writer lock. Lock acquisition waits at most five seconds; close active
+snapshots or finish other work and retry. A crashed process releases its OS locks;
+never remove lock files or infer ownership from timestamps or process IDs.
+
+Maintenance expires historical DuckLake snapshots except the latest and uses the
+engine's scheduled-file cleanup API to reclaim obsolete derived files. Historical
+query results are not retained. It also removes only regular staging files whose
+names match the generated 32 lowercase hex ID plus `.wpilog` or `.hoot`. Unknown
+entries, directories and links/reparse points are preserved with diagnostics. It does
+not scan Parquet files to infer membership. All originals, including unreferenced
+promoted originals, durable application records and current telemetry are preserved.
+External inputs and backup staging outside the library are never cleanup targets.
+Manual removal of managed originals is unsupported; there is no source deletion API
+or UI, background scheduler or automatic cleanup.
+
+The JSON report includes expired snapshot, removed file and reclaimed byte counts,
+and diagnostics for skipped targets. Maintenance defaults to a 30-minute operation
+timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellation
+can leave partial reclamation or snapshot expiration committed. Error details report
+observed partial progress; current data and originals remain usable and retry is safe.
+
+This application supports library schema **1**, including older schema-1 libraries
+without optional practice metadata. Unsupported or malformed library versions are
+rejected through a read-only preflight before writable attachment, staging or schema
+initialization. Automatic DuckLake migration is disabled. An `unsupported_schema`
+error reports the library path, found version and supported version. Use a matching
+application and packaged runtime, or restore a compatible backup into a new directory;
+do not edit version records to force an upgrade. Keep backups with their matching
+runtime. Library maintenance is not a migration or corruption-repair tool.

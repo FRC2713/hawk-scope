@@ -660,7 +660,7 @@ fn managed_storage_counts_all_files_and_propagates_errors_and_cancellation() {
     let library = Library::open(dir.path().join("library")).unwrap();
     std::fs::create_dir(library.root.join("originals")).unwrap();
     std::fs::write(library.root.join("originals/log"), [0; 7]).unwrap();
-    std::fs::write(library.root.join("catalog.sqlite"), [0; 11]).unwrap();
+    std::fs::write(library.root.join("other.bin"), [0; 11]).unwrap();
     let usage = library.managed_storage(&Control::default()).unwrap();
     assert_eq!(usage.total_bytes, 18);
     assert_eq!(usage.path, library.root);
