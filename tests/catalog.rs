@@ -16,6 +16,7 @@ fn retained_faithful_duplicate_and_reopen() {
         std::fs::read(retained).unwrap()
     );
     let fields = library.discover("fields", Some(&robot), &c).unwrap();
+    assert!(fields.complete);
     assert_eq!(fields.rows.len(), 5);
     let int_column = fields.rows.iter().find(|r| r[5] == "/value").unwrap()[7]
         .as_str()
@@ -30,6 +31,25 @@ fn retained_faithful_duplicate_and_reopen() {
         ]
     );
     assert_eq!(data.rows[1][2], "42");
+    for (name, expected) in [
+        (
+            "/array",
+            serde_json::json!([["2", "11", ["1", "9223372036854775807"]]]),
+        ),
+        ("/opaque", serde_json::json!([["3", "12", "AP8B"]])),
+        (
+            "/.schema/Example",
+            serde_json::json!([["4", "12", "aW50NjQgdmFsdWU7"]]),
+        ),
+        ("/reused", serde_json::json!([["5", "14", 1.5]])),
+    ] {
+        let column = fields.rows.iter().find(|r| r[5] == name).unwrap()[7]
+            .as_str()
+            .unwrap();
+        let actual = library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &c).unwrap();
+        assert!(actual.complete);
+        assert_eq!(serde_json::json!(actual.rows), expected);
+    }
     let renamed = dir.path().join("renamed.wpilog");
     std::fs::copy(&path, &renamed).unwrap();
     assert_eq!(
@@ -159,21 +179,41 @@ fn injected_failures_and_cancellation_are_atomic() {
             1
         );
     }
-    let c = Control::default();
-    let outcome = l.import_with_progress(&p, &r, &c, |at| {
-        if at == ImportPhase::Writing {
-            c.cancel()
-        }
-        Ok(())
-    });
-    assert_eq!(outcome.unwrap_err().code, "cancelled");
-    assert_eq!(
-        l.discover("sources", None, &Default::default())
+    let old = l
+        .query(
+            &format!("SELECT * FROM memory.raw.robot_{r} ORDER BY _hs_source_sequence"),
+            Limits::default(),
+            &Control::default(),
+        )
+        .unwrap()
+        .rows;
+    for phase in [ImportPhase::Writing, ImportPhase::BeforeCommit] {
+        let c = Control::default();
+        let outcome = l.import_with_progress(&p, &r, &c, |at| {
+            if at == phase {
+                c.cancel()
+            }
+            Ok(())
+        });
+        assert_eq!(outcome.unwrap_err().code, "cancelled");
+        assert_eq!(
+            l.discover("sources", None, &Default::default())
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        assert_eq!(
+            l.query(
+                &format!("SELECT * FROM memory.raw.robot_{r} ORDER BY _hs_source_sequence"),
+                Limits::default(),
+                &Control::default()
+            )
             .unwrap()
-            .rows
-            .len(),
-        1
-    );
+            .rows,
+            old
+        );
+    }
 }
 #[test]
 fn running_query_times_out() {
@@ -197,6 +237,25 @@ fn running_query_times_out() {
 }
 
 #[test]
+fn snapshot_preparation_honors_deadline_and_releases_resources() {
+    let (_directory, library, _robot) = common::setup();
+    let started = std::time::Instant::now();
+    let control = Control::new(std::time::Duration::from_millis(1));
+    match library.snapshot(&control) {
+        Err(error) => assert_eq!(error.code, "timeout"),
+        Ok(_) => panic!("Snapshot preparation ignored its deadline"),
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        library
+            .query("SELECT 1", Limits::default(), &Control::default())
+            .unwrap()
+            .rows,
+        vec![vec![serde_json::json!(1)]]
+    );
+}
+
+#[test]
 fn nested_unsigned_huge_integers_do_not_silently_wrap() {
     let (_d, library, _r) = common::setup();
     let error = library
@@ -207,4 +266,111 @@ fn nested_unsigned_huge_integers_do_not_silently_wrap() {
         )
         .unwrap_err();
     assert_eq!(error.code, "unsupported_result_type");
+}
+
+#[test]
+fn streaming_row_and_serialized_byte_limits_are_bounded() {
+    let (_d, library, _r) = common::setup();
+    let result = library
+        .query(
+            "SELECT range AS x, range AS x FROM range(1000000000000)",
+            Limits {
+                rows: 2,
+                bytes: 1024,
+            },
+            &Control::new(std::time::Duration::from_secs(5)),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::json!(result.rows),
+        serde_json::json!([["0", "0"], ["1", "1"]])
+    );
+    assert_eq!(result.columns[0].name, result.columns[1].name);
+    assert_eq!(result.limit_reason.unwrap()["kind"], "rows");
+    let result = library.query("SELECT range, 'a moderately long value with escaping \" and unicode λ' FROM range(1000)", Limits { rows: 1000, bytes: 1024 }, &Control::default()).unwrap();
+    assert!(!result.complete);
+    assert_eq!(result.limit_reason.as_ref().unwrap()["kind"], "bytes");
+    assert!(!result.rows.is_empty());
+    assert!(serde_json::to_vec(&result).unwrap().len() <= 1024);
+}
+
+#[test]
+fn only_consistent_authoritative_metadata_identifies_matches() {
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("metadata.wpilog");
+    let c = Control::default();
+    common::fixture::metadata_fixture(
+        &path,
+        &[
+            ("/Subsystem/EventName", "string", b"MAREA".to_vec()),
+            (
+                "/Subsystem/MatchNumber",
+                "int64",
+                5i64.to_le_bytes().to_vec(),
+            ),
+        ],
+    );
+    library.import(&path, &robot, &c).unwrap();
+    assert_eq!(
+        library.discover("sessions", Some(&robot), &c).unwrap().rows[0][2],
+        "practice"
+    );
+    common::fixture::metadata_fixture(
+        &path,
+        &[
+            ("/DriverStation/EventName", "string", b"MAREA".to_vec()),
+            ("/FMSInfo/MatchNumber", "int64", 5i64.to_le_bytes().to_vec()),
+            ("/FMSInfo/MatchType", "int64", 2i64.to_le_bytes().to_vec()),
+        ],
+    );
+    library.import(&path, &robot, &c).unwrap();
+    let sessions = library.discover("sessions", Some(&robot), &c).unwrap();
+    let combined = sessions.rows.iter().find(|row| row[2] == "match").unwrap();
+    assert_eq!(combined[3], "MAREA");
+    assert_eq!(combined[4], "5");
+    assert_eq!(combined[5], "2");
+    common::fixture::metadata_fixture(
+        &path,
+        &[
+            ("/DriverStation/EventName", "string", b"MAREA".to_vec()),
+            (
+                "/DriverStation/MatchNumber",
+                "int64",
+                5i64.to_le_bytes().to_vec(),
+            ),
+            ("NT:/FMSInfo/EventName", "string", b"OTHER".to_vec()),
+            (
+                "NT:/FMSInfo/MatchNumber",
+                "int64",
+                5i64.to_le_bytes().to_vec(),
+            ),
+        ],
+    );
+    assert_eq!(
+        library.import(&path, &robot, &c).unwrap_err().code,
+        "conflicting_metadata"
+    );
+    assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 2);
+    common::fixture::metadata_fixture(
+        &path,
+        &[
+            ("/DriverStation/EventName", "string", Vec::new()),
+            ("/DriverStation/EventName", "string", b"MAREA".to_vec()),
+            (
+                "/DriverStation/MatchNumber",
+                "int64",
+                0i64.to_le_bytes().to_vec(),
+            ),
+            (
+                "/DriverStation/MatchNumber",
+                "int64",
+                5i64.to_le_bytes().to_vec(),
+            ),
+        ],
+    );
+    library.import(&path, &robot, &c).unwrap();
+    let sessions = library.discover("sessions", Some(&robot), &c).unwrap();
+    let matched = sessions.rows.iter().find(|r| r[2] == "match").unwrap();
+    assert_eq!(matched[3], "MAREA");
+    assert_eq!(matched[4], "5");
 }

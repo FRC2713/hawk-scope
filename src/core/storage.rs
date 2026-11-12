@@ -9,11 +9,7 @@ impl Library {
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
         std::fs::create_dir_all(root.as_ref())?;
         Ok(Self {
-            root: PathBuf::from(
-                std::fs::canonicalize(root)?
-                    .to_string_lossy()
-                    .trim_start_matches(r"\\?\"),
-            ),
+            root: normalize_path(std::fs::canonicalize(root)?),
         })
     }
     pub(crate) fn lifecycle(&self, c: &Control) -> Result<Lock> {
@@ -22,63 +18,74 @@ impl Library {
     pub(crate) fn writer(&self, c: &Control) -> Result<Lock> {
         Lock::acquire(&self.root, "writer.lock", true, c)
     }
-    pub(crate) fn connect(&self, readonly: bool) -> Result<Connection> {
+    pub(crate) fn connect(&self, readonly: bool, c: &Control) -> Result<Connection> {
+        c.check()?;
         let config = duckdb::Config::default().allow_unsigned_extensions()?;
         let conn = Connection::open_in_memory_with_flags(config)?;
-        conn.execute_batch("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET threads=4; SET memory_limit='2GB'; SET preserve_insertion_order=true; SET checkpoint_on_detach=DISABLED; PRAGMA disable_checkpoint_on_shutdown;")?;
-        for name in ["sqlite_scanner", "ducklake"] {
-            let p = runtime_dir()?.join(format!("{name}.duckdb_extension"));
-            if !p.is_file() {
+        let watchdog = InterruptGuard::start(&conn, c)?;
+        let result = (|| -> Result<()> {
+            conn.execute_batch("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET threads=4; SET memory_limit='2GB'; SET preserve_insertion_order=true; SET checkpoint_on_detach=DISABLED; PRAGMA disable_checkpoint_on_shutdown;")?;
+            for name in ["sqlite_scanner", "ducklake"] {
+                c.check()?;
+                let p = runtime_dir()?.join(format!("{name}.duckdb_extension"));
+                if !p.is_file() {
+                    return Err(Error::new(
+                        "runtime_missing",
+                        format!(
+                            "Missing packaged extension: {}. Run scripts/package-runtime.ps1",
+                            p.display()
+                        ),
+                    ));
+                }
+                conn.execute_batch(&format!("LOAD {}", path_sql(&p)))?;
+            }
+            let catalog = self.root.join("catalog.sqlite");
+            if readonly && !catalog.exists() {
                 return Err(Error::new(
-                    "runtime_missing",
+                    "missing_library",
+                    "Create a robot to initialize this library",
+                ));
+            }
+            c.check()?;
+            conn.execute_batch(&format!(
+                "ATTACH {} AS lake (DATA_PATH {}, AUTOMATIC_MIGRATION false{}); USE lake;",
+                literal(&format!(
+                    "ducklake:sqlite:{}",
+                    catalog.to_string_lossy().replace('\\', "/")
+                )),
+                path_sql(&self.root.join("data")),
+                if readonly { ", READ_ONLY" } else { "" }
+            ))?;
+            c.check()?;
+            let sqlite_version: String = conn.query_row(
+                "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'SELECT sqlite_version()')",
+                [],
+                |r| r.get(0),
+            )?;
+            if sqlite_version != "3.54.1" {
+                return Err(Error::new(
+                    "runtime_incompatible",
                     format!(
-                        "Missing packaged extension: {}. Run scripts/package-runtime.ps1",
-                        p.display()
+                        "Packaged SQLite must be 3.54.1 with the WAL-reset fix; found {sqlite_version}. Rebuild the packaged runtime."
                     ),
                 ));
             }
-            conn.execute_batch(&format!("LOAD {}", path_sql(&p)))?;
-        }
-        let catalog = self.root.join("catalog.sqlite");
-        if readonly && !catalog.exists() {
-            return Err(Error::new(
-                "missing_library",
-                "Create a robot to initialize this library",
-            ));
-        }
-        conn.execute_batch(&format!(
-            "ATTACH {} AS lake (DATA_PATH {}, AUTOMATIC_MIGRATION false{}); USE lake;",
-            literal(&format!(
-                "ducklake:sqlite:{}",
-                catalog.to_string_lossy().replace('\\', "/")
-            )),
-            path_sql(&self.root.join("data")),
-            if readonly { ", READ_ONLY" } else { "" }
-        ))?;
-        let sqlite_version: String = conn.query_row(
-            "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'SELECT sqlite_version()')",
-            [],
-            |r| r.get(0),
-        )?;
-        if sqlite_version != "3.54.1" {
-            return Err(Error::new(
-                "runtime_incompatible",
-                format!(
-                    "Packaged SQLite must be 3.54.1 with the WAL-reset fix; found {sqlite_version}. Rebuild the packaged runtime."
-                ),
-            ));
-        }
-        let wal: String = conn.query_row(
-            "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'PRAGMA journal_mode')",
-            [],
-            |r| r.get(0),
-        )?;
-        if wal != "wal" {
-            return Err(Error::new(
-                "runtime_incompatible",
-                format!("Catalog requires SQLite WAL mode; found {wal}"),
-            ));
-        }
+            c.check()?;
+            let wal: String = conn.query_row(
+                "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'PRAGMA journal_mode')",
+                [],
+                |r| r.get(0),
+            )?;
+            if wal != "wal" {
+                return Err(Error::new(
+                    "runtime_incompatible",
+                    format!("Catalog requires SQLite WAL mode; found {wal}"),
+                ));
+            }
+            Ok(())
+        })();
+        drop(watchdog);
+        c.check().and(result)?;
         Ok(conn)
     }
     pub fn initialize(&self, c: &Control) -> Result<()> {
@@ -101,7 +108,7 @@ impl Library {
             ));
         }
         drop(sqlite);
-        let conn = self.connect(false)?;
+        let conn = self.connect(false, c)?;
         conn.execute_batch("BEGIN; CREATE SCHEMA IF NOT EXISTS catalog; CREATE SCHEMA IF NOT EXISTS telemetry;
  CREATE TABLE IF NOT EXISTS catalog.library (id VARCHAR, schema_version INTEGER, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.robots (id VARCHAR, name VARCHAR, season INTEGER, team INTEGER, created_sequence BIGINT, revision BIGINT);
@@ -137,7 +144,7 @@ impl Library {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         c.check()?;
-        let conn = self.connect(false)?;
+        let conn = self.connect(false, c)?;
         let robot = id();
         conn.execute_batch(
             "BEGIN; UPDATE catalog.library SET modified_sequence=modified_sequence+1;",
@@ -151,7 +158,7 @@ impl Library {
     }
     pub fn runtime_info(&self, c: &Control) -> Result<serde_json::Value> {
         let _life = self.lifecycle(c)?;
-        let conn = self.connect(true)?;
+        let conn = self.connect(true, c)?;
         let sqlite: String = conn.query_row(
             "SELECT * FROM sqlite_query('__ducklake_metadata_lake', 'SELECT sqlite_source_id()')",
             [],
@@ -226,5 +233,36 @@ impl Library {
             query::Limits::default(),
             c,
         )
+    }
+}
+
+fn normalize_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(local) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(local)
+    } else {
+        path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn extended_paths_keep_absolute_unc_identity() {
+        assert_eq!(
+            normalize_path(PathBuf::from(r"\\?\UNC\server\share\catalog")),
+            PathBuf::from(r"\\server\share\catalog")
+        );
+        assert_eq!(
+            normalize_path(PathBuf::from(r"\\?\C:\catalog")),
+            PathBuf::from(r"C:\catalog")
+        );
+        assert_eq!(
+            normalize_path(PathBuf::from(r"\\server\share\catalog")),
+            PathBuf::from(r"\\server\share\catalog")
+        );
     }
 }

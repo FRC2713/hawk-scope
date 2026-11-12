@@ -1,6 +1,6 @@
 # Hawk Scope
 
-Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and optional egui desktop. Story acceptance is **incomplete** until the remaining platform and human checks in [runtime-baseline.md](docs/runtime-baseline.md) are supplied.
+Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and optional egui desktop. The human Windows desktop journey passed; Story 2.1 acceptance remains **incomplete** pending independent Windows clean-host packaging evidence recorded in [runtime-baseline.md](docs/runtime-baseline.md).
 
 Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads pinned build inputs once; installed execution uses only local files:
 
@@ -8,9 +8,18 @@ Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads
 python scripts/package_runtime.py
 cargo build --locked --no-default-features
 cargo build --locked --features desktop
+python scripts/package_application.py --binary target/debug/hawk-scope.exe --output target/application
 ```
 
-Put `runtime/<platform>/` beside the executable when distributing it. Development also finds the repository's runtime directory; `HAWK_SCOPE_RUNTIME` can explicitly select an extension directory. Missing or incompatible runtime files fail with an actionable error. The SQLite extension is rebuilt with SQLite 3.54.1 because the stock 2.0.0 extension embeds vulnerable SQLite 3.38.1. See the build evidence and pins in [runtime-baseline.md](docs/runtime-baseline.md).
+The package command creates a new directory containing the executable, verified `runtime/<platform>/`, documentation, a hash manifest and, on Windows, app-local Visual C++ runtime DLLs. Its destination must not already exist. Use the executable without `.exe` on Linux/macOS; supply a release binary when preparing a release. Executables in the repository's target/debug or target/release build directories (including test deps) also find its runtime directory; `HAWK_SCOPE_RUNTIME` can explicitly select an extension directory. Missing or incompatible runtime files fail with an actionable error. The SQLite extension is rebuilt with SQLite 3.54.1 because the stock 2.0.0 extension embeds vulnerable SQLite 3.38.1. See the build evidence and pins in [runtime-baseline.md](docs/runtime-baseline.md).
+
+The Windows bundle contains a repeatable installed CLI check. From its directory, run the following with a new evidence directory. It generates a synthetic log and records exact values, retention, duplicate handling, mutation rejection and runtime identity in `verification.json`; it does not delete or overwrite an existing library. Running this on the development host does not establish clean-host acceptance.
+
+```powershell
+powershell -NoProfile -File verification/verify-installed.ps1 -PackageDirectory . -EvidenceDirectory C:/HawkScope-acceptance
+```
+
+To finish the outstanding Windows clean-host acceptance, extract the bundle on a separate Windows x64 installation without the development checkout or build tools, take it offline, and run that check. Then launch `./hawk-scope.exe --library C:/HawkScope-desktop-acceptance desktop`, create a robot, import `C:/HawkScope-acceptance/acceptance.wpilog`, browse its fields, run SQL, close and reopen. Keep the generated `verification.json` and record the desktop outcome and tested Windows build. Use new directory names if either acceptance directory already exists.
 
 ```text
 hawk-scope --library PATH robot create --name "2026 competition robot" --season 2026 --team 2713
@@ -39,7 +48,7 @@ Robot IDs are explicit, season-specific identities; optional team metadata never
 
 Queries accept a single parsed SELECT/WITH statement and a documented conservative set of analytical functions in `src/core/query.rs`. The separate runtime attaches DuckLake read-only, disables extension autoload/install, restricts external access, locks configuration, and rejects indirect mutation functions. This is an application mutation boundary, not a hostile-SQL sandbox. Ordinary CTEs, joins, aggregates and windows are supported. Unsupported functions/results yield errors; cast unsupported output types explicitly. Fixed-size SQL ARRAY and nested UHUGEINT are rejected because this binding cannot encode them losslessly; WPILog arrays use supported variable-length LIST types.
 
-BIGINT/UBIGINT/HUGEINT/DECIMAL values are decimal strings, BLOB is base64, arrays follow their element encodings, null is JSON null, and nonfinite floats are `NaN`, `Infinity`, or `-Infinity`. Column order and duplicate labels are preserved. Result rows cap at 10,000 and 16 MiB by default (`--max-rows`, `--max-bytes`; maxima 1,000,000 and 64 MiB). Truncation has `complete: false` and `limit_reason`. SQL input caps at 1 MiB. Native query memory is limited to 2 GiB with four threads. The default query/discovery deadline is 120 seconds; imports allow 30 minutes (`--timeout-seconds` overrides either); writer contention waits at most five seconds and responds to cancellation. The desktop virtualizes all returned rows within the shared default limits and shows the actual truncation reason. Generated starter SQL has its own visible, editable `LIMIT`. Select a result cell to inspect its full typed/encoded value and copy the exact value; preview clipping does not alter the result.
+BIGINT/UBIGINT/HUGEINT/DECIMAL values are decimal strings, BLOB is base64, arrays follow their element encodings, null is JSON null, and nonfinite floats are `NaN`, `Infinity`, or `-Infinity`. Column order and duplicate labels are preserved. Results cap at 10,000 rows and 16 MiB of serialized QueryResult JSON data by default (including column descriptors, row separators, execution identity and truncation metadata; the outer CLI envelope is excluded) (`--max-rows`, `--max-bytes`; maxima 1,000,000 and 64 MiB). Truncation has `complete: false` and `limit_reason`. SQL input caps at 1 MiB. Native query memory is limited to 2 GiB with four threads. The default query/discovery deadline is 120 seconds; imports allow 30 minutes (`--timeout-seconds` overrides either); writer contention waits at most five seconds and responds to cancellation. The desktop virtualizes all returned rows within the shared default limits and shows the actual truncation reason. Generated starter SQL has its own visible, editable `LIMIT`. Select a result cell to inspect its full typed/encoded value and copy the exact value; preview clipping does not alter the result.
 
 ```powershell
 cargo fmt --all -- --check

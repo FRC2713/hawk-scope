@@ -24,6 +24,33 @@ struct Field {
     metadata: String,
     sql_type: &'static str,
 }
+#[derive(Default)]
+struct MatchIdentity {
+    event: Option<String>,
+    number: Option<i64>,
+    kind: Option<i64>,
+}
+fn retain_identity<T: PartialEq>(slot: &mut Option<T>, value: T) -> Result<()> {
+    if slot.as_ref().is_some_and(|old| old != &value) {
+        return Err(Error::new(
+            "conflicting_metadata",
+            "Conflicting authoritative match identity; source was not published",
+        ));
+    }
+    *slot = Some(value);
+    Ok(())
+}
+fn metadata_topic(name: &str) -> Option<(usize, &str)> {
+    [
+        "/DriverStation/",
+        "/FMSInfo/",
+        "NT:/FMSInfo/",
+        "/NT/FMSInfo/",
+    ]
+    .iter()
+    .enumerate()
+    .find_map(|(index, prefix)| name.strip_prefix(prefix).map(|topic| (index, topic)))
+}
 fn sql_type(t: &str) -> &'static str {
     match t {
         "boolean" => "BOOLEAN",
@@ -119,9 +146,7 @@ impl Library {
         let mut fields = Vec::<Field>::new();
         let mut active = HashMap::new();
         let mut observations = 0i64;
-        let mut event = String::new();
-        let mut match_number = 0i64;
-        let mut match_type = 0i64;
+        let mut identities: [MatchIdentity; 4] = std::array::from_fn(|_| MatchIdentity::default());
         for item in reader.records()? {
             c.check()?;
             let record = item?;
@@ -150,34 +175,45 @@ impl Library {
                 let value = decode_value(&record, &f.declared)?;
                 i64::try_from(record.timestamp)
                     .map_err(|_| Error::new("decode", "Timestamp exceeds signed microseconds"))?;
-                if f.name.ends_with("/EventName") {
-                    if let Value::Text(v) = &value {
-                        if !v.is_empty() {
-                            event = v.clone()
+                if let Some((index, topic)) = metadata_topic(&f.name) {
+                    let identity = &mut identities[index];
+                    match (topic, &value) {
+                        ("EventName", Value::Text(v)) if !v.is_empty() => {
+                            retain_identity(&mut identity.event, v.clone())?
                         }
-                    }
-                }
-                if f.name.ends_with("/MatchNumber") {
-                    if let Value::BigInt(v) = value {
-                        if v > 0 {
-                            match_number = v
+                        ("MatchNumber", Value::BigInt(v)) if *v > 0 => {
+                            retain_identity(&mut identity.number, *v)?
                         }
-                    }
-                }
-                if f.name.ends_with("/MatchType") {
-                    if let Value::BigInt(v) = value {
-                        if v > 0 {
-                            match_type = v
+                        ("MatchType", Value::BigInt(v)) if *v > 0 => {
+                            retain_identity(&mut identity.kind, *v)?
                         }
+                        _ => {}
                     }
                 }
                 observations += 1;
             }
         }
+        let mut agreed = MatchIdentity::default();
+        for identity in &identities {
+            if let Some(event) = &identity.event {
+                retain_identity(&mut agreed.event, event.clone())?;
+            }
+            if let Some(number) = identity.number {
+                retain_identity(&mut agreed.number, number)?;
+            }
+            if let Some(kind) = identity.kind {
+                retain_identity(&mut agreed.kind, kind)?;
+            }
+        }
+        // DriverStation and FMSInfo may supply complementary identity fields.
+        // Combine only these authoritative values after checking agreement.
+        let event = agreed.event.unwrap_or_default();
+        let match_number = agreed.number.unwrap_or_default();
+        let match_type = agreed.kind.unwrap_or_default();
         progress(ImportPhase::Prepared)?;
         let _writer = self.writer(c)?;
         c.check()?;
-        let conn = self.connect(false)?;
+        let conn = self.connect(false, c)?;
         let exists: i64 = conn.query_row(
             "SELECT count(*) FROM catalog.robots WHERE id=?",
             [robot],
@@ -316,35 +352,21 @@ impl Library {
             drop(controls);
             c.check()?;
             progress(ImportPhase::BeforeCommit)?;
+            c.check()?;
             Ok(())
         })();
         if let Err(e) = result {
             let _ = conn.execute_batch("ROLLBACK");
             return Err(e);
         }
+        if let Err(error) = c.check() {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(error);
+        }
         let commit = conn.execute_batch("COMMIT");
         drop(conn);
         if let Err(e) = commit {
-            let recovered = self.connect(false).and_then(|r| {
-                r.query_row(
-                    "SELECT count(*) FROM catalog.sources WHERE id=?",
-                    [&source],
-                    |row| row.get::<_, i64>(0),
-                )
-                .map_err(Error::from)
-            });
-            match recovered {
-                Ok(1) => {}
-                Ok(0) => return Err(Error::new("publication_failed", e)),
-                _ => {
-                    return Err(Error::new(
-                        "indeterminate",
-                        format!(
-                            "Commit could not be reconciled; retain source {source} and retry import: {e}"
-                        ),
-                    ));
-                }
-            }
+            self.reconcile_commit(&source, &e.to_string(), &Control::default())?;
         }
         Ok(ImportOutcome {
             status: "imported".into(),
@@ -352,6 +374,26 @@ impl Library {
             robot_id: robot.into(),
             observations,
         })
+    }
+    fn reconcile_commit(&self, source: &str, cause: &str, control: &Control) -> Result<()> {
+        let recovered = self.connect(true, control).and_then(|conn| {
+            conn.query_row(
+                "SELECT count(*) FROM catalog.sources WHERE id=?",
+                [source],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(Error::from)
+        });
+        match recovered {
+            Ok(1) => Ok(()),
+            Ok(0) => Err(Error::new("publication_failed", cause)),
+            _ => Err(Error::new(
+                "indeterminate",
+                format!(
+                    "Commit could not be reconciled; retain source {source} and retry import: {cause}"
+                ),
+            )),
+        }
     }
 }
 
@@ -420,4 +462,43 @@ fn flush_field(
     }
     appender.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "../../tests/common/fixture.rs"]
+mod test_fixture;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uncertain_commit_reconciles_durable_source_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Reconcile", 2026, None, &c).unwrap();
+        let input = temp.path().join("input.wpilog");
+        test_fixture::fixture(&input, false);
+        let imported = library.import(&input, &robot, &c).unwrap();
+        library
+            .reconcile_commit(&imported.source_id, "lost acknowledgement", &c)
+            .unwrap();
+        assert_eq!(
+            library
+                .reconcile_commit(&id(), "lost acknowledgement", &c)
+                .unwrap_err()
+                .code,
+            "publication_failed"
+        );
+        // A different root with an unreadable catalog cannot prove either outcome.
+        let unavailable = tempfile::tempdir().unwrap();
+        let library = Library::open(unavailable.path()).unwrap();
+        std::fs::write(unavailable.path().join("catalog.sqlite"), b"not a catalog").unwrap();
+        assert_eq!(
+            library
+                .reconcile_commit(&imported.source_id, "lost acknowledgement", &c)
+                .unwrap_err()
+                .code,
+            "indeterminate"
+        );
+    }
 }

@@ -62,10 +62,18 @@ impl Default for Control {
 }
 impl Control {
     pub fn new(timeout: Duration) -> Self {
-        Self {
+        Self::try_new(timeout).expect("Control timeout must fit the platform clock")
+    }
+    pub fn try_new(timeout: Duration) -> Result<Self> {
+        Ok(Self {
             cancelled: Arc::new(AtomicBool::new(false)),
-            deadline: Instant::now() + timeout,
-        }
+            deadline: Instant::now().checked_add(timeout).ok_or_else(|| {
+                Error::new(
+                    "invalid_arguments",
+                    "Timeout exceeds the platform clock range",
+                )
+            })?,
+        })
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst)
@@ -77,6 +85,43 @@ impl Control {
             Err(Error::new("timeout", "Operation deadline exceeded"))
         } else {
             Ok(())
+        }
+    }
+}
+/// Owns the interrupt worker so every return (including errors) stops and joins it.
+pub(crate) struct InterruptGuard {
+    done: std::sync::mpsc::Sender<()>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+impl InterruptGuard {
+    pub(crate) fn start(conn: &duckdb::Connection, control: &Control) -> Result<Self> {
+        control.check()?;
+        let interrupt = conn.interrupt_handle();
+        let control = control.clone();
+        let (done, receiver) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            loop {
+                match receiver.recv_timeout(Duration::from_millis(10)) {
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                if control.check().is_err() {
+                    interrupt.interrupt();
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            done,
+            worker: Some(worker),
+        })
+    }
+}
+impl Drop for InterruptGuard {
+    fn drop(&mut self) {
+        let _ = self.done.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }
@@ -100,16 +145,27 @@ pub(crate) fn runtime_dir() -> Result<PathBuf> {
     } else {
         "linux_amd64"
     };
-    let p = std::env::current_exe()?
-        .parent()
-        .unwrap()
-        .join("runtime")
-        .join(platform);
+    let executable = std::env::current_exe()?.canonicalize()?;
+    let directory = executable.parent().unwrap();
+    let p = directory.join("runtime").join(platform);
     if p.is_dir() {
         Ok(p)
-    } else {
+    } else if ["debug", "release"].iter().any(|profile| {
+        let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(profile);
+        [target.clone(), target.join("deps")]
+            .iter()
+            .any(|candidate| {
+                candidate
+                    .canonicalize()
+                    .is_ok_and(|candidate| candidate == directory)
+            })
+    }) {
         Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("runtime")
             .join(platform))
+    } else {
+        Ok(p)
     }
 }

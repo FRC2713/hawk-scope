@@ -8,6 +8,7 @@ use sqlparser::{
     parser::Parser,
 };
 use std::ops::ControlFlow;
+pub const MAX_SQL_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub rows: usize,
@@ -93,7 +94,7 @@ impl Visitor for ReadOnly {
     }
 }
 pub fn validate(sql: &str) -> Result<()> {
-    if sql.len() > 1024 * 1024 {
+    if sql.len() > MAX_SQL_BYTES {
         return Err(Error::new(
             "invalid_sql",
             "SQL exceeds the 1 MiB input limit",
@@ -162,29 +163,40 @@ impl Library {
     pub fn snapshot(&self, c: &Control) -> Result<Snapshot> {
         let lifecycle = self.lifecycle(c)?;
         c.check()?;
-        let conn = self.connect(true)?;
-        conn.execute_batch("BEGIN")?;
-        let snapshot_id: String = conn.query_row(
-            "SELECT CAST(modified_sequence AS VARCHAR) FROM catalog.library",
-            [],
-            |r| r.get(0),
-        )?;
-        let mut stmt = conn.prepare("SELECT id FROM catalog.robots")?;
-        let robots = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        conn.execute_batch("CREATE SCHEMA memory.raw")?;
-        for robot in robots {
-            if robot.len() != 32 || !robot.bytes().all(|x| x.is_ascii_hexdigit()) {
-                return Err(Error::new(
-                    "invalid_catalog",
-                    "Invalid generated robot identifier",
-                ));
+        let conn = self.connect(true, c)?;
+        let watchdog = InterruptGuard::start(&conn, c)?;
+        let result = (|| -> Result<String> {
+            conn.execute_batch("BEGIN")?;
+            c.check()?;
+            let snapshot_id: String = conn.query_row(
+                "SELECT CAST(modified_sequence AS VARCHAR) FROM catalog.library",
+                [],
+                |r| r.get(0),
+            )?;
+            c.check()?;
+            let mut stmt = conn.prepare("SELECT id FROM catalog.robots")?;
+            let robots = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            drop(stmt);
+            c.check()?;
+            conn.execute_batch("CREATE SCHEMA memory.raw")?;
+            for robot in robots {
+                c.check()?;
+                if robot.len() != 32 || !robot.bytes().all(|x| x.is_ascii_hexdigit()) {
+                    return Err(Error::new(
+                        "invalid_catalog",
+                        "Invalid generated robot identifier",
+                    ));
+                }
+                conn.execute_batch(&format!("CREATE VIEW memory.raw.robot_{robot} AS SELECT s.robot_id AS _hs_robot_id,r.session_id AS _hs_session_id,s.recording_id AS _hs_recording_id,t.source_id AS _hs_source_id,t.source_sequence AS _hs_source_sequence,t.source_time_us AS _hs_source_time_us,t.* EXCLUDE (source_id,source_sequence,source_time_us) FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id JOIN lake.catalog.recordings r ON r.id=s.recording_id"))?;
             }
-            conn.execute_batch(&format!("CREATE VIEW memory.raw.robot_{robot} AS SELECT s.robot_id AS _hs_robot_id,r.session_id AS _hs_session_id,s.recording_id AS _hs_recording_id,t.source_id AS _hs_source_id,t.source_sequence AS _hs_source_sequence,t.source_time_us AS _hs_source_time_us,t.* EXCLUDE (source_id,source_sequence,source_time_us) FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id JOIN lake.catalog.recordings r ON r.id=s.recording_id"))?;
-        }
-        conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
+            c.check()?;
+            conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
+            Ok(snapshot_id)
+        })();
+        drop(watchdog);
+        let snapshot_id = c.check().and(result)?;
         Ok(Snapshot {
             conn,
             _lifecycle: lifecycle,
@@ -211,26 +223,18 @@ impl Snapshot {
             ));
         }
         let run_id = id();
-        let interrupt = self.conn.interrupt_handle();
-        let control = c.clone();
-        let (done, receiver) = std::sync::mpsc::channel();
-        let timer = std::thread::spawn(move || {
-            loop {
-                if receiver.recv_timeout(Duration::from_millis(10)).is_ok() {
-                    break;
-                }
-                if control.check().is_err() {
-                    interrupt.interrupt();
-                    break;
-                }
-            }
-        });
+        let watchdog = InterruptGuard::start(&self.conn, c)?;
         let result = (|| -> Result<QueryResult> {
             let mut stmt = self
                 .conn
                 .prepare(sql)
                 .map_err(|e| Error::new("invalid_sql", e))?;
-            let mut cursor = stmt.query([])?;
+            // duckdb-rs 1.20000.1: stream_arrow executes the statement with
+            // duckdb_execute_prepared_streaming. Dropping its unconsumed handle
+            // leaves the result on Statement; raw_query only creates Rows over
+            // that result, without execution or Arrow column-name rewriting.
+            drop(stmt.stream_arrow([])?);
+            let mut cursor = stmt.raw_query();
             let statement = cursor.as_ref().unwrap();
             let columns = (0..statement.column_count())
                 .map(|i| {
@@ -263,47 +267,62 @@ impl Snapshot {
                     "Fixed-size ARRAY and nested UHUGEINT results are not supported losslessly; cast to a LIST of supported values or VARCHAR",
                 ));
             }
-            let mut size = serde_json::to_vec(&columns)
-                .map_err(|e| Error::new("serialization", e))?
-                .len();
+            let mut output = QueryResult {
+                columns,
+                rows: Vec::new(),
+                complete: true,
+                snapshot_id: self.snapshot_id.clone(),
+                run_id: run_id.clone(),
+                limit_reason: None,
+            };
+            let serialized_size = |value: &QueryResult| -> Result<usize> {
+                Ok(serde_json::to_vec(value)
+                    .map_err(|e| Error::new("serialization", e))?
+                    .len())
+            };
+            // Reserve the larger metadata shape so adding a truncation reason
+            // cannot make the returned QueryResult exceed its byte budget.
+            let mut size = serialized_size(&output)?;
+            output.complete = false;
+            for reason in [
+                json!({"kind":"rows","limit":limits.rows}),
+                json!({"kind":"bytes","limit":limits.bytes}),
+            ] {
+                output.limit_reason = Some(reason);
+                size = size.max(serialized_size(&output)?);
+            }
+            output.complete = true;
+            output.limit_reason = None;
             if size > limits.bytes {
                 return Err(Error::new(
                     "result_limit",
-                    "Column metadata exceeds byte limit",
+                    "Query result metadata exceeds byte limit",
                 ));
             }
-            let mut rows = Vec::new();
-            let mut limit_reason = None;
             while let Some(row) = cursor.next()? {
                 c.check()?;
-                if rows.len() == limits.rows {
-                    limit_reason = Some(json!({"kind":"rows","limit":limits.rows}));
+                if output.rows.len() == limits.rows {
+                    output.limit_reason = Some(json!({"kind":"rows","limit":limits.rows}));
                     break;
                 }
-                let values = (0..columns.len())
+                let values = (0..output.columns.len())
                     .map(|i| encode(row.get::<_, Value>(i)?))
                     .collect::<Result<Vec<_>>>()?;
                 let bytes = serde_json::to_vec(&values)
                     .map_err(|e| Error::new("serialization", e))?
-                    .len();
+                    .len()
+                    + usize::from(!output.rows.is_empty());
                 if size + bytes > limits.bytes {
-                    limit_reason = Some(json!({"kind":"bytes","limit":limits.bytes}));
+                    output.limit_reason = Some(json!({"kind":"bytes","limit":limits.bytes}));
                     break;
                 }
                 size += bytes;
-                rows.push(values);
+                output.rows.push(values);
             }
-            Ok(QueryResult {
-                columns,
-                rows,
-                complete: limit_reason.is_none(),
-                limit_reason,
-                snapshot_id: self.snapshot_id.clone(),
-                run_id: run_id.clone(),
-            })
+            output.complete = output.limit_reason.is_none();
+            Ok(output)
         })();
-        let _ = done.send(());
-        let _ = timer.join();
+        drop(watchdog);
         let result = c.check().and(result);
         result.map_err(|mut e| {
             e.details = Some(json!({"run_id":run_id,"snapshot_id":self.snapshot_id}));

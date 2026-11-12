@@ -86,9 +86,167 @@ fn packaged_cli_uses_adjacent_runtime() {
         "{}",
         String::from_utf8_lossy(&created.stdout)
     );
+    let created: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let robot = created["data"]["robot_id"].as_str().unwrap();
+    let fixture = dir.path().join("packaged.wpilog");
+    common::fixture(&fixture, false);
+    let imported = run(&["import", "--robot", robot, fixture.to_str().unwrap()]);
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stdout)
+    );
+    let imported: serde_json::Value = serde_json::from_slice(&imported.stdout).unwrap();
+    assert_eq!(imported["data"]["status"], "imported");
+    let sources = run(&["catalog", "sources"]);
+    assert!(sources.status.success());
+    let sources: serde_json::Value = serde_json::from_slice(&sources.stdout).unwrap();
+    assert_eq!(sources["data"]["rows"].as_array().unwrap().len(), 1);
+    let schema = run(&["schema", "--robot", robot]);
+    assert!(schema.status.success());
+    let schema: serde_json::Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let fields = &schema["data"]["fields"];
+    let columns = fields["columns"].as_array().unwrap();
+    let field_name = columns.iter().position(|c| c["name"] == "name").unwrap();
+    let column_name = columns
+        .iter()
+        .position(|c| c["name"] == "column_name")
+        .unwrap();
+    let field = fields["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r[field_name] == "/value")
+        .unwrap();
+    let column = field[column_name].as_str().unwrap();
+    let relation = schema["data"]["relation"].as_str().unwrap();
+    let sql = format!(
+        "SELECT {column} FROM {relation} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"
+    );
+    let queried = run(&["query", "--sql", &sql]);
+    assert!(queried.status.success());
+    let queried: serde_json::Value = serde_json::from_slice(&queried.stdout).unwrap();
+    assert_eq!(
+        queried["data"]["rows"],
+        serde_json::json!([["9007199254740993"], ["42"]])
+    );
+    let rejected = run(&["query", "--sql", "DELETE FROM catalog.sources"]);
+    assert!(!rejected.status.success());
+    let rejected: serde_json::Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(rejected["error"]["code"], "read_only_violation");
     let runtime = run(&["runtime"]);
     assert!(runtime.status.success());
     let value: serde_json::Value = serde_json::from_slice(&runtime.stdout).unwrap();
     assert_eq!(value["data"]["sqlite_version"], "3.54.1");
     assert_eq!(value["data"]["journal_mode"], "wal");
+    // The adjacent package is authoritative, even when the build workspace has
+    // another usable runtime. A broken installation must not pass via fallback.
+    std::fs::remove_file(destination.join("sqlite_scanner.duckdb_extension")).unwrap();
+    let missing = run(&["runtime"]);
+    assert!(!missing.status.success());
+    let missing: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing["error"]["code"], "runtime_missing");
+    // Removing the entire runtime must not make a copied package resolve the
+    // compile-time workspace path either.
+    std::fs::rename(
+        dir.path().join("runtime"),
+        dir.path().join("runtime-unavailable"),
+    )
+    .unwrap();
+    let missing = run(&["runtime"]);
+    assert!(!missing.status.success());
+    let missing: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing["error"]["code"], "runtime_missing");
+}
+
+#[test]
+fn cli_bounds_sql_input_and_waits_cancellably() {
+    use std::{
+        io::Write,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hawk-scope"));
+        command.arg("--library").arg(dir.path());
+        command
+    };
+    let mut child = command()
+        .args(["--timeout-seconds", "1", "query"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let open_pipe = child.stdin.take().unwrap();
+    let started = Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if started.elapsed() > Duration::from_secs(8) {
+            let _ = child.kill();
+            panic!("Open stdin ignored the operation deadline");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    drop(open_pipe);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["error"]["code"],
+        "timeout"
+    );
+    let oversized = vec![b' '; 1024 * 1024 + 1];
+    let sql_file = dir.path().join("oversized.sql");
+    std::fs::write(&sql_file, &oversized).unwrap();
+    let output = command()
+        .args(["query", "--file"])
+        .arg(&sql_file)
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["error"]["code"],
+        "invalid_sql"
+    );
+    let mut child = command()
+        .arg("query")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&oversized).unwrap();
+    // Keep the producer open: the overflow sentinel suffices without EOF.
+    let started = Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if started.elapsed() > Duration::from_secs(8) {
+            let _ = child.kill();
+            panic!("Oversized stdin waited for EOF");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    drop(input);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["error"]["code"],
+        "invalid_sql"
+    );
+    let output = command()
+        .args([
+            "--timeout-seconds",
+            "18446744073709551615",
+            "query",
+            "--sql",
+            "SELECT 1",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["error"]["code"],
+        "invalid_arguments"
+    );
 }

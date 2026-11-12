@@ -69,3 +69,27 @@ Windows build SHA-256: `69103F607557909F4968A82DCFA48492F8410F2418923C677EBABF1B
 - Parent diff inspection and a context-free BMAD quick review found no remaining issues. The review made no native-accessibility claim.
 
 Computer Use was not resumed. The new tree/flat-cell appearance and native interaction checks remain pending, as does the earlier final scroll-fix native recheck. Automated egui frame interaction/render checks are distinct from native Windows verification.
+
+## Story 2.1 resume native recheck
+
+On 2026-11-11, after the user explicitly resumed Story 2.1, the parent agent completed the previously pending catalog-tree and result-scroll native recheck through Windows Computer Use. This supersedes those two pending agent-operated checks above; it does not replace the story's explicit human acceptance requirement.
+
+Executable SHA-256: `69103F607557909F4968A82DCFA48492F8410F2418923C677EBABF1BAA5145B4`, copied from `target/debug/hawk-scope.exe` to `target/story-2-1-native-resume/hawk-scope.exe` to avoid interference with packaging builds. Library: the existing disposable `target/desktop-redesign-native/library`, containing synthetic Q5/Q6 sources. No new sources were imported in this targeted pass.
+
+- The native robot/season tree displayed all three robot identities. Expanding `ux / 2026` exposed Qualification 5 / MAREA independently of the Qualification 6 session under `UX final / 2026`.
+- Selecting Q5 updated its inspector and six field bindings. Clicking the plain `/Drive/Velocity` table row opened inline field details.
+- Use in SQL produced editable source-bound SQL. Ctrl+Enter returned the expected 20 observations with the source timestamp and velocity columns.
+- Scrolling to the final result row then running the same SQL again reset the new result to its first row (`1000000`, `0.0`). This verifies the previously pending result-scroll correction on the actual native build.
+- Selecting the fourth velocity cell opened exact-value inspection showing `0.6000000000000001`.
+- Returning to Catalog preserved the selected session and field. Collapsing its robot branch preserved the adjacent session/field inspector.
+- Alt+F4 closed the application without a discard prompt for untouched generated SQL. A subsequent window inventory confirmed the verification executable had exited.
+
+No clean-host, power-loss, broader scaling/accessibility, or human-operated acceptance is claimed by this targeted native recheck.
+
+Human acceptance, 2026-11-11: when asked whether they had personally completed import, field browsing, SQL execution, and close/reopen in the current Windows app, the user answered **"Yes, it passed."** This supplies the story's human desktop-journey acceptance separately from the agent-operated checks above. It does not assert an independent clean-host packaging test or power-loss test.
+
+## Packaged build follow-up
+
+The resume corrections produced desktop executable SHA-256 `29ff33745be7bcc1cf436e3d13dc841ecbda0e3b876d48392d48bbc3b0986dcf`. Its relocated CLI imported the real Q5, reopened the MAREA match-5 session, discovered all 606 field bindings, queried 1,228,819 observations and verified retained-original bytes using the conventional packaged runtime. Evidence: `target/story-2-1-packaged-q5/verification.json`.
+
+The agent launched this package against that disposable real-Q5 library for an additional native check, but the first Computer Use call reported a physical Escape interruption before any window state was observed. UI automation stopped immediately. No additional packaged-desktop interaction or shutdown pass is claimed. The earlier user-confirmed human acceptance and completed catalog-tree/scroll recheck remain the recorded native evidence.

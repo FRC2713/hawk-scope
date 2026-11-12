@@ -1,5 +1,41 @@
 use super::*;
 use serde_json::json;
+#[path = "../../tests/common/fixture.rs"]
+mod fixture;
+
+#[test]
+fn imported_catalog_load_resolves_source_session_and_fields() {
+    let (directory, mut app) = app();
+    let control = Control::default();
+    let robot = app
+        .library
+        .create_robot("Imported robot", 2026, None, &control)
+        .unwrap();
+    let input = directory.path().join("desktop.wpilog");
+    fixture::fixture(&input, false);
+    let imported = app.library.import(&input, &robot, &control).unwrap();
+    let source_id = imported.source_id.clone();
+    app.catalog = Catalog::load(&app.library, &control).unwrap();
+    assert_eq!(app.catalog.sessions.len(), 1);
+    assert_eq!(app.catalog.sources.len(), 1);
+    assert_eq!(app.catalog.fields.len(), 5);
+    let session = app.catalog.sessions[0].id.clone();
+    assert_eq!(app.catalog.sessions[0].robot, robot);
+    assert_eq!(app.catalog.sources[0].id, source_id);
+    assert_eq!(app.catalog.sources[0].session, session);
+    assert_eq!(app.catalog.sources_for(&session).count(), 1);
+    assert!(
+        app.catalog
+            .fields
+            .iter()
+            .all(|field| field.source == source_id && field.robot == robot)
+    );
+    assert_eq!(app.catalog.matching_fields(&session, false, "").len(), 5);
+    app.intake.outcome = Some(Ok(imported));
+    assert_eq!(app.imported_session(), Some(session.clone()));
+    app.select_session(session.clone());
+    assert_eq!(app.selected_session, Some(session));
+}
 
 fn app() -> (tempfile::TempDir, Desktop) {
     let directory = tempfile::tempdir().unwrap();

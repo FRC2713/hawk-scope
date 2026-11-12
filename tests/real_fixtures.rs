@@ -1,11 +1,58 @@
-use hawk_scope::core::{
-    Control, Library,
-    import::decode_value,
-    query::{Limits, encode},
-};
+use base64::Engine;
+use hawk_scope::core::{Control, Library, query::Limits};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
-use wpilog_polars::datalog::DataLogReader;
+use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
+// This oracle deliberately does not call the importer or production result
+// encoder: expected values come directly from the pinned decoder's record API.
+fn expected_value(record: &DataLogRecord<'_>, kind: &str) -> Value {
+    fn float(value: f64) -> Value {
+        if value.is_nan() {
+            json!("NaN")
+        } else if value == f64::INFINITY {
+            json!("Infinity")
+        } else if value == f64::NEG_INFINITY {
+            json!("-Infinity")
+        } else {
+            json!(value)
+        }
+    }
+    match kind {
+        "boolean" => json!(record.get_boolean().unwrap()),
+        "int64" => json!(record.get_integer().unwrap().to_string()),
+        "float" => float(f64::from(record.get_float().unwrap())),
+        "double" => float(record.get_double().unwrap()),
+        "string" | "json" => json!(record.get_string()),
+        "boolean[]" => json!(record.get_boolean_array()),
+        "int64[]" => json!(
+            record
+                .get_integer_array()
+                .unwrap()
+                .into_iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>()
+        ),
+        "float[]" => Value::Array(
+            record
+                .get_float_array()
+                .unwrap()
+                .into_iter()
+                .map(|v| float(f64::from(v)))
+                .collect(),
+        ),
+        "double[]" => Value::Array(
+            record
+                .get_double_array()
+                .unwrap()
+                .into_iter()
+                .map(float)
+                .collect(),
+        ),
+        "string[]" => json!(record.get_string_array().unwrap()),
+        _ => json!(base64::engine::general_purpose::STANDARD.encode(record.data)),
+    }
+}
 #[test]
 #[ignore = "requires private Q5 and practice fixtures; run verify-story-2-1.ps1"]
 fn private_fixtures_match_pinned_record_api() {
@@ -23,6 +70,7 @@ fn private_fixtures_match_pinned_record_api() {
         let imported = library.import(&input, &robot, &control).unwrap();
         eprintln!("{env}: imported {} observations", imported.observations);
         let fields = library.discover("fields", Some(&robot), &control).unwrap();
+        assert!(fields.complete, "Field discovery was truncated");
         let bytes = std::fs::read(&input).unwrap();
         assert_eq!(
             bytes,
@@ -48,7 +96,7 @@ fn private_fixtures_match_pinned_record_api() {
                 let row = serde_json::json!([
                     sequence.to_string(),
                     r.timestamp.to_string(),
-                    encode(decode_value(&r, kind).unwrap()).unwrap()
+                    expected_value(&r, kind)
                 ]);
                 hash.update(serde_json::to_vec(&row).unwrap());
                 *count += 1;
@@ -56,6 +104,11 @@ fn private_fixtures_match_pinned_record_api() {
             }
         }
         assert_eq!(sequence, imported.observations);
+        assert_eq!(
+            fields.rows.len(),
+            expected.len(),
+            "Every decoder entry lifecycle must have a field binding"
+        );
         let snapshot = library.snapshot(&control).unwrap();
         for field in &fields.rows {
             let lifecycle: usize = field[4].as_str().unwrap().parse().unwrap();

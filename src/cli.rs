@@ -67,6 +67,41 @@ enum RobotCommand {
 fn value<T: serde::Serialize>(v: T) -> Result<Value> {
     serde_json::to_value(v).map_err(|e| Error::new("serialization", e))
 }
+fn read_sql(file: Option<PathBuf>, control: &Control) -> Result<String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    // File/pipe reads can block in the OS. The command waits cancellably; the
+    // process exit closes the one input worker if its producer never sends EOF.
+    std::thread::spawn(move || {
+        let result = (|| -> Result<String> {
+            let input: Box<dyn Read> = match file {
+                Some(path) => Box::new(std::fs::File::open(path)?),
+                None => Box::new(std::io::stdin()),
+            };
+            let mut bytes = Vec::new();
+            input
+                .take((hawk_scope::core::query::MAX_SQL_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() > hawk_scope::core::query::MAX_SQL_BYTES {
+                return Err(Error::new(
+                    "invalid_sql",
+                    "SQL exceeds the 1 MiB input limit",
+                ));
+            }
+            String::from_utf8(bytes).map_err(|e| Error::new("invalid_sql", e))
+        })();
+        let _ = sender.send(result);
+    });
+    loop {
+        control.check()?;
+        match receiver.recv_timeout(Duration::from_millis(10)) {
+            Ok(result) => return control.check().and(result),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(Error::new("io", "SQL input worker stopped unexpectedly"));
+            }
+        }
+    }
+}
 pub fn run() -> i32 {
     let args = match Args::try_parse() {
         Ok(a) => a,
@@ -90,10 +125,10 @@ pub fn run() -> i32 {
             } else {
                 120
             });
-    let control = Control::new(Duration::from_secs(timeout));
-    let cancel = control.clone();
-    let _ = ctrlc::set_handler(move || cancel.cancel());
     let result = (|| -> Result<Value> {
+        let control = Control::try_new(Duration::from_secs(timeout))?;
+        let cancel = control.clone();
+        let _ = ctrlc::set_handler(move || cancel.cancel());
         let library = Library::open(args.library)?;
         match args.command {
             Command::Runtime => library.runtime_info(&control),
@@ -121,12 +156,8 @@ pub fn run() -> i32 {
             } => {
                 let sql = if let Some(s) = sql {
                     s
-                } else if let Some(p) = file {
-                    std::fs::read_to_string(p)?
                 } else {
-                    let mut s = String::new();
-                    std::io::stdin().read_to_string(&mut s)?;
-                    s
+                    read_sql(file, &control)?
                 };
                 value(library.query(
                     &sql,
@@ -147,7 +178,11 @@ pub fn run() -> i32 {
     let (envelope, code) = match result {
         Ok(data) => (json!({"api_version":1,"ok":true,"data":data}), 0),
         Err(error) => {
-            let code = if error.code == "cancelled" { 130 } else { 1 };
+            let code = match error.code.as_str() {
+                "cancelled" => 130,
+                "invalid_arguments" => 2,
+                _ => 1,
+            };
             (json!({"api_version":1,"ok":false,"error":error}), code)
         }
     };

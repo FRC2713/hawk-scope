@@ -35,15 +35,25 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --locked --no-default-features
       - run: cargo check --locked --features desktop
+      - run: cargo test --locked --features desktop --lib
       - run: cargo build --locked --features desktop
       - name: Record build evidence
         shell: bash
         run: |
           rustc -vV > runtime/toolchain.txt
           cargo tree --locked --no-default-features > runtime/core-dependencies.txt
+      - name: Assemble relocatable application
+        run: python scripts/package_application.py --binary target/debug/hawk-scope${{ runner.os == 'Windows' && '.exe' || '' }} --output target/application
+      - name: Verify assembled Windows application
+        if: runner.os == 'Windows'
+        run: powershell -NoProfile -File target/application/verification/verify-installed.ps1 -PackageDirectory target/application -EvidenceDirectory target/application-verification
       - uses: actions/upload-artifact@v4
         with:
-          name: runtime-${{ matrix.target }}
-          path: runtime/
+          name: application-${{ matrix.target }}
+          path: |
+            target/application/
+            runtime/toolchain.txt
+            runtime/core-dependencies.txt
+            target/application-verification/verification.json
 # Private fixture oracle and native human journeys are separate required checks.
 # A green public matrix alone is not full story acceptance.
