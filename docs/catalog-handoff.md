@@ -1,0 +1,172 @@
+# Offline catalog delivery and epic 3 handoff
+
+The integrated Windows delivery candidate is verified by the bundled
+`verification/verify-installed.ps1`. Automated CLI evidence does not establish
+native human desktop acceptance, network isolation, or a clean relocated host.
+The historical story 2.1 acceptance in `runtime-baseline.md` covers the opening
+tracer only. **Story 2.11 is accepted:** on 2026-11-12 the user confirmed all
+remaining checks passed and the evidence is sufficient for completion. This is
+user-reported acceptance, separate from the automated results below.
+Linux x64 and Apple Silicon remain supported package targets;
+installed execution on those platforms is a release-preparation obligation.
+
+## Repeatable packaged verification
+
+Build the desktop binary, assemble a new package, and run the verifier with a new
+evidence directory. Use absolute paths for private inputs. The script clears and
+restores `HAWK_SCOPE_RUNTIME`, changes its working directory to the evidence
+folder, and uses only the executable and runtime next to it. For stronger relocation
+evidence, copy the package outside the checkout and run there; use a new directory
+outside the checkout for evidence as well.
+
+```powershell
+cargo build --locked --features desktop
+python scripts/package_application.py --binary target/debug/hawk-scope.exe --output target/story-2-11-windows-candidate
+powershell -NoProfile -File C:\delivery\hawk-scope\verification\verify-installed.ps1 -PackageDirectory C:\delivery\hawk-scope -EvidenceDirectory C:\delivery\catalog-evidence
+```
+
+`verification.json` records runtime diagnostics (actual SQLite 3.54.1 and WAL),
+executable and fixture hashes, scope and acceptance gaps. `operations.json`
+records each invocation, exit code, response and elapsed seconds, including
+expected failures. Every installed command has an explicit 30-second deadline
+and a measured 30-second wall-time assertion. These tiny-fixture budgets do not
+change runtime defaults: query/discovery 120 seconds; import, review, execution,
+regeneration, backup, restore and maintenance 1800 seconds; lock waits at most
+five seconds. Query defaults are 10,000 rows/16 MiB, maxima 1,000,000 rows/64 MiB;
+SQL/manifest input is limited to 1 MiB. Native query memory is 2 GiB/four threads.
+
+Named fixtures and assertions:
+
+- Generated `acceptance.wpilog`: six observations; PACKAGE-CHECK match 5;
+  equal-time `/value` updates retain decimal strings `9007199254740993`, `42`;
+  `/opaque` bytes `00 ff 01` return base64 `AP8B`.
+- Bundled `synthetic-two-double.hoot`: public tiny synthetic Hoot input;
+  mixed intake, explicit practice destination, Hoot-only second robot, duplicate
+  permission and retry checks. Exact ordered raw rows, fields, stable source
+  identity/hash/path, sessions, recordings and provenance are compared across
+  regeneration, backup/restore and maintenance. Managed originals are hash checked.
+- Generated `mixed-values.wpilog`: the six-observation WPILog plus a seventh
+  integer observation `43`; imports alongside fresh Hoot in a mixed batch.
+- Generated `invalid.wpilog`: deliberate decode failure; committed siblings
+  remain and retry reports duplicate skips with the same source IDs.
+- Optional `-PrivateHoot PATH` and/or `-PrivateWpilog PATH`: bounded local Q48 inputs
+  (81,920-byte rio Hoot and 1,507,328-byte WPILog). Each uses its own 30-second
+  command budget. These are loose-input smoke
+  checks, not an intact native run/replay capture. Originals are never modified;
+  private evidence/libraries are local only and must not be uploaded or bundled.
+  The separate ignored `small_real_hoot_matches_raw_reader` test compares each
+  supported observation against the pinned Hoot reader. Large Q5/practice oracle
+  execution is intentionally unnecessary for unchanged decoders.
+
+The synthetic input copies are renamed before regeneration so the recorded
+external import paths are unavailable. Backup restores into a new separate
+library. Existing concurrency, regeneration, batch-review, backup and maintenance
+process tests provide snapshot publication, cancellation, bounded waits, injected
+failure/recovery and retention coverage; the package script does not duplicate
+fault injection. A successful verifier run is automated installed CLI evidence.
+
+## Local automated evidence, 2026-11-12
+
+The sequential Windows checks passed: 85 core/integration tests (two expected
+private ignores), 52 desktop library tests, and the explicitly enabled small Q48
+Hoot raw-reader oracle (7.47 seconds). The desktop build and Python syntax check
+passed. Source and artifact logs are retained under `target/story-2-11-*`.
+
+The first relocated package run passed the synthetic integrated lifecycle checks,
+then the optional combined private Q48 pair hit its 30-second command deadline.
+Hoot committed 6,551 observations; WPILog timed out. A separate WPILog attempt
+also timed out (30.41 seconds). That private WPILog installed budget is **not
+passed**; do not infer performance for it from the smaller Hoot smoke. The final
+verification selects only the bounded real Hoot fixture; no limits were raised.
+The reviewed verifier subsequently passed 89 operations (maximum 4.17 seconds).
+On 2026-11-12 the user confirmed "all of those passed, this is enough evidence
+mark it as complete and commit". This closes the human Windows acceptance gate
+and accepts the disclosed evidence as sufficient. Historical timeout results
+remain unchanged; no new timed WPILog or agent-operated native/offline/clean-host
+run is claimed. The reviewed ZIP and its recorded hashes remain unchanged.
+
+## Contracts for epic 3
+
+The GUI-independent `Library` core owns durable changes. Library schema 1 uses
+DuckLake application tables and robot-specific telemetry, retained byte-identical
+originals, stable robot/session/recording/source/field identities and explicit
+source provenance. Metadata labels never align clocks or merge recording runs.
+Only an explicitly declared run directory groups Hoot bus files. Cross-robot
+identical content requires explicit permission; same-robot retries skip it.
+
+Discover `catalog robots|sessions|recordings|sources|fields|source_provenance` and
+`schema --robot ID` before constructing SQL. `memory.raw.robot_ID` exposes
+`_hs_robot_id`, `_hs_session_id`, `_hs_recording_id`, `_hs_source_id`,
+`_hs_source_sequence`, `_hs_source_time_us` and discovered typed field columns.
+Raw observations preserve multiplicity, timestamps and values without resampling,
+aggregation or clock alignment. Order within each source by source sequence;
+SQL without ORDER BY has no ordering contract. Unsupported frames and recovered
+tails remain diagnostics rather than a claim of complete CAN decoding.
+
+`Snapshot` pins a transaction and publication sequence; existing readers retain
+old rows during atomic publication. `QueryResult` contains ordered column
+`name`, `logical_type`, `encoding` descriptors, row arrays, `complete`,
+`snapshot_id`, `run_id`, and an optional `limit_reason`. Duplicate column labels
+are retained. BIGINT/UBIGINT/HUGEINT/UHUGEINT/DECIMAL are decimal strings, BLOB is
+base64, lists retain element encodings, null is JSON null, nonfinite floats are
+`NaN`, `Infinity`, `-Infinity`. Unsupported lossless types fail explicitly.
+Clients must display truncation and retain execution identities. One analytical
+SELECT/WITH is accepted; mutation, extension loading and external access are
+rejected. This boundary is not a hostile-SQL security sandbox.
+
+CLI envelopes have `api_version: 1`, `ok`, and `data` or `error`. Exit codes are
+0 success, 1 operation failure, 2 invalid arguments, 130 cancellation. Batch
+partial failures carry ordered per-file results in `error.details`; inspect them
+before retry. Review publishes no sources. Freeze returned requests (including
+`run_expanded`) before execution. Robot-bound permission and destination choices
+must stay tied to their reviewed targets. Practice edits replace name and tags;
+competition metadata is protected. Full examples and command options are in README.
+
+Regeneration verifies retained hash/length, uses managed originals only, and
+preserves identities, provenance, field bindings and associations. Compatibility
+is schema 1/current decoder semantics, WPILog 1.0 and Hoot compliancy 19; this is
+not migration or missing-schema recovery. Maintenance takes exclusive lifecycle
+before writer locks and preserves current data and all originals; partial cleanup
+can be committed and safely retried. Never manually delete lock files or originals.
+
+Archive format 1 exports all application tables and referenced originals with
+logical types, row counts, lengths and hashes. Restore verifies into a new library
+and requires schema 1 and matching DuckDB/DuckLake/SQLite runtime versions. Future
+epic 3 entities must live in application tables and add recovery round-trip tests
+for their types/relationships. New durable file conventions or database objects
+(constraints/defaults/views/sequences) require explicit archive coverage/version
+work. Do not infer automatic recovery support from table enumeration alone.
+
+## Native Windows acceptance checklist - user accepted 2026-11-12
+
+The user confirmed this acceptance work passed on 2026-11-12. No additional
+host details or measurements accompanied that confirmation. Keep this checklist
+for future verification; record tester/date, package hashes, OS, scaling, paths,
+results and durations when repeating it. Use disposable libraries/destinations
+and retain source originals.
+
+1. Copy/extract the candidate outside the checkout. Clear runtime overrides;
+   disconnect networking and record how isolation was established. Launch the
+   packaged desktop with a new library; record whether this is a development
+   host or a host without Rust/source checkout/development runtime.
+2. Create two robots; import mixed WPILog/Hoot inputs. Review destinations,
+   robot-bound duplicate choices and exclusions. Hide/reopen the import window;
+   confirm choices survive. Exercise a partial failure and retry, retaining results.
+3. Browse robot/session/recording/source/field details. Check robot isolation,
+   explicit Hoot recording boundaries and provenance. Name/tag a practice,
+   search it, and confirm competition metadata is protected.
+4. Run discovered raw SQL; inspect/copy exact integer and opaque cells, equal-time
+   observations and a visibly truncated query. Keep the UI responsive during work.
+5. Close/reopen the installed application and library; verify catalog metadata and
+   raw results. Use Library details to copy/open the actual folder and inspect size.
+6. With external input copies unavailable, use packaged CLI regeneration,
+   backup/restore into a separate library and maintenance. Open the restored
+   library in desktop and verify preserved data/metadata. Do not move private originals.
+7. Record every step as pass/fail with evidence. No automated run substitutes for
+   this human gate. Intact native run/replay and large-log evidence remain distinct
+   from constructed fixtures and this small acceptance journey.
+
+Before release, dispatch the full Windows/Linux x64/Apple Silicon matrix, verify
+actual runtimes and installed desktop journeys on each supported platform, and
+record offline/relocated-host results separately. Windows development checks do
+not imply those release checks have passed.

@@ -19,7 +19,7 @@ The Windows bundle contains a repeatable installed CLI check. From its directory
 powershell -NoProfile -File verification/verify-installed.ps1 -PackageDirectory . -EvidenceDirectory C:/HawkScope-acceptance
 ```
 
-To repeat Windows clean-host verification, extract the bundle on a separate Windows x64 installation without the development checkout or build tools, take it offline, and run that check. Then launch `./hawk-scope.exe --library C:/HawkScope-desktop-acceptance desktop`, create a robot, import `C:/HawkScope-acceptance/acceptance.wpilog`, browse its fields, run SQL, close and reopen. Keep the generated `verification.json` and record the desktop outcome and tested Windows build. Use new directory names if either acceptance directory already exists.
+To repeat Windows clean-host verification, extract the bundle on a separate Windows x64 installation without the development checkout or build tools, take it offline, and run that check. Copy the disposable verifier fixture with `Copy-Item -LiteralPath C:/HawkScope-acceptance/acceptance.wpilog.unavailable -Destination C:/HawkScope-acceptance/desktop-acceptance.wpilog` (the verifier intentionally leaves its original import path unavailable). Then launch `./hawk-scope.exe --library C:/HawkScope-desktop-acceptance desktop`, create a robot, import `C:/HawkScope-acceptance/desktop-acceptance.wpilog`, browse its fields, run SQL, close and reopen. Keep the generated `verification.json` and record the desktop outcome and tested Windows build. Use new directory names if either acceptance directory already exists.
 
 ```text
 hawk-scope --library PATH robot create --name "2026 competition robot" --season 2026 --team 2713
@@ -223,3 +223,7 @@ error reports the library path, found version and supported version. Use a match
 application and packaged runtime, or restore a compatible backup into a new directory;
 do not edit version records to force an upgrade. Keep backups with their matching
 runtime. Library maintenance is not a migration or corruption-repair tool.
+
+## Integrated catalog delivery
+
+See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.

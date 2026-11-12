@@ -16,6 +16,8 @@ jobs:
         # Windows gates development. Opt into Linux/macOS for release preparation.
         include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.all_platforms && '[{"os":"windows-2022","target":"x86_64-pc-windows-msvc"},{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"os":"macos-14","target":"aarch64-apple-darwin"}]' || '[{"os":"windows-2022","target":"x86_64-pc-windows-msvc"}]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      RUST_TEST_THREADS: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,5 +57,6 @@ jobs:
             runtime/toolchain.txt
             runtime/core-dependencies.txt
             target/application-verification/verification.json
+            target/application-verification/operations.json
 # Private fixture oracle and native human journeys are separate required checks.
 # A green public matrix alone is not full story acceptance.
