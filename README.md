@@ -1,6 +1,6 @@
 # Hawk Scope
 
-Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and optional egui desktop. Story 2.1 is **accepted**: implementation, review and automated verification passed, and the user confirmed the desktop journey and remaining Windows bundle acceptance. Evidence is recorded in [runtime-baseline.md](docs/runtime-baseline.md).
+Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and egui desktop. Story 2.1 is **accepted**: implementation, review and automated verification passed, and the user confirmed the desktop journey and remaining Windows bundle acceptance. Evidence is recorded in [runtime-baseline.md](docs/runtime-baseline.md).
 
 Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads pinned build inputs once; installed execution uses only local files:
 
@@ -19,7 +19,7 @@ The Windows bundle contains a repeatable installed CLI check. From its directory
 powershell -NoProfile -File verification/verify-installed.ps1 -PackageDirectory . -EvidenceDirectory C:/HawkScope-acceptance
 ```
 
-To repeat Windows clean-host verification, extract the bundle on a separate Windows x64 installation without the development checkout or build tools, take it offline, and run that check. Copy the disposable verifier fixture with `Copy-Item -LiteralPath C:/HawkScope-acceptance/acceptance.wpilog.unavailable -Destination C:/HawkScope-acceptance/desktop-acceptance.wpilog` (the verifier intentionally leaves its original import path unavailable). Then launch `./hawk-scope.exe --library C:/HawkScope-desktop-acceptance desktop`, create a robot, import `C:/HawkScope-acceptance/desktop-acceptance.wpilog`, browse its fields, run SQL, close and reopen. Keep the generated `verification.json` and record the desktop outcome and tested Windows build. Use new directory names if either acceptance directory already exists.
+To repeat Windows clean-host verification, extract the bundle on a separate Windows x64 installation without the development checkout or build tools, take it offline, and run that check. Copy the disposable verifier fixture with `Copy-Item -LiteralPath C:/HawkScope-acceptance/acceptance.wpilog.unavailable -Destination C:/HawkScope-acceptance/desktop-acceptance.wpilog` (the verifier intentionally leaves its original import path unavailable). Then launch `./hawk-scope.exe --library C:/HawkScope-desktop-acceptance`, create a robot, import `C:/HawkScope-acceptance/desktop-acceptance.wpilog`, browse its fields, run SQL, close and reopen. Keep the generated `verification.json` and record the desktop outcome and tested Windows build. Use new directory names if either acceptance directory already exists.
 
 ```text
 hawk-scope --library PATH robot create --name "2026 competition robot" --season 2026 --team 2713
@@ -31,10 +31,11 @@ hawk-scope --library PATH schema --robot ROBOT_ID
 hawk-scope --library PATH query --sql "SELECT * FROM catalog.sources"
 hawk-scope --library PATH query --file analysis.sql
 hawk-scope --library PATH runtime
-hawk-scope --library PATH desktop
+hawk-scope --library PATH
+hawk-scope --help
 ```
 
-Query also accepts stdin when neither `--sql` nor `--file` is present. `desktop` requires the desktop feature. Core/CLI builds have no GUI dependencies. The desktop supports robot creation/selection, batch import (including multiple file drops), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
+Query also accepts stdin when neither `--sql` nor `--file` is present. Running without a command opens the desktop (including double-clicking the executable); `--library PATH` optionally selects its library. Desktop support is enabled by default. Builds using `--no-default-features` have no GUI dependencies and require a command. `--help` (or `-h`) lists available commands and options. The desktop supports robot creation/selection, batch import (including multiple file drops), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
 
 The desktop has two fixed views: **Catalog** and **SQL**. Catalog groups sessions in a robot/season tree beside their fields and source details. Search and tree selection only affect browsing. Fields and results use plain selectable table cells. **Use in SQL** prepares explicit, editable SQL; the SQL view keeps one temporary buffer and its last completed result. Switching views preserves work. Export SQL writes a `.sql` file; unexported edits are protected when replacing SQL or closing the app. There is no saved-analysis or execution-history feature in this slice.
 

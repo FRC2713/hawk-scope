@@ -8,6 +8,11 @@ use std::{
 };
 #[derive(Parser)]
 #[command(version, about = "Offline robot telemetry catalog")]
+#[cfg_attr(not(feature = "desktop"), command(subcommand_required = true))]
+#[cfg_attr(
+    feature = "desktop",
+    command(after_help = "Run without a command to open the desktop application.")
+)]
 struct Args {
     #[arg(long, default_value = "hawk-library", global = true)]
     library: PathBuf,
@@ -16,7 +21,7 @@ struct Args {
     #[arg(long, global = true)]
     timeout_seconds: Option<u64>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -106,8 +111,6 @@ enum Command {
         #[arg(long, default_value_t = 16777216)]
         max_bytes: usize,
     },
-    #[cfg(feature = "desktop")]
-    Desktop,
 }
 #[derive(Subcommand)]
 enum RobotCommand {
@@ -211,6 +214,51 @@ fn batch_value(batch: hawk_scope::core::import::ImportBatchOutcome) -> Result<Va
     error.details = Some(value(batch)?);
     Err(error)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_command_selects_desktop_only_when_available() {
+        for argv in [
+            vec!["hawk-scope"],
+            vec!["hawk-scope", "--library", "custom"],
+        ] {
+            let result = Args::try_parse_from(argv);
+            #[cfg(feature = "desktop")]
+            assert!(result.unwrap().command.is_none());
+            #[cfg(not(feature = "desktop"))]
+            assert_eq!(
+                result.err().unwrap().kind(),
+                clap::error::ErrorKind::MissingSubcommand
+            );
+        }
+    }
+
+    #[test]
+    fn help_is_available_and_desktop_command_is_removed() {
+        for flag in ["--help", "-h"] {
+            let error = Args::try_parse_from(["hawk-scope", flag]).err().unwrap();
+            assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+            assert!(error.to_string().contains("--help"));
+        }
+        assert_eq!(
+            Args::try_parse_from(["hawk-scope", "desktop"])
+                .err()
+                .unwrap()
+                .kind(),
+            clap::error::ErrorKind::InvalidSubcommand
+        );
+        assert!(matches!(
+            Args::try_parse_from(["hawk-scope", "runtime"])
+                .unwrap()
+                .command,
+            Some(Command::Runtime)
+        ));
+    }
+}
+
 pub fn run() -> i32 {
     let args = match Args::try_parse() {
         Ok(a) => a,
@@ -230,13 +278,15 @@ pub fn run() -> i32 {
     let timeout = args.timeout_seconds.unwrap_or(
         if matches!(
             &args.command,
-            Command::Maintenance
-                | Command::Backup { .. }
-                | Command::Restore { .. }
-                | Command::Regenerate { .. }
-                | Command::Import { .. }
-                | Command::ImportReview { .. }
-                | Command::ImportExecute { .. }
+            Some(
+                Command::Maintenance
+                    | Command::Backup { .. }
+                    | Command::Restore { .. }
+                    | Command::Regenerate { .. }
+                    | Command::Import { .. }
+                    | Command::ImportReview { .. }
+                    | Command::ImportExecute { .. }
+            )
         ) {
             1800
         } else {
@@ -244,14 +294,23 @@ pub fn run() -> i32 {
         },
     );
     let result = (|| -> Result<Value> {
+        let Some(command) = args.command else {
+            #[cfg(feature = "desktop")]
+            {
+                hawk_scope::desktop::run(Library::open(args.library)?)?;
+                return Ok(json!({"status":"closed"}));
+            }
+            #[cfg(not(feature = "desktop"))]
+            unreachable!("headless builds require a command");
+        };
         let control = Control::try_new(Duration::from_secs(timeout))?;
         let cancel = control.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
-        if let Command::Restore { backup } = &args.command {
+        if let Command::Restore { backup } = &command {
             return value(Library::restore(backup, &args.library, &control)?);
         }
         let library = Library::open(args.library)?;
-        match args.command {
+        match command {
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
             Command::Maintenance => value(library.maintain(&control)?),
             Command::Runtime => library.runtime_info(&control),
@@ -374,11 +433,6 @@ pub fn run() -> i32 {
                     },
                     &control,
                 )?)
-            }
-            #[cfg(feature = "desktop")]
-            Command::Desktop => {
-                hawk_scope::desktop::run(library)?;
-                Ok(json!({"status":"closed"}))
             }
         }
     })();
