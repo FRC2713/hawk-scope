@@ -7,6 +7,8 @@ use std::{
     io::{Read, Write},
 };
 use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
+mod regenerate;
+pub use regenerate::RegenerationOutcome;
 pub mod review;
 pub const HOOT_DECODER: &str = "hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984/raw-vendored";
 pub const DECODER: &str = "wpilog-polars@fb2a65bae3a825692f5dfb43dd1f102385208977";
@@ -636,10 +638,6 @@ impl Library {
         let digest = format!("{:x}", hash.finalize());
         let bytes = std::fs::read(&staging)?;
         let reader = DataLogReader::new(&bytes);
-        let mut fields = Vec::<Field>::new();
-        let mut active = HashMap::new();
-        let mut observations = 0i64;
-        let mut identities: [MatchIdentity; 4] = std::array::from_fn(|_| MatchIdentity::default());
         let hoot_reader = if hoot {
             Some(hoot_reader::HootReader::with_options(
                 &bytes,
@@ -655,85 +653,8 @@ impl Library {
             .as_ref()
             .map(|reader| reader.infer_schema())
             .transpose()?;
-        if let (Some(reader), Some(report)) = (&hoot_reader, &hoot_report) {
-            for (index, signal) in report.schema.signals().enumerate() {
-                fields.push(Field {
-                    id: id(),
-                    entry: signal.raw_id,
-                    lifecycle: index as i64,
-                    name: signal.name.clone(),
-                    declared: signal.original_type.clone(),
-                    metadata: serde_json::to_string(signal)
-                        .map_err(|e| Error::new("serialization", e))?,
-                    sql_type: sql_type(&signal.original_type),
-                });
-            }
-            for update in reader.updates(&report.schema) {
-                c.check()?;
-                update?;
-                observations += 1;
-            }
-        } else {
-            for item in reader.records()? {
-                c.check()?;
-                let record = item?;
-                if record.is_start() {
-                    let s = record.get_start_data()?;
-                    let index = fields.len();
-                    fields.push(Field {
-                        id: id(),
-                        entry: s.entry,
-                        lifecycle: index as i64,
-                        name: s.name,
-                        declared: s.type_name.clone(),
-                        metadata: s.metadata,
-                        sql_type: sql_type(&s.type_name),
-                    });
-                    active.insert(s.entry, index);
-                } else if record.is_finish() {
-                    active.remove(&record.get_finish_entry()?);
-                } else if !record.is_control() {
-                    let f = &fields[*active.get(&record.entry).ok_or_else(|| {
-                        Error::new(
-                            "decode",
-                            format!("Observation references inactive entry {}", record.entry),
-                        )
-                    })?];
-                    let value = decode_value(&record, &f.declared)?;
-                    i64::try_from(record.timestamp).map_err(|_| {
-                        Error::new("decode", "Timestamp exceeds signed microseconds")
-                    })?;
-                    if let Some((index, topic)) = metadata_topic(&f.name) {
-                        let identity = &mut identities[index];
-                        match (topic, &value) {
-                            ("EventName", Value::Text(v)) if !v.is_empty() => {
-                                retain_identity(&mut identity.event, v.clone())?
-                            }
-                            ("MatchNumber", Value::BigInt(v)) if *v > 0 => {
-                                retain_identity(&mut identity.number, *v)?
-                            }
-                            ("MatchType", Value::BigInt(v)) if *v > 0 => {
-                                retain_identity(&mut identity.kind, *v)?
-                            }
-                            _ => {}
-                        }
-                    }
-                    observations += 1;
-                }
-            }
-        }
-        let mut agreed = MatchIdentity::default();
-        for identity in &identities {
-            if let Some(event) = &identity.event {
-                retain_identity(&mut agreed.event, event.clone())?;
-            }
-            if let Some(number) = identity.number {
-                retain_identity(&mut agreed.number, number)?;
-            }
-            if let Some(kind) = identity.kind {
-                retain_identity(&mut agreed.kind, kind)?;
-            }
-        }
+        let prepared_hoot = hoot_reader.as_ref().zip(hoot_report.as_ref());
+        let (fields, observations, agreed) = prepare_fields(&bytes, prepared_hoot, c)?;
         // DriverStation and FMSInfo may supply complementary identity fields.
         // Combine only these authoritative values after checking agreement.
         let event = agreed.event.unwrap_or_default();
@@ -895,88 +816,7 @@ impl Library {
                     ],
                 )?;
             }
-            let table = format!("robot_{robot}");
-            // Holding an appender for every field retains N wide sparse chunks,
-            // causing quadratic memory growth. Buffer narrow values and open only
-            // one telemetry appender at a time.
-            let mut buffers: Vec<Vec<(i64, i64, Value)>> =
-                (0..fields.len()).map(|_| Vec::new()).collect();
-            let mut controls = conn.appender_to_catalog_and_db("controls", "lake", "catalog")?;
-            let mut active = HashMap::new();
-            let mut field_index = 0;
-            let mut sequence = 0i64;
-            if let (Some(reader), Some(report)) = (&hoot_reader, &hoot_report) {
-                let indices: HashMap<_, _> = fields
-                    .iter()
-                    .enumerate()
-                    .map(|(index, f)| (f.entry, index))
-                    .collect();
-                for (sequence, update) in reader.updates(&report.schema).enumerate() {
-                    c.check()?;
-                    let update = update?;
-                    let index = indices[&update.raw_id];
-                    buffers[index].push((
-                        sequence as i64,
-                        update.timestamp_us,
-                        hoot_value(update.value),
-                    ));
-                    if buffers[index].len() >= 8192 {
-                        flush_field(
-                            &conn,
-                            &table,
-                            &source,
-                            &fields[index],
-                            &mut buffers[index],
-                            c,
-                        )?;
-                    }
-                }
-            } else {
-                for (record_sequence, item) in reader.records()?.enumerate() {
-                    c.check()?;
-                    let record = item?;
-                    let time = i64::try_from(record.timestamp).map_err(|_| {
-                        Error::new("decode", "Timestamp exceeds signed microseconds")
-                    })?;
-                    if record.is_control() {
-                        controls.append_row(params![
-                            source,
-                            record_sequence as i64,
-                            time,
-                            record.data
-                        ])?;
-                        if record.is_start() {
-                            active.insert(record.get_start_data()?.entry, field_index);
-                            field_index += 1;
-                        } else if record.is_finish() {
-                            active.remove(&record.get_finish_entry()?);
-                        }
-                    } else {
-                        let index = active[&record.entry];
-                        buffers[index].push((
-                            sequence,
-                            time,
-                            decode_value(&record, &fields[index].declared)?,
-                        ));
-                        if buffers[index].len() >= 8192 {
-                            flush_field(
-                                &conn,
-                                &table,
-                                &source,
-                                &fields[index],
-                                &mut buffers[index],
-                                c,
-                            )?;
-                        }
-                        sequence += 1;
-                    }
-                }
-            }
-            for (field, buffer) in fields.iter().zip(&mut buffers) {
-                flush_field(&conn, &table, &source, field, buffer, c)?;
-            }
-            controls.flush()?;
-            drop(controls);
+            write_telemetry(&conn, robot, &source, &bytes, prepared_hoot, &fields, c)?;
             c.check()?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
@@ -1242,4 +1082,188 @@ mod tests {
             "indeterminate"
         );
     }
+}
+
+type PreparedHoot<'reader, 'bytes> = Option<(
+    &'reader hoot_reader::HootReader<'bytes>,
+    &'reader hoot_reader::SchemaReport,
+)>;
+
+fn prepare_fields(
+    bytes: &[u8],
+    hoot: PreparedHoot<'_, '_>,
+    c: &Control,
+) -> Result<(Vec<Field>, i64, MatchIdentity)> {
+    let reader = DataLogReader::new(bytes);
+    let mut fields = Vec::<Field>::new();
+    let mut active = HashMap::new();
+    let mut observations = 0i64;
+    let mut identities: [MatchIdentity; 4] = std::array::from_fn(|_| MatchIdentity::default());
+    if let Some((reader, report)) = hoot {
+        for (index, signal) in report.schema.signals().enumerate() {
+            fields.push(Field {
+                id: id(),
+                entry: signal.raw_id,
+                lifecycle: index as i64,
+                name: signal.name.clone(),
+                declared: signal.original_type.clone(),
+                metadata: serde_json::to_string(signal)
+                    .map_err(|e| Error::new("serialization", e))?,
+                sql_type: sql_type(&signal.original_type),
+            });
+        }
+        for update in reader.updates(&report.schema) {
+            c.check()?;
+            update?;
+            observations += 1;
+        }
+    } else {
+        for item in reader.records()? {
+            c.check()?;
+            let record = item?;
+            if record.is_start() {
+                let s = record.get_start_data()?;
+                let index = fields.len();
+                fields.push(Field {
+                    id: id(),
+                    entry: s.entry,
+                    lifecycle: index as i64,
+                    name: s.name,
+                    declared: s.type_name.clone(),
+                    metadata: s.metadata,
+                    sql_type: sql_type(&s.type_name),
+                });
+                active.insert(s.entry, index);
+            } else if record.is_finish() {
+                active.remove(&record.get_finish_entry()?);
+            } else if !record.is_control() {
+                let f = &fields[*active.get(&record.entry).ok_or_else(|| {
+                    Error::new(
+                        "decode",
+                        format!("Observation references inactive entry {}", record.entry),
+                    )
+                })?];
+                let value = decode_value(&record, &f.declared)?;
+                i64::try_from(record.timestamp)
+                    .map_err(|_| Error::new("decode", "Timestamp exceeds signed microseconds"))?;
+                if let Some((index, topic)) = metadata_topic(&f.name) {
+                    let identity = &mut identities[index];
+                    match (topic, &value) {
+                        ("EventName", Value::Text(v)) if !v.is_empty() => {
+                            retain_identity(&mut identity.event, v.clone())?
+                        }
+                        ("MatchNumber", Value::BigInt(v)) if *v > 0 => {
+                            retain_identity(&mut identity.number, *v)?
+                        }
+                        ("MatchType", Value::BigInt(v)) if *v > 0 => {
+                            retain_identity(&mut identity.kind, *v)?
+                        }
+                        _ => {}
+                    }
+                }
+                observations += 1;
+            }
+        }
+    }
+    let mut agreed = MatchIdentity::default();
+    for identity in &identities {
+        if let Some(event) = &identity.event {
+            retain_identity(&mut agreed.event, event.clone())?;
+        }
+        if let Some(number) = identity.number {
+            retain_identity(&mut agreed.number, number)?;
+        }
+        if let Some(kind) = identity.kind {
+            retain_identity(&mut agreed.kind, kind)?;
+        }
+    }
+    Ok((fields, observations, agreed))
+}
+
+fn write_telemetry(
+    conn: &duckdb::Connection,
+    robot: &str,
+    source: &str,
+    bytes: &[u8],
+    hoot: PreparedHoot<'_, '_>,
+    fields: &[Field],
+    c: &Control,
+) -> Result<()> {
+    let reader = DataLogReader::new(bytes);
+    let table = format!("robot_{robot}");
+    // Holding an appender for every field retains N wide sparse chunks,
+    // causing quadratic memory growth. Buffer narrow values and open only
+    // one telemetry appender at a time.
+    let mut buffers: Vec<Vec<(i64, i64, Value)>> = (0..fields.len()).map(|_| Vec::new()).collect();
+    let mut controls = conn.appender_to_catalog_and_db("controls", "lake", "catalog")?;
+    let mut active = HashMap::new();
+    let mut field_index = 0;
+    let mut sequence = 0i64;
+    if let Some((reader, report)) = hoot {
+        let indices: HashMap<_, _> = fields
+            .iter()
+            .enumerate()
+            .map(|(index, f)| (f.entry, index))
+            .collect();
+        for (sequence, update) in reader.updates(&report.schema).enumerate() {
+            c.check()?;
+            let update = update?;
+            let index = indices[&update.raw_id];
+            buffers[index].push((
+                sequence as i64,
+                update.timestamp_us,
+                hoot_value(update.value),
+            ));
+            if buffers[index].len() >= 8192 {
+                flush_field(
+                    &conn,
+                    &table,
+                    &source,
+                    &fields[index],
+                    &mut buffers[index],
+                    c,
+                )?;
+            }
+        }
+    } else {
+        for (record_sequence, item) in reader.records()?.enumerate() {
+            c.check()?;
+            let record = item?;
+            let time = i64::try_from(record.timestamp)
+                .map_err(|_| Error::new("decode", "Timestamp exceeds signed microseconds"))?;
+            if record.is_control() {
+                controls.append_row(params![source, record_sequence as i64, time, record.data])?;
+                if record.is_start() {
+                    active.insert(record.get_start_data()?.entry, field_index);
+                    field_index += 1;
+                } else if record.is_finish() {
+                    active.remove(&record.get_finish_entry()?);
+                }
+            } else {
+                let index = active[&record.entry];
+                buffers[index].push((
+                    sequence,
+                    time,
+                    decode_value(&record, &fields[index].declared)?,
+                ));
+                if buffers[index].len() >= 8192 {
+                    flush_field(
+                        &conn,
+                        &table,
+                        &source,
+                        &fields[index],
+                        &mut buffers[index],
+                        c,
+                    )?;
+                }
+                sequence += 1;
+            }
+        }
+    }
+    for (field, buffer) in fields.iter().zip(&mut buffers) {
+        flush_field(&conn, &table, &source, field, buffer, c)?;
+    }
+    controls.flush()?;
+    drop(controls);
+    Ok(())
 }

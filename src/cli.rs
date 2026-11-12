@@ -21,6 +21,11 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Regenerate derived telemetry from a verified managed original.
+    Regenerate {
+        #[arg(long)]
+        source: String,
+    },
     /// Measure all managed files without following links.
     Storage,
     /// Find sessions by robot, event, match, practice name or tag.
@@ -213,7 +218,10 @@ pub fn run() -> i32 {
     let timeout = args.timeout_seconds.unwrap_or(
         if matches!(
             &args.command,
-            Command::Import { .. } | Command::ImportReview { .. } | Command::ImportExecute { .. }
+            Command::Regenerate { .. }
+                | Command::Import { .. }
+                | Command::ImportReview { .. }
+                | Command::ImportExecute { .. }
         ) {
             1800
         } else {
@@ -226,6 +234,7 @@ pub fn run() -> i32 {
         let _ = ctrlc::set_handler(move || cancel.cancel());
         let library = Library::open(args.library)?;
         match args.command {
+            Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
             Command::Runtime => library.runtime_info(&control),
             Command::Storage => value(library.managed_storage(&control)?),
             Command::Search { text, robot } => {

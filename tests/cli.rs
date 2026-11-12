@@ -29,6 +29,15 @@ fn cli_structured_journey() {
     let (status, result) = run(&["import", "--robot", robot, "input.wpilog"]);
     assert!(status.success(), "{result}");
     assert_eq!(result["data"]["status"], "imported");
+    let source = result["data"]["source_id"].as_str().unwrap();
+    std::fs::remove_file(&p).unwrap();
+    let (status, regenerated) = run(&["regenerate", "--source", source]);
+    assert!(status.success(), "{regenerated}");
+    assert_eq!(regenerated["data"]["status"], "regenerated");
+    assert_eq!(regenerated["data"]["revision"], 2);
+    let (status, missing) = run(&["regenerate", "--source", "missing"]);
+    assert!(!status.success());
+    assert_eq!(missing["error"]["code"], "missing_entity");
     let (_, provenance) = run(&[
         "query",
         "--sql",

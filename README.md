@@ -167,3 +167,7 @@ excluded. Traversal is cancellable and bounded to one million entries and 128
 levels, and reports access or traversal failures rather than partial success.
 Existing catalogs remain readable without a write; the additive metadata table
 is created when the next mutation initializes the catalog.
+
+Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
+
+Compatibility is deliberately limited to catalog schema 1, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Unsupported versions and mismatched fields fail without changing committed data. Restore orchestration must first make the durable catalog, managed originals and existing derived table schema available; regeneration does not implement backup or restore, recreate missing schema, migrate decoder semantics, or reclaim files.
