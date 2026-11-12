@@ -37,12 +37,29 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Self::new("io", e)
+        Self::new(
+            if e.kind() == std::io::ErrorKind::StorageFull {
+                "disk_full"
+            } else {
+                "io"
+            },
+            e,
+        )
     }
 }
 impl From<duckdb::Error> for Error {
     fn from(e: duckdb::Error) -> Self {
-        Self::new("database", e)
+        let message = e.to_string();
+        let lower = message.to_ascii_lowercase();
+        let disk_full = [
+            "no space left on device",
+            "database or disk is full",
+            "disk full",
+            "not enough space on the disk",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle));
+        Self::new(if disk_full { "disk_full" } else { "database" }, message)
     }
 }
 impl From<wpilog_polars::error::WpilogError> for Error {

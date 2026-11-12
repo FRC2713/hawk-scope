@@ -146,8 +146,18 @@ impl Desktop {
                     )
                     .clicked()
                 {
-                    self.start_import(path.clone());
+                    self.start_import(path.clone(), false);
                 }
+            }
+            if self.additional_robot_choice()
+                && ui
+                    .add_enabled(
+                        ready && self.mutation.is_none(),
+                        egui::Button::new("Import under this robot too"),
+                    )
+                    .clicked()
+            {
+                self.start_import(path.clone(), true);
             }
             if ui
                 .add_enabled(
@@ -171,7 +181,16 @@ impl Desktop {
         });
     }
 
-    fn start_import(&mut self, path: PathBuf) {
+    fn additional_robot_choice(&self) -> bool {
+        self.intake.robot == self.intake.attempt_robot
+            && self.intake.outcome.as_ref().is_some_and(|outcome| {
+                outcome
+                    .as_ref()
+                    .is_err_and(|error| error.code == "required_choice")
+            })
+    }
+
+    fn start_import(&mut self, path: PathBuf, allow_additional_robot: bool) {
         let library = self.library.clone();
         let robot = self.intake.robot.clone();
         self.intake.attempt_robot = robot.clone();
@@ -179,7 +198,14 @@ impl Desktop {
         self.intake.outcome = None;
         self.mutation = Some(Job::start(1800, move |control| {
             library
-                .import(&path, &robot, &control)
+                .import_with_options(
+                    &path,
+                    &robot,
+                    crate::core::import::ImportOptions {
+                        allow_additional_robot,
+                    },
+                    &control,
+                )
                 .map(Mutation::Imported)
         }));
     }
@@ -237,23 +263,22 @@ impl Desktop {
                     }
                     let title = import_status(error);
                     if error.code == "required_choice" {
-                        let owner =
-                            self.catalog.robots.iter().find(|robot| {
-                                error.message.contains(&format!("robot {} ", robot.id))
-                            });
-                        ui.strong(
-                            owner
-                                .map(|robot| {
-                                    format!(
+                        ui.strong(title);
+                        if let Some(owners) = error
+                            .details
+                            .as_ref()
+                            .and_then(|details| details["owners"].as_array())
+                        {
+                            for owner in owners {
+                                if let Some(robot) = owner["robot_id"].as_str() {
+                                    ui.label(format!(
                                         "Already imported under {}",
-                                        self.catalog.robot_label(&robot.id)
-                                    )
-                                })
-                                .unwrap_or_else(|| title.into()),
-                        );
-                        ui.label(
-                            "Choose the existing robot or cancel. No data was added or reassigned.",
-                        );
+                                        self.catalog.robot_label(robot)
+                                    ));
+                                }
+                            }
+                        }
+                        ui.label("Import under this robot too, choose an existing robot, or cancel. Existing assignments are preserved.");
                         egui::CollapsingHeader::new("Conflict details").show(ui, |ui| {
                             ui.add(egui::Label::new(&error.message).wrap().selectable(true));
                         });
@@ -372,6 +397,83 @@ fn import_status(error: &Error) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_explicit_action_imports_and_next_attempt_requires_choice() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path()).unwrap();
+        let c = Control::default();
+        let a = library.create_robot("A", 2026, None, &c).unwrap();
+        let b = library.create_robot("B", 2026, None, &c).unwrap();
+        let third = library.create_robot("C", 2026, None, &c).unwrap();
+        let path = directory.path().join("empty.wpilog");
+        std::fs::write(&path, b"WPILOG\x00\x01\x00\x00\x00\x00").unwrap();
+        let first = library.import(&path, &a, &c).unwrap();
+        let mut app = Desktop::new(library.clone());
+        app.catalog_job = None;
+        app.set_import(path.clone());
+        app.intake.robot = b.clone();
+        let finish = |app: &mut Desktop| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Some(result) = app.mutation.as_mut().and_then(Job::poll) {
+                    app.mutation = None;
+                    app.intake.running = false;
+                    app.intake.outcome = Some(result.map(|mutation| match mutation {
+                        Mutation::Imported(outcome) => outcome,
+                        _ => panic!("unexpected robot creation"),
+                    }));
+                    break;
+                }
+                assert!(Instant::now() < deadline, "Import job did not finish");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        app.start_import(path.clone(), false);
+        finish(&mut app);
+        assert!(app.additional_robot_choice());
+        app.start_import(path.clone(), true);
+        finish(&mut app);
+        let source = &app
+            .intake
+            .outcome
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .source_id;
+        assert_eq!(&library.import(&path, &b, &c).unwrap().source_id, source);
+        assert_eq!(
+            library.import(&path, &a, &c).unwrap().source_id,
+            first.source_id
+        );
+        app.set_import(path.clone());
+        app.intake.robot = third;
+        app.start_import(path, false);
+        finish(&mut app);
+        assert!(app.additional_robot_choice());
+    }
+    #[test]
+    fn additional_robot_choice_uses_details_and_resets_for_new_intake() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = Desktop::new(Library::open(directory.path()).unwrap());
+        app.catalog_job = None;
+        app.set_import("one.wpilog".into());
+        app.intake.robot = "destination".into();
+        app.intake.attempt_robot = "destination".into();
+        let mut error = Error::new("required_choice", "Structured ownership");
+        error.details =
+            Some(serde_json::json!({"owners": [{"robot_id": "owner", "source_id": "source"}]}));
+        app.intake.outcome = Some(Err(error));
+        assert!(app.additional_robot_choice());
+        let text = super::super::tests::rendered_text(|ui| app.import_content(ui));
+        assert!(text.contains("Import under this robot too"));
+        assert!(text.contains("Already imported under"));
+        app.intake.robot = "different".into();
+        assert!(!app.additional_robot_choice());
+        app.set_import("two.wpilog".into());
+        assert!(!app.additional_robot_choice());
+        assert!(app.intake.outcome.is_none());
+    }
     #[test]
     fn uncertain_outcome_has_no_retry_and_cancellation_is_distinct() {
         let directory = tempfile::tempdir().unwrap();

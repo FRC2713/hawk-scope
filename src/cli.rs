@@ -38,7 +38,10 @@ enum Command {
     Import {
         #[arg(long)]
         robot: String,
-        path: PathBuf,
+        #[arg(long)]
+        allow_additional_robot: bool,
+        #[arg(required = true, num_args = 1..)]
+        paths: Vec<PathBuf>,
     },
     Query {
         #[arg(long, conflicts_with = "file")]
@@ -147,7 +150,42 @@ pub fn run() -> i32 {
                     json!({"relation":format!("memory.raw.robot_{robot}"),"fields":library.discover("fields",Some(&robot),&control)?}),
                 )
             }
-            Command::Import { robot, path } => value(library.import(&path, &robot, &control)?),
+            Command::Import {
+                robot,
+                paths,
+                allow_additional_robot,
+            } => {
+                let options = hawk_scope::core::import::ImportOptions {
+                    allow_additional_robot,
+                };
+                if paths.len() == 1 {
+                    value(library.import_with_options(&paths[0], &robot, options, &control)?)
+                } else {
+                    let batch = library.import_batch(&paths, &robot, options, &control);
+                    if batch.complete {
+                        value(batch)
+                    } else {
+                        let cancelled =
+                            batch.files.iter().any(|file| match &file.outcome {
+                                hawk_scope::core::import::ImportFileOutcome::Failed { error }
+                                | hawk_scope::core::import::ImportFileOutcome::NotAttempted {
+                                    error,
+                                } => error.code == "cancelled",
+                                _ => false,
+                            });
+                        let mut error = Error::new(
+                            if cancelled {
+                                "cancelled"
+                            } else {
+                                "batch_incomplete"
+                            },
+                            "Some files were not imported; inspect per-file results before retrying",
+                        );
+                        error.details = Some(value(batch)?);
+                        Err(error)
+                    }
+                }
+            }
             Command::Query {
                 sql,
                 file,

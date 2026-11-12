@@ -15,6 +15,36 @@ pub struct ImportOutcome {
     pub robot_id: String,
     pub observations: i64,
 }
+/// Permission applies only to the submitted import attempt.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ImportOptions {
+    pub allow_additional_robot: bool,
+}
+#[derive(Debug, Serialize)]
+pub struct ImportFileResult {
+    #[serde(serialize_with = "serialize_path_display")]
+    pub path: PathBuf,
+    #[serde(flatten)]
+    pub outcome: ImportFileOutcome,
+}
+fn serialize_path_display<S: serde::Serializer>(
+    path: &Path,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(&path.display())
+}
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ImportFileOutcome {
+    Completed { data: ImportOutcome },
+    Failed { error: Error },
+    NotAttempted { error: Error },
+}
+#[derive(Debug, Serialize)]
+pub struct ImportBatchOutcome {
+    pub complete: bool,
+    pub files: Vec<ImportFileResult>,
+}
 struct Field {
     id: String,
     entry: u32,
@@ -107,8 +137,86 @@ impl Library {
         input: &Path,
         robot: &str,
         c: &Control,
+        progress: impl FnMut(ImportPhase) -> Result<()>,
+    ) -> Result<ImportOutcome> {
+        self.import_with_options_and_progress(input, robot, ImportOptions::default(), c, progress)
+    }
+    pub fn import_with_options(
+        &self,
+        input: &Path,
+        robot: &str,
+        options: ImportOptions,
+        c: &Control,
+    ) -> Result<ImportOutcome> {
+        self.import_with_options_and_progress(input, robot, options, c, |_| Ok(()))
+    }
+    /// Files run in input order. Failures do not erase committed successes.
+    /// Cancellation, timeout, disk exhaustion and uncertain publication stop the batch.
+    pub fn import_batch(
+        &self,
+        inputs: &[PathBuf],
+        robot: &str,
+        options: ImportOptions,
+        c: &Control,
+    ) -> ImportBatchOutcome {
+        self.import_batch_with_progress(inputs, robot, options, c, |_, _| Ok(()))
+    }
+    pub fn import_batch_with_progress(
+        &self,
+        inputs: &[PathBuf],
+        robot: &str,
+        options: ImportOptions,
+        c: &Control,
+        mut progress: impl FnMut(usize, ImportPhase) -> Result<()>,
+    ) -> ImportBatchOutcome {
+        let mut stopped: Option<Error> = None;
+        let mut complete = true;
+        let files = inputs
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let outcome = if let Some(error) = &stopped {
+                    ImportFileOutcome::NotAttempted {
+                        error: error.clone(),
+                    }
+                } else if let Err(error) = c.check() {
+                    complete = false;
+                    stopped = Some(error.clone());
+                    ImportFileOutcome::NotAttempted { error }
+                } else {
+                    match self.import_with_options_and_progress(path, robot, options, c, |phase| {
+                        progress(index, phase)
+                    }) {
+                        Ok(data) => ImportFileOutcome::Completed { data },
+                        Err(error) => {
+                            complete = false;
+                            if matches!(
+                                error.code.as_str(),
+                                "cancelled" | "timeout" | "disk_full" | "indeterminate"
+                            ) {
+                                stopped = Some(error.clone());
+                            }
+                            ImportFileOutcome::Failed { error }
+                        }
+                    }
+                };
+                ImportFileResult {
+                    path: path.clone(),
+                    outcome,
+                }
+            })
+            .collect();
+        ImportBatchOutcome { complete, files }
+    }
+    pub fn import_with_options_and_progress(
+        &self,
+        input: &Path,
+        robot: &str,
+        options: ImportOptions,
+        c: &Control,
         mut progress: impl FnMut(ImportPhase) -> Result<()>,
     ) -> Result<ImportOutcome> {
+        c.check()?;
         let original_path = std::fs::canonicalize(input)?;
         let _life = self.lifecycle(c)?;
         if !self.root.join("catalog.sqlite").exists() {
@@ -226,8 +334,8 @@ impl Library {
             ));
         }
         let prior = conn.query_row(
-            "SELECT id,robot_id,observations FROM catalog.sources WHERE sha256=? AND byte_length=?",
-            params![digest, length],
+            "SELECT id,robot_id,observations FROM catalog.sources WHERE robot_id=? AND sha256=? AND byte_length=?",
+            params![robot, digest, length],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -238,14 +346,6 @@ impl Library {
         );
         match prior {
             Ok((id, owner, count)) => {
-                if owner != robot {
-                    return Err(Error::new(
-                        "required_choice",
-                        format!(
-                            "Identical content already belongs to robot {owner} (source {id}); no data was published"
-                        ),
-                    ));
-                }
                 std::fs::remove_file(staging)?;
                 return Ok(ImportOutcome {
                     status: "duplicate_skipped".into(),
@@ -256,6 +356,23 @@ impl Library {
             }
             Err(duckdb::Error::QueryReturnedNoRows) => {}
             Err(e) => return Err(e.into()),
+        }
+        if !options.allow_additional_robot {
+            let mut statement = conn.prepare(
+                "SELECT id,robot_id FROM catalog.sources WHERE sha256=? AND byte_length=? ORDER BY robot_id,id",
+            )?;
+            let owners = statement.query_map(params![digest, length], |row| {
+                Ok(serde_json::json!({"source_id": row.get::<_, String>(0)?, "robot_id": row.get::<_, String>(1)?}))
+            })?.collect::<std::result::Result<Vec<_>, _>>()?;
+            if !owners.is_empty() {
+                let mut error = Error::new(
+                    "required_choice",
+                    "Identical content belongs to another robot; explicitly allow an additional robot to import it without changing existing assignments",
+                );
+                error.details =
+                    Some(serde_json::json!({"destination_robot_id": robot, "owners": owners}));
+                return Err(error);
+            }
         }
         let relative = format!("originals/{source}.wpilog");
         let retained = self.root.join(&relative);
@@ -366,7 +483,7 @@ impl Library {
         let commit = conn.execute_batch("COMMIT");
         drop(conn);
         if let Err(e) = commit {
-            self.reconcile_commit(&source, &e.to_string(), &Control::default())?;
+            self.reconcile_commit(&source, &Error::from(e), &Control::default())?;
         }
         Ok(ImportOutcome {
             status: "imported".into(),
@@ -375,7 +492,7 @@ impl Library {
             observations,
         })
     }
-    fn reconcile_commit(&self, source: &str, cause: &str, control: &Control) -> Result<()> {
+    fn reconcile_commit(&self, source: &str, cause: &Error, control: &Control) -> Result<()> {
         let recovered = self.connect(true, control).and_then(|conn| {
             conn.query_row(
                 "SELECT count(*) FROM catalog.sources WHERE id=?",
@@ -386,7 +503,11 @@ impl Library {
         });
         match recovered {
             Ok(1) => Ok(()),
-            Ok(0) => Err(Error::new("publication_failed", cause)),
+            Ok(0) => Err(if cause.code == "disk_full" {
+                cause.clone()
+            } else {
+                Error::new("publication_failed", cause)
+            }),
             _ => Err(Error::new(
                 "indeterminate",
                 format!(
@@ -471,6 +592,67 @@ mod test_fixture;
 mod tests {
     use super::*;
     #[test]
+    #[cfg(any(unix, windows))]
+    fn batch_serialization_preserves_outcomes_for_non_unicode_paths() {
+        let path = |invalid| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStringExt;
+                PathBuf::from(std::ffi::OsString::from_wide(&[invalid]))
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStringExt;
+                PathBuf::from(std::ffi::OsString::from_vec(vec![invalid as u8]))
+            }
+        };
+        #[cfg(windows)]
+        let paths = [path(0xd800), path(0xd801), path(0xd802)];
+        #[cfg(unix)]
+        let paths = [path(0x80), path(0x81), path(0x82)];
+        assert!(paths.iter().all(|path| path.to_str().is_none()));
+        assert_ne!(paths[0], paths[1]);
+        // Lossy labels can collide; the ordered array must retain each outcome.
+        assert_eq!(
+            paths[0].display().to_string(),
+            paths[1].display().to_string()
+        );
+        let outcomes = [
+            ImportFileOutcome::Completed {
+                data: ImportOutcome {
+                    status: "imported".into(),
+                    source_id: "committed-source".into(),
+                    robot_id: "robot".into(),
+                    observations: 6,
+                },
+            },
+            ImportFileOutcome::Failed {
+                error: Error::new("io", "unavailable"),
+            },
+            ImportFileOutcome::NotAttempted {
+                error: Error::new("cancelled", "cancelled"),
+            },
+        ];
+        let batch = ImportBatchOutcome {
+            complete: false,
+            files: paths
+                .into_iter()
+                .zip(outcomes)
+                .map(|(path, outcome)| ImportFileResult { path, outcome })
+                .collect(),
+        };
+        let value = serde_json::to_value(batch).unwrap();
+        let files = value["files"].as_array().unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[0]["status"], "completed");
+        assert_eq!(files[0]["data"]["source_id"], "committed-source");
+        assert_eq!(files[1]["status"], "failed");
+        assert_eq!(files[1]["error"]["code"], "io");
+        assert_eq!(files[2]["status"], "not_attempted");
+        assert_eq!(files[2]["error"]["code"], "cancelled");
+        assert!(files.iter().all(|file| file["path"] == "\u{fffd}"));
+    }
+    #[test]
     fn uncertain_commit_reconciles_durable_source_identity() {
         let temp = tempfile::tempdir().unwrap();
         let library = Library::open(temp.path()).unwrap();
@@ -480,11 +662,15 @@ mod tests {
         test_fixture::fixture(&input, false);
         let imported = library.import(&input, &robot, &c).unwrap();
         library
-            .reconcile_commit(&imported.source_id, "lost acknowledgement", &c)
+            .reconcile_commit(
+                &imported.source_id,
+                &Error::new("database", "lost acknowledgement"),
+                &c,
+            )
             .unwrap();
         assert_eq!(
             library
-                .reconcile_commit(&id(), "lost acknowledgement", &c)
+                .reconcile_commit(&id(), &Error::new("database", "lost acknowledgement"), &c)
                 .unwrap_err()
                 .code,
             "publication_failed"
@@ -495,7 +681,11 @@ mod tests {
         std::fs::write(unavailable.path().join("catalog.sqlite"), b"not a catalog").unwrap();
         assert_eq!(
             library
-                .reconcile_commit(&imported.source_id, "lost acknowledgement", &c)
+                .reconcile_commit(
+                    &imported.source_id,
+                    &Error::new("database", "lost acknowledgement"),
+                    &c
+                )
                 .unwrap_err()
                 .code,
             "indeterminate"

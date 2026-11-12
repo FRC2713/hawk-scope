@@ -374,3 +374,148 @@ fn only_consistent_authoritative_metadata_identifies_matches() {
     assert_eq!(matched[3], "MAREA");
     assert_eq!(matched[4], "5");
 }
+
+#[test]
+fn additional_robot_preserves_owners_and_retries_own_source() {
+    use hawk_scope::core::import::ImportOptions;
+    let (dir, library, a) = common::setup();
+    let c = Control::default();
+    let b = library.create_robot("B", 2026, None, &c).unwrap();
+    let path = dir.path().join("same.wpilog");
+    common::fixture(&path, false);
+    let first = library.import(&path, &a, &c).unwrap();
+    let before = library.discover("sources", Some(&a), &c).unwrap().rows;
+    let choice = library.import(&path, &b, &c).unwrap_err();
+    assert_eq!(choice.code, "required_choice");
+    assert_eq!(
+        choice.details.unwrap()["owners"],
+        serde_json::json!([{"robot_id": a, "source_id": first.source_id}])
+    );
+    // A writer can proceed immediately after unresolved choice.
+    let second = library
+        .import_with_options(
+            &path,
+            &b,
+            ImportOptions {
+                allow_additional_robot: true,
+            },
+            &c,
+        )
+        .unwrap();
+    assert_ne!(first.source_id, second.source_id);
+    assert_eq!(
+        library.discover("sources", Some(&a), &c).unwrap().rows,
+        before
+    );
+    for (robot, source) in [(&a, &first.source_id), (&b, &second.source_id)] {
+        let retry = library.import(&path, robot, &c).unwrap();
+        assert_eq!(&retry.source_id, source);
+        assert_eq!(retry.status, "duplicate_skipped");
+    }
+    let third = library.create_robot("C", 2026, None, &c).unwrap();
+    assert_eq!(
+        library
+            .import(&path, &third, &c)
+            .unwrap_err()
+            .details
+            .unwrap()["owners"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn batch_cancellation_and_injected_disk_full_preserve_commits() {
+    use hawk_scope::core::{
+        Error,
+        import::{ImportFileOutcome, ImportOptions, ImportPhase},
+    };
+    for disk_full in [false, true] {
+        let (dir, library, robot) = common::setup();
+        let a = dir.path().join("a.wpilog");
+        let b = dir.path().join("b.wpilog");
+        common::fixture(&a, false);
+        common::fixture(&b, true);
+        let paths = vec![a.clone(), b.clone(), b];
+        let c = Control::default();
+        let batch = library.import_batch_with_progress(
+            &paths,
+            &robot,
+            ImportOptions::default(),
+            &c,
+            |index, phase| {
+                if index == 1 && phase == ImportPhase::BeforeCommit {
+                    if disk_full {
+                        // Inject an OS-classified storage error at the transaction boundary;
+                        // this does not claim to exhaust the actual volume.
+                        return Err(Error::from(std::io::Error::from(
+                            std::io::ErrorKind::StorageFull,
+                        )));
+                    }
+                    c.cancel();
+                }
+                Ok(())
+            },
+        );
+        assert!(!batch.complete);
+        let ImportFileOutcome::Completed { data } = &batch.files[0].outcome else {
+            panic!("first file must commit")
+        };
+        let ImportFileOutcome::Failed { error } = &batch.files[1].outcome else {
+            panic!("second file must fail")
+        };
+        assert_eq!(
+            error.code,
+            if disk_full { "disk_full" } else { "cancelled" }
+        );
+        assert!(matches!(
+            batch.files[2].outcome,
+            ImportFileOutcome::NotAttempted { .. }
+        ));
+        let reopened = Library::open(dir.path()).unwrap();
+        let fresh = Control::default();
+        assert_eq!(
+            reopened
+                .discover("sources", None, &fresh)
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        assert_eq!(
+            std::fs::read(
+                dir.path()
+                    .join(format!("originals/{}.wpilog", data.source_id))
+            )
+            .unwrap(),
+            std::fs::read(a).unwrap()
+        );
+        assert_eq!(
+            reopened
+                .query(
+                    &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                    Limits::default(),
+                    &fresh
+                )
+                .unwrap()
+                .rows[0][0],
+            "6"
+        );
+        let retry = reopened.import_batch(&paths, &robot, ImportOptions::default(), &fresh);
+        assert!(retry.complete);
+        let statuses: Vec<_> = retry
+            .files
+            .iter()
+            .map(|file| match &file.outcome {
+                ImportFileOutcome::Completed { data } => data.status.as_str(),
+                _ => panic!("retry failed"),
+            })
+            .collect();
+        assert_eq!(
+            statuses,
+            ["duplicate_skipped", "imported", "duplicate_skipped"]
+        );
+    }
+}

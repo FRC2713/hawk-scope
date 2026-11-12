@@ -257,3 +257,85 @@ fn simultaneous_identical_imports_publish_once() {
         1
     );
 }
+
+#[test]
+fn simultaneous_distinct_and_additional_robot_publications_preserve_snapshot() {
+    let (dir, library, a) = common::setup();
+    let c = Control::default();
+    let b = library.create_robot("B", 2026, None, &c).unwrap();
+    let shared = dir.path().join("shared.wpilog");
+    let distinct = dir.path().join("distinct.wpilog");
+    common::fixture(&shared, false);
+    common::fixture(&distinct, true);
+    let original = library.import(&shared, &a, &c).unwrap();
+    let snapshot = library.snapshot(&c).unwrap();
+    let sql = format!("SELECT * FROM memory.raw.robot_{a} ORDER BY _hs_source_sequence");
+    let before = snapshot.execute(&sql, Limits::default(), &c).unwrap().rows;
+    // Start contenders while holding the writer gate; release it after all spawn.
+    let gate = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.path().join("writer.lock"))
+        .unwrap();
+    gate.lock_exclusive().unwrap();
+    let spawn = |robot: &str, path: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["import", "--robot", robot, "--allow-additional-robot"])
+            .arg(path)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let children = [
+        spawn(&b, &shared),
+        spawn(&b, &shared),
+        spawn(&a, &distinct),
+        spawn(&b, &distinct),
+    ];
+    FileExt::unlock(&gate).unwrap();
+    let mut statuses = Vec::new();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        statuses.push(value["data"]["status"].as_str().unwrap().to_owned());
+    }
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        ["duplicate_skipped", "imported", "imported", "imported"]
+    );
+    assert_eq!(
+        snapshot.execute(&sql, Limits::default(), &c).unwrap().rows,
+        before
+    );
+    assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 4);
+    assert_complete_source(
+        &library,
+        &a,
+        &original.source_id,
+        &std::fs::read(&shared).unwrap(),
+        false,
+        0,
+    );
+    for robot in [&a, &b] {
+        for (path, changed) in [(&shared, false), (&distinct, true)] {
+            let retry = library.import(path, robot, &c).unwrap();
+            assert_eq!(retry.status, "duplicate_skipped");
+            assert_complete_source(
+                &library,
+                robot,
+                &retry.source_id,
+                &std::fs::read(path).unwrap(),
+                changed,
+                0,
+            );
+        }
+    }
+}

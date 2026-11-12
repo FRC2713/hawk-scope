@@ -250,3 +250,60 @@ fn cli_bounds_sql_input_and_waits_cancellably() {
         "invalid_arguments"
     );
 }
+
+#[test]
+fn cli_mixed_batch_and_explicit_additional_robot() {
+    let (dir, library, a) = common::setup();
+    let c = Default::default();
+    let b = library.create_robot("B", 2026, None, &c).unwrap();
+    let shared = dir.path().join("shared.wpilog");
+    let fresh = dir.path().join("fresh.wpilog");
+    let invalid = dir.path().join("invalid.wpilog");
+    common::fixture(&shared, false);
+    common::fixture(&fresh, true);
+    std::fs::write(&invalid, b"invalid").unwrap();
+    library.import(&shared, &a, &c).unwrap();
+    let run = |extra: &[&str], paths: &[&std::path::Path]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["import", "--robot", &b])
+            .args(extra)
+            .args(paths)
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        )
+    };
+    let paths = [
+        fresh.as_path(),
+        invalid.as_path(),
+        fresh.as_path(),
+        shared.as_path(),
+    ];
+    let (code, result) = run(&[], &paths);
+    assert_eq!(code, Some(1));
+    assert_eq!(result["error"]["code"], "batch_incomplete");
+    let files = &result["error"]["details"]["files"];
+    assert_eq!(files[0]["data"]["status"], "imported");
+    assert_eq!(files[1]["error"]["code"], "decode");
+    assert_eq!(files[2]["data"]["status"], "duplicate_skipped");
+    assert_eq!(files[3]["error"]["code"], "required_choice");
+    let (_, retry) = run(&[], &paths);
+    assert_eq!(
+        retry["error"]["details"]["files"][0]["data"]["source_id"],
+        files[0]["data"]["source_id"]
+    );
+    assert_eq!(
+        retry["error"]["details"]["files"][0]["data"]["status"],
+        "duplicate_skipped"
+    );
+    let (code, allowed) = run(&["--allow-additional-robot"], &[shared.as_path()]);
+    assert_eq!(code, Some(0));
+    let (code, retry) = run(&[], &[shared.as_path()]);
+    assert_eq!(code, Some(0));
+    assert_eq!(retry["data"]["source_id"], allowed["data"]["source_id"]);
+    assert_eq!(retry["data"]["status"], "duplicate_skipped");
+}
