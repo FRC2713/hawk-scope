@@ -137,6 +137,10 @@ struct Intake {
     path: Option<PathBuf>,
     robot: String,
     attempt_robot: String,
+    destination_mode: u8,
+    session_name: String,
+    session_id: String,
+    evidence: Option<serde_json::Value>,
     outcome: Option<Result<ImportOutcome>>,
     running: bool,
     creating: bool,
@@ -250,8 +254,15 @@ impl Desktop {
             return;
         }
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("WPILog", &["wpilog"])
+            .add_filter("Robot logs", &["wpilog", "hoot"])
             .pick_file()
+        {
+            self.set_import(path);
+        }
+    }
+    fn pick_run(&mut self) {
+        if self.mutation.is_none()
+            && let Some(path) = rfd::FileDialog::new().pick_folder()
         {
             self.set_import(path);
         }
@@ -264,6 +275,13 @@ impl Desktop {
         }
         self.intake = Intake {
             visible: true,
+            evidence: crate::core::import::is_hoot(&path)
+                .then(|| crate::core::import::hoot_evidence(&path)),
+            session_name: path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             path: Some(path),
             robot: self
                 .catalog
@@ -351,6 +369,7 @@ impl Desktop {
                     if self.intake.running {
                         self.intake.running = false;
                         self.intake.outcome = Some(Err(error));
+                        self.reload(); // A batch can retain earlier committed files.
                     } else {
                         self.intake.create_error = Some(error);
                     }
@@ -382,6 +401,16 @@ impl Desktop {
                 ui.selectable_value(&mut self.view, View::Sql, "SQL");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("More", |ui| {
+                        if ui
+                            .add_enabled(
+                                self.mutation.is_none(),
+                                egui::Button::new("Import Hoot run..."),
+                            )
+                            .clicked()
+                        {
+                            self.pick_run();
+                            ui.close();
+                        }
                         if ui.button("Library details…").clicked() {
                             self.library_details = true;
                             ui.close();

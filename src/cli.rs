@@ -26,7 +26,7 @@ enum Command {
         command: RobotCommand,
     },
     Catalog {
-        #[arg(value_parser=["robots","sessions","recordings","sources","fields"])]
+        #[arg(value_parser=["robots","sessions","recordings","sources","fields","source_provenance"])]
         kind: String,
         #[arg(long)]
         robot: Option<String>,
@@ -40,7 +40,14 @@ enum Command {
         robot: String,
         #[arg(long)]
         allow_additional_robot: bool,
-        #[arg(required = true, num_args = 1..)]
+        /// Explicit native run directory (all descendant .hoot files).
+        #[arg(long, conflicts_with = "paths")]
+        run_directory: Option<PathBuf>,
+        #[arg(long, conflicts_with = "session")]
+        new_session: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(required_unless_present = "run_directory", num_args = 1..)]
         paths: Vec<PathBuf>,
     },
     Query {
@@ -154,14 +161,55 @@ pub fn run() -> i32 {
                 robot,
                 paths,
                 allow_additional_robot,
+                run_directory,
+                new_session,
+                session,
             } => {
                 let options = hawk_scope::core::import::ImportOptions {
                     allow_additional_robot,
                 };
-                if paths.len() == 1 {
+                let paths = if let Some(directory) = &run_directory {
+                    hawk_scope::core::import::run_files(directory)?
+                } else {
+                    paths
+                };
+                let destination = new_session
+                    .map(
+                        |label| hawk_scope::core::import::ImportDestination::CreateSession {
+                            label,
+                        },
+                    )
+                    .or_else(|| {
+                        session.map(|session_id| {
+                            hawk_scope::core::import::ImportDestination::AttachSession {
+                                session_id,
+                            }
+                        })
+                    });
+                if run_directory.is_some() && destination.is_none() {
+                    return Err(Error::new(
+                        "destination_required",
+                        "Choose --new-session NAME or --session ID for this run",
+                    ));
+                }
+                if paths.len() == 1 && destination.is_none() {
                     value(library.import_with_options(&paths[0], &robot, options, &control)?)
                 } else {
-                    let batch = library.import_batch(&paths, &robot, options, &control);
+                    let batch = if let Some(destination) = destination {
+                        library.import_selection_with_progress(
+                            &paths,
+                            &robot,
+                            options,
+                            &hawk_scope::core::import::ImportSelection {
+                                destination,
+                                run_directory,
+                            },
+                            &control,
+                            |_, _| Ok(()),
+                        )?
+                    } else {
+                        library.import_batch(&paths, &robot, options, &control)
+                    };
                     if batch.complete {
                         value(batch)
                     } else {

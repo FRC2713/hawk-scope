@@ -73,6 +73,10 @@ def main():
     for path in crt_files:
         shutil.copy2(path, output / path.name)
     shutil.copy2(ROOT / "README.md", output / "README.md")
+    notices = output / "licenses" / "hoot-reader"
+    notices.mkdir(parents=True)
+    for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
+        shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
     (output / "docs").mkdir()
     for name in ["runtime-baseline.md", "desktop-redesign-verification.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)

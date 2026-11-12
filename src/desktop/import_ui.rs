@@ -49,6 +49,15 @@ impl Desktop {
         }
         egui::CollapsingHeader::new("File details").show(ui, |ui| {
             copy_value(ui, "Original path", &path.display().to_string());
+            if let Some(evidence) = &self.intake.evidence {
+                if let Some(header) = evidence.get("header_evidence").filter(|h| !h.is_null()) {
+                    ui.label(format!(
+                        "Bus: {} | Header start: {} Unix seconds (provenance only)",
+                        header["source"].as_str().unwrap_or_default(),
+                        header["start_time_unix_seconds"]
+                    ));
+                }
+            }
         });
         let succeeded = self.intake.outcome.as_ref().is_some_and(Result::is_ok);
         if succeeded {
@@ -82,6 +91,28 @@ impl Desktop {
                         });
                 });
             });
+            ui.add_enabled_ui(self.mutation.is_none(), |ui| {
+                ui.label("Session destination");
+                egui::ComboBox::from_id_salt("import_destination")
+                    .selected_text(match self.intake.destination_mode { 1 => "Create session", 2 => "Attach to session", _ => "Choose destination (required for Hoot)" })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.intake.destination_mode, 0, "WPILog automatic / unresolved Hoot");
+                        ui.selectable_value(&mut self.intake.destination_mode, 1, "Create session");
+                        ui.selectable_value(&mut self.intake.destination_mode, 2, "Attach to session");
+                    });
+                if self.intake.destination_mode == 1 { ui.text_edit_singleline(&mut self.intake.session_name); }
+                if self.intake.destination_mode == 2 {
+                    egui::ComboBox::from_id_salt("import_session")
+                        .selected_text(self.catalog.session(&self.intake.session_id).map(|s| s.title()).unwrap_or_else(|| "Choose session".into()))
+                        .show_ui(ui, |ui| {
+                            for session in self.catalog.sessions.iter().filter(|s| s.robot == self.intake.robot) {
+                                ui.selectable_value(&mut self.intake.session_id, session.id.clone(), session.title());
+                            }
+                        });
+                }
+                if path.is_dir() { ui.label("Declared run: Hoot bus files share one recording. Attaching another run creates a separate recording."); }
+                else if crate::core::import::is_hoot(&path) { ui.weak("Suggested session name comes from the filename. Confirm create or attach; clocks are not aligned."); }
+            });
             if self.intake.creating {
                 self.robot_form(ui);
             } else if !self.intake.running {
@@ -111,17 +142,26 @@ impl Desktop {
         if self.intake.creating {
             return;
         }
-        let ready = path.is_file()
-            && path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("wpilog"));
+        let ready = path.is_dir()
+            || (path.is_file()
+                && path.extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("wpilog") || e.eq_ignore_ascii_case("hoot")
+                }));
+        let destination_ready = match self.intake.destination_mode {
+            1 => !self.intake.session_name.trim().is_empty(),
+            2 => self
+                .catalog
+                .session(&self.intake.session_id)
+                .is_some_and(|s| s.robot == self.intake.robot),
+            _ => !path.is_dir() && !crate::core::import::is_hoot(&path),
+        };
         if !ready && !succeeded {
             ui.colored_label(
                 ui.visuals().error_fg_color,
                 if !path.is_file() {
                     "File unavailable. Choose another file."
                 } else {
-                    "Choose a .wpilog file."
+                    "Choose a .wpilog or .hoot file, or a Hoot run directory."
                 },
             );
         }
@@ -140,6 +180,7 @@ impl Desktop {
                 if ui
                     .add_enabled(
                         ready
+                            && destination_ready
                             && self.catalog.robot(&self.intake.robot).is_some()
                             && self.mutation.is_none(),
                         egui::Button::new(label),
@@ -152,7 +193,7 @@ impl Desktop {
             if self.additional_robot_choice()
                 && ui
                     .add_enabled(
-                        ready && self.mutation.is_none(),
+                        ready && destination_ready && self.mutation.is_none(),
                         egui::Button::new("Import under this robot too"),
                     )
                     .clicked()
@@ -167,6 +208,15 @@ impl Desktop {
                 .clicked()
             {
                 self.pick_import();
+            }
+            if ui
+                .add_enabled(
+                    self.mutation.is_none(),
+                    egui::Button::new("Choose run directory..."),
+                )
+                .clicked()
+            {
+                self.pick_run();
             }
             if ui
                 .button(if succeeded || indeterminate {
@@ -196,17 +246,69 @@ impl Desktop {
         self.intake.attempt_robot = robot.clone();
         self.intake.running = true;
         self.intake.outcome = None;
+        let destination = match self.intake.destination_mode {
+            1 => Some(crate::core::import::ImportDestination::CreateSession {
+                label: self.intake.session_name.clone(),
+            }),
+            2 => Some(crate::core::import::ImportDestination::AttachSession {
+                session_id: self.intake.session_id.clone(),
+            }),
+            _ => None,
+        };
         self.mutation = Some(Job::start(1800, move |control| {
-            library
-                .import_with_options(
-                    &path,
+            let options = crate::core::import::ImportOptions {
+                allow_additional_robot,
+            };
+            if let Some(destination) = destination {
+                let run_directory = path.is_dir().then(|| path.clone());
+                let inputs = if path.is_dir() {
+                    crate::core::import::run_files(&path)?
+                } else {
+                    vec![path]
+                };
+                let batch = library.import_selection_with_progress(
+                    &inputs,
                     &robot,
-                    crate::core::import::ImportOptions {
-                        allow_additional_robot,
+                    options,
+                    &crate::core::import::ImportSelection {
+                        destination,
+                        run_directory,
                     },
                     &control,
-                )
-                .map(Mutation::Imported)
+                    |_, _| Ok(()),
+                )?;
+                if !batch.complete {
+                    return Err(incomplete_batch_error(batch));
+                }
+                let mut outcomes: Vec<_> = batch
+                    .files
+                    .into_iter()
+                    .filter_map(|f| match f.outcome {
+                        crate::core::import::ImportFileOutcome::Completed { data } => Some(data),
+                        _ => None,
+                    })
+                    .collect();
+                // Open a newly committed source's session if a run mixed duplicates
+                // and new files, and report all newly imported observations.
+                outcomes.sort_by_key(|data| data.status == "duplicate_skipped");
+                let observations = outcomes
+                    .iter()
+                    .filter(|data| data.status == "imported")
+                    .map(|data| data.observations)
+                    .sum();
+                let mut outcome = outcomes
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| Error::new("invalid_arguments", "No files selected"))?;
+                if outcome.status == "imported" {
+                    outcome.observations = observations;
+                }
+                Ok(Mutation::Imported(outcome))
+            } else {
+                library
+                    .import_with_options(&path, &robot, options, &control)
+                    .map(Mutation::Imported)
+            }
         }));
     }
 
@@ -260,6 +362,23 @@ impl Desktop {
                             "Attempted for {}",
                             self.catalog.robot_label(&self.intake.attempt_robot)
                         ));
+                    }
+                    if let Some(files) = error.details.as_ref().and_then(|d| d["files"].as_array())
+                    {
+                        egui::CollapsingHeader::new("Per-file results")
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                for file in files {
+                                    ui.label(format!(
+                                        "{}: {}",
+                                        file["path"].as_str().unwrap_or_default(),
+                                        file["status"].as_str().unwrap_or_default()
+                                    ));
+                                    if let Some(message) = file["error"]["message"].as_str() {
+                                        ui.label(message);
+                                    }
+                                }
+                            });
                     }
                     let title = import_status(error);
                     if error.code == "required_choice" {
@@ -383,6 +502,45 @@ impl Desktop {
                 .map(Mutation::Created)
         }));
     }
+}
+fn incomplete_batch_error(batch: crate::core::import::ImportBatchOutcome) -> Error {
+    use crate::core::import::ImportFileOutcome;
+    let errors: Vec<_> = batch
+        .files
+        .iter()
+        .filter_map(|file| match &file.outcome {
+            ImportFileOutcome::Failed { error } | ImportFileOutcome::NotAttempted { error } => {
+                Some(error)
+            }
+            _ => None,
+        })
+        .collect();
+    // A stopped/uncertain batch must not offer an ownership retry. Otherwise
+    // ownership is actionable even when an earlier file failed to decode.
+    let priority = |error: &&Error| match error.code.as_str() {
+        "indeterminate" => 0,
+        "cancelled" | "timeout" | "disk_full" => 1,
+        "required_choice" => 2,
+        _ => 3,
+    };
+    let mut error = errors
+        .iter()
+        .copied()
+        .min_by_key(priority)
+        .cloned()
+        .unwrap_or_else(|| Error::new("batch_incomplete", "No files imported"));
+    let mut owners = Vec::new();
+    for error in errors.iter().filter(|e| e.code == "required_choice") {
+        if let Some(values) = error.details.as_ref().and_then(|d| d["owners"].as_array()) {
+            for owner in values {
+                if !owners.contains(owner) {
+                    owners.push(owner.clone());
+                }
+            }
+        }
+    }
+    error.details = Some(serde_json::json!({"files": batch.files, "owners": owners}));
+    error
 }
 fn import_status(error: &Error) -> &'static str {
     match error.code.as_str() {
@@ -512,5 +670,88 @@ mod tests {
         );
         assert!(app.intake.creating);
         assert!(app.intake.create_error.is_some());
+    }
+    #[test]
+    fn hoot_destination_controls_and_header_evidence_render() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rio.hoot");
+        std::fs::write(
+            &path,
+            include_bytes!("../../tests/fixtures/synthetic-two-double.hoot"),
+        )
+        .unwrap();
+        let mut app = Desktop::new(Library::open(directory.path()).unwrap());
+        app.catalog_job = None;
+        app.set_import(path);
+        assert_eq!(app.intake.destination_mode, 0);
+        assert!(app.intake.evidence.is_some());
+        let text = super::super::tests::rendered_text(|ui| app.import_content(ui));
+        assert!(text.contains("Session destination"));
+        assert!(text.contains("Choose destination"));
+        assert!(text.contains("Choose run directory"));
+        app.intake.destination_mode = 1;
+        let text = super::super::tests::rendered_text(|ui| app.import_content(ui));
+        assert!(text.contains("Create session"));
+    }
+    #[test]
+    fn incomplete_run_keeps_ownership_choice_without_masking_stop_errors() {
+        use crate::core::import::{ImportBatchOutcome, ImportFileOutcome, ImportFileResult};
+        let batch = |codes: &[&str]| {
+            ImportBatchOutcome {
+            complete: false,
+            files: codes.iter().enumerate().map(|(index, code)| {
+                let mut error = Error::new(code, format!("file {index}"));
+                if *code == "required_choice" { error.details = Some(serde_json::json!({"owners": [{"robot_id": "owner", "source_id": "source"}]})); }
+                ImportFileResult { path: format!("{index}.hoot").into(), outcome: ImportFileOutcome::Failed { error } }
+            }).collect(),
+        }
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = Desktop::new(Library::open(directory.path()).unwrap());
+        app.catalog_job = None;
+        app.set_import("run".into());
+        app.intake.robot = "destination".into();
+        app.intake.attempt_robot = "destination".into();
+        for codes in [["decode", "required_choice"], ["required_choice", "decode"]] {
+            let error = incomplete_batch_error(batch(&codes));
+            assert_eq!(error.code, "required_choice");
+            assert_eq!(
+                error.details.as_ref().unwrap()["files"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                2
+            );
+            assert_eq!(
+                error.details.as_ref().unwrap()["owners"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            app.intake.outcome = Some(Err(error));
+            assert!(app.additional_robot_choice());
+            let text = super::super::tests::rendered_text(|ui| app.import_content(ui));
+            assert!(text.contains("Import under this robot too"));
+            assert!(text.contains("file 0"));
+            assert!(text.contains("file 1"));
+        }
+        for stop in ["indeterminate", "cancelled", "timeout", "disk_full"] {
+            let error = incomplete_batch_error(batch(&["decode", "required_choice", stop]));
+            assert_eq!(error.code, stop);
+            assert_eq!(
+                error.details.as_ref().unwrap()["owners"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            app.intake.outcome = Some(Err(error));
+            assert!(!app.additional_robot_choice());
+            if stop == "indeterminate" {
+                let text = super::super::tests::rendered_text(|ui| app.import_content(ui));
+                assert!(!text.contains("Retry import"));
+            }
+        }
     }
 }

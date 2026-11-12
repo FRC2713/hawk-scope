@@ -8,6 +8,7 @@ default = []
 desktop = ["dep:eframe", "dep:egui_extras", "dep:rfd"]
 
 [dependencies]
+hoot-reader = { path = "vendor/hoot-reader" }
 duckdb = { version = "=1.20000.1", features = ["bundled", "parquet"] }
 wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "fb2a65bae3a825692f5dfb43dd1f102385208977" }
 serde = { version = "1", features = ["derive"] }

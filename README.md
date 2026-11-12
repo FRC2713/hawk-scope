@@ -66,3 +66,26 @@ Development verification policy: Windows x64 is the incremental acceptance targe
 CI runs Windows on pushes and pull requests. For release preparation, manually dispatch `Native catalog builds` with `all_platforms` enabled to run the full supported matrix.
 
 Imports accept multiple paths: `hawk-scope --library PATH import --robot ROBOT_ID first.wpilog second.wpilog`. Files run in argument order with independent atomic publication. Single-file envelopes are unchanged. A successful batch returns `data: {complete: true, files: [...]}`. Each file has a display `path` (non-Unicode characters are replaced; array order identifies inputs) and `status`: `completed` with `data` (the imported/duplicate result), `failed` with `error`, or `not_attempted` with the stopping error. Mixed batches exit 1 with `error.code: batch_incomplete` and the complete ordered batch in `error.details`; cancellation exits 130 with `error.code: cancelled` and the same details. Ordinary file failures and unresolved choices do not stop later files. Cancellation, timeout, disk exhaustion (`disk_full`), and indeterminate publication stop further attempts. Committed successes are retained; retrying the same batch skips those sources. Commit acknowledgement failures are checked against the durable source marker; unavailable reconciliation remains `indeterminate`. Concurrent attempts prepare independently and serialize final identity checks and publication; held reader snapshots retain their original rows.
+
+
+### Hoot intake and recording boundaries
+
+Hoot decoding is built in: the raw reader is vendored from `hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984`, MIT OR Apache-2.0. See `vendor/hoot-reader/UPSTREAM.md`; packages include its licenses/notices. `runtime` reports both decoder identities.
+
+Choose a destination explicitly for Hoot:
+
+```powershell
+hawk-scope --library ./library import --robot ROBOT_ID --new-session "Match 48" --run-directory ./run-a
+hawk-scope --library ./library import --robot ROBOT_ID --session SESSION_ID --run-directory ./replay-b
+hawk-scope --library ./library import --robot ROBOT_ID --new-session "Practice" ./rio.hoot
+```
+
+In desktop, use Import log for `.hoot` or `.wpilog`, or More > Import Hoot run for a directory. Choose Create session or Attach to session; only sessions belonging to the chosen robot are accepted. Filename and Hoot header time are evidence for the human choice, never automatic match association.
+
+An explicitly selected run directory groups its descendant Hoot bus files into one recording. Separate run imports attached to the same session retain separate recording IDs. Loose files each receive their own recording; their parent directories do not establish runs. Grouping does not align clocks: `_hs_source_time_us` remains the decoded recording timestamp, while header Unix seconds remain separate provenance.
+
+Original bytes are retained. Query `catalog.source_provenance` for run directory, relative path, bus, header JSON and schema/unsupported-frame/recovered-tail diagnostics. Field metadata retains the full signal definition, including support status. HootReader raw updates preserve timestamp collisions, values, declared types and multiplicity. Order queries by `_hs_source_sequence` within a source; SQL without ORDER BY promises no ordering. Raw payloads use BLOB/base64, not lossy text. Unsupported records and recovered tails limit completeness; supported observations do not imply complete CAN decoding.
+
+Deduplication remains robot-scoped. Retry preserves committed sources; `--allow-additional-robot` explicitly permits identical bytes under another robot. Batch errors contain per-file outcomes, so inspect committed successes before retrying. Empty failed or duplicate attempts do not create successful recording rows.
+
+Fast verification uses tiny synthetic fixtures, including all value families and over 8192 colliding updates. The optional `small_real_hoot_matches_raw_reader` test compares one 81,920-byte Q48 rio fixture with the pinned raw reader. Constructed run layouts validate grouping but are not intact native/replay captures. Large-log, intact-native/replay provenance and cross-platform package acceptance remain follow-up checks.

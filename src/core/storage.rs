@@ -116,6 +116,7 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.controls (source_id VARCHAR, record_sequence BIGINT, source_time_us BIGINT, payload BLOB);
  COMMIT;")?;
         let n: i64 = conn.query_row("SELECT count(*) FROM catalog.library", [], |r| r.get(0))?;
@@ -170,7 +171,7 @@ impl Library {
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(
-            serde_json::json!({"duckdb":duckdb,"sqlite_version":"3.54.1","sqlite_source_id":sqlite,"journal_mode":"wal","decoder":super::import::DECODER,"extensions":extensions,"package":serde_json::from_slice::<serde_json::Value>(&std::fs::read(runtime_dir()?.join("manifest.json"))?).map_err(|e|Error::new("runtime_manifest",e))?}),
+            serde_json::json!({"duckdb":duckdb,"sqlite_version":"3.54.1","sqlite_source_id":sqlite,"journal_mode":"wal","decoder":super::import::DECODER,"decoders":[super::import::DECODER,super::import::HOOT_DECODER],"extensions":extensions,"package":serde_json::from_slice::<serde_json::Value>(&std::fs::read(runtime_dir()?.join("manifest.json"))?).map_err(|e|Error::new("runtime_manifest",e))?}),
         )
     }
     pub fn discover(
@@ -179,10 +180,19 @@ impl Library {
         robot: Option<&str>,
         c: &Control,
     ) -> Result<query::QueryResult> {
-        if !["robots", "sessions", "recordings", "sources", "fields"].contains(&kind) {
+        if ![
+            "robots",
+            "sessions",
+            "recordings",
+            "sources",
+            "fields",
+            "source_provenance",
+        ]
+        .contains(&kind)
+        {
             return Err(Error::new(
                 "invalid_arguments",
-                "Expected robots, sessions, recordings, sources, or fields",
+                "Expected robots, sessions, recordings, sources, fields, or source_provenance",
             ));
         }
         if let Some(robot_id) = robot {

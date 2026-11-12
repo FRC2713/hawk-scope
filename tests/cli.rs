@@ -307,3 +307,41 @@ fn cli_mixed_batch_and_explicit_additional_robot() {
     assert_eq!(retry["data"]["source_id"], allowed["data"]["source_id"]);
     assert_eq!(retry["data"]["status"], "duplicate_skipped");
 }
+
+#[test]
+fn cli_hoot_requires_destination_and_accepts_declared_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let run = directory.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    let input = run.join("rio.hoot");
+    std::fs::write(&input, include_bytes!("fixtures/synthetic-two-double.hoot")).unwrap();
+    let command = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(directory.path().join("library"))
+            .args(args)
+            .output()
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status, value)
+    };
+    let (_, created) = command(&["robot", "create", "--name", "Hoot", "--season", "2026"]);
+    let robot = created["data"]["robot_id"].as_str().unwrap();
+    let (status, missing) = command(&["import", "--robot", robot, input.to_str().unwrap()]);
+    assert!(!status.success());
+    assert_eq!(missing["error"]["code"], "destination_required");
+    assert!(missing["error"]["details"]["header_evidence"].is_object());
+    let (status, imported) = command(&[
+        "import",
+        "--robot",
+        robot,
+        "--new-session",
+        "Practice",
+        "--run-directory",
+        run.to_str().unwrap(),
+    ]);
+    assert!(status.success(), "{imported}");
+    assert_eq!(imported["data"]["complete"], true);
+    let (_, provenance) = command(&["catalog", "source_provenance", "--robot", robot]);
+    assert_eq!(provenance["data"]["rows"].as_array().unwrap().len(), 1);
+}
