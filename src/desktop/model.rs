@@ -25,6 +25,8 @@ pub struct Session {
     pub number: String,
     pub match_type: String,
     pub name: String,
+    pub tags: Vec<String>,
+    pub explicit_name: bool,
 }
 impl Session {
     pub fn title(&self) -> String {
@@ -35,6 +37,8 @@ impl Session {
                 _ => "Match",
             };
             format!("{kind} {}", self.number)
+        } else if self.explicit_name {
+            self.name.clone()
         } else {
             self.name
                 .strip_suffix(".wpilog")
@@ -61,6 +65,7 @@ pub struct Source {
     pub observations: String,
     pub hash: String,
     pub decoder: String,
+    pub provenance: Vec<(String, String)>,
 }
 impl Source {
     pub fn filename(&self) -> &str {
@@ -121,28 +126,71 @@ impl Catalog {
                     team: text(&r[3]),
                 })
                 .collect();
-        let session_rows = read(
-            "SELECT id, robot_id, kind, event, match_number, match_type, name
-             FROM catalog.sessions ORDER BY modified_sequence DESC",
+        let metadata = read(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name IN ('practice_metadata','source_provenance')",
         )?;
+        let session_rows = read(&format!(
+            "{} ORDER BY s.modified_sequence DESC",
+            crate::core::storage::sessions_selection(
+                metadata
+                    .rows
+                    .iter()
+                    .any(|row| row[0] == "practice_metadata")
+            )
+        ))?;
         let sessions = session_rows
             .rows
             .into_iter()
-            .map(|row| Session {
-                id: text(&row[0]),
-                robot: text(&row[1]),
-                kind: text(&row[2]),
-                event: text(&row[3]),
-                number: text(&row[4]),
-                match_type: text(&row[5]),
-                name: text(&row[6]),
+            .map(|row| -> Result<Session> {
+                Ok(Session {
+                    id: text(&row[0]),
+                    robot: text(&row[1]),
+                    kind: text(&row[2]),
+                    event: text(&row[3]),
+                    number: text(&row[4]),
+                    match_type: text(&row[5]),
+                    name: text(&row[6]),
+                    tags: serde_json::from_str(row[8].as_str().unwrap_or("[]"))
+                        .map_err(|e| Error::new("catalog_metadata", e))?,
+                    explicit_name: row[9].as_bool().unwrap_or(false),
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
         let source_rows = read(
             "SELECT s.id, r.session_id, s.recording_id, s.original_path,
-                    s.retained_path, s.byte_length, s.observations, s.sha256, s.decoder
+                    s.retained_path, s.byte_length, s.observations, s.sha256, s.decoder,
+                    s.format_version, s.revision, s.modified_sequence, s.publication_token
              FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id",
         )?;
+        let provenance = if metadata
+            .rows
+            .iter()
+            .any(|row| row[0] == "source_provenance")
+        {
+            read("SELECT source_id, format, run_directory, relative_path, bus, header_json, diagnostics_json FROM catalog.source_provenance")?.rows
+        } else {
+            Vec::new()
+        };
+        let provenance: std::collections::HashMap<_, Vec<(String, String)>> = provenance
+            .into_iter()
+            .map(|row| {
+                (
+                    text(&row[0]),
+                    [
+                        "Source format",
+                        "Run directory",
+                        "Run relative path",
+                        "Bus",
+                        "Recorded header",
+                        "Decode diagnostics",
+                    ]
+                    .into_iter()
+                    .zip(row.iter().skip(1))
+                    .map(|(label, value)| (label.to_owned(), text(value)))
+                    .collect(),
+                )
+            })
+            .collect();
         let sources = source_rows
             .rows
             .into_iter()
@@ -156,6 +204,23 @@ impl Catalog {
                 observations: text(&row[6]),
                 hash: text(&row[7]),
                 decoder: text(&row[8]),
+                provenance: [
+                    "Format version",
+                    "Source revision",
+                    "Modified sequence",
+                    "Publication token",
+                ]
+                .into_iter()
+                .zip(row.iter().skip(9))
+                .map(|(label, value)| (label.to_owned(), text(value)))
+                .chain(
+                    provenance
+                        .get(&text(&row[0]))
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                )
+                .collect(),
             })
             .collect();
         let field_rows = read(
@@ -217,19 +282,30 @@ impl Catalog {
         }
     }
     pub fn matching_sessions(&self, search: &str) -> Vec<&Session> {
-        let search = search.trim().to_lowercase();
         self.sessions
             .iter()
             .filter(|session| {
-                format!(
-                    "{} {} {} {}",
-                    self.robot_label(&session.robot),
-                    session.title(),
-                    session.event,
-                    session.name
+                let robot = self.robot(&session.robot);
+                let robot_text = robot
+                    .map(|r| {
+                        vec![
+                            r.id.clone(),
+                            r.name.clone(),
+                            r.season.clone(),
+                            r.team.clone(),
+                        ]
+                    })
+                    .unwrap_or_default();
+                crate::core::storage::session_matches(
+                    search,
+                    &robot_text,
+                    &session.kind,
+                    &session.event,
+                    &session.number,
+                    &session.match_type,
+                    &session.name,
+                    &session.tags,
                 )
-                .to_lowercase()
-                .contains(&search)
             })
             .collect()
     }

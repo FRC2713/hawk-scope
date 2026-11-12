@@ -1,5 +1,6 @@
 mod catalog;
 mod import_ui;
+mod library_ui;
 mod model;
 mod query_ui;
 
@@ -158,6 +159,14 @@ struct Intake {
     create_error: Option<Error>,
 }
 
+#[derive(Default)]
+struct PracticeDraft {
+    dirty: bool,
+    name: String,
+    tags: String,
+    error: Option<Error>,
+}
+
 struct Desktop {
     library: Library,
     catalog: Catalog,
@@ -180,6 +189,15 @@ struct Desktop {
     intake: Intake,
     retired_reviews: Vec<Job<ImportBatchReview>>,
     library_details: bool,
+    practice_drafts: std::collections::HashMap<String, PracticeDraft>,
+    practice_job: Option<Job<String>>,
+    practice_saving: Option<String>,
+    practice_saved: Option<String>,
+    storage_job: Option<Job<crate::core::storage::ManagedStorage>>,
+    storage_result: Option<Result<crate::core::storage::ManagedStorage>>,
+    folder_job: Option<Job<()>>,
+    folder_result: Option<Result<()>>,
+    folder_opener: fn(&std::path::Path, &Control) -> Result<()>,
     closing: bool,
     confirm_exit: bool,
     notice: Option<String>,
@@ -211,6 +229,15 @@ impl Desktop {
             intake: Intake::default(),
             retired_reviews: Vec::new(),
             library_details: false,
+            practice_drafts: Default::default(),
+            practice_job: None,
+            practice_saving: None,
+            practice_saved: None,
+            storage_job: None,
+            storage_result: None,
+            folder_job: None,
+            folder_result: None,
+            folder_opener: library_ui::open_folder,
             closing: false,
             confirm_exit: false,
             notice: None,
@@ -370,6 +397,9 @@ impl Desktop {
     }
     fn any_busy(&self) -> bool {
         self.catalog_job.is_some()
+            || self.practice_job.is_some()
+            || self.storage_job.is_some()
+            || self.folder_job.is_some()
             || self.mutation.is_some()
             || self.query.job.is_some()
             || self.intake.review_job.is_some()
@@ -377,9 +407,18 @@ impl Desktop {
             || !self.retired_reviews.is_empty()
     }
     fn user_work_running(&self) -> bool {
-        self.mutation.is_some() || self.query.job.is_some()
+        self.practice_job.is_some() || self.mutation.is_some() || self.query.job.is_some()
     }
     fn cancel_all(&self) {
+        if let Some(job) = &self.practice_job {
+            job.cancel();
+        }
+        if let Some(job) = &self.storage_job {
+            job.cancel();
+        }
+        if let Some(job) = &self.folder_job {
+            job.cancel();
+        }
         if let Some(job) = &self.intake.review_job {
             job.cancel();
         }
@@ -394,6 +433,29 @@ impl Desktop {
         }
     }
     fn poll(&mut self) {
+        if let Some(result) = self.storage_job.as_mut().and_then(Job::poll) {
+            self.storage_job = None;
+            self.storage_result = Some(result);
+        }
+        if let Some(result) = self.folder_job.as_mut().and_then(Job::poll) {
+            self.folder_job = None;
+            self.folder_result = Some(result);
+        }
+        if let Some(result) = self.practice_job.as_mut().and_then(Job::poll) {
+            self.practice_job = None;
+            let saving = self.practice_saving.take();
+            match result {
+                Ok(id) => {
+                    self.practice_saved = Some(id);
+                    self.reload();
+                }
+                Err(error) => {
+                    if let Some(draft) = saving.and_then(|id| self.practice_drafts.get_mut(&id)) {
+                        draft.error = Some(error);
+                    }
+                }
+            }
+        }
         self.retired_reviews
             .retain(|job| !job.handle.as_ref().is_none_or(JoinHandle::is_finished));
         if !self.closing
@@ -432,6 +494,26 @@ impl Desktop {
                         .as_ref()
                         .is_some_and(|result| result.snapshot_id != catalog.snapshot);
                     self.catalog = catalog;
+                    self.practice_drafts.retain(|id, draft| {
+                        draft.dirty || self.practice_saved.as_ref() == Some(id)
+                    });
+                    if let Some(id) = &self.practice_saved
+                        && self.selected_session.as_ref() == Some(id)
+                        && !self
+                            .catalog
+                            .matching_sessions(&self.search)
+                            .iter()
+                            .any(|s| &s.id == id)
+                    {
+                        // An overlapping refresh may already see the committed rename.
+                        // Keep selection while the final refresh is still pending.
+                        self.search.clear();
+                    }
+                    if !self.reload_pending
+                        && let Some(id) = self.practice_saved.take()
+                    {
+                        self.practice_drafts.remove(&id);
+                    }
                     self.loaded = true;
                     self.reconcile_selection();
                     if first_load
@@ -572,6 +654,7 @@ impl Desktop {
                         }
                         if ui.button("Library details…").clicked() {
                             self.library_details = true;
+                            self.measure_storage();
                             ui.close();
                         }
                     });
@@ -664,22 +747,7 @@ impl Desktop {
                 }
             }
         }
-        egui::Window::new("Library details")
-            .open(&mut self.library_details)
-            .show(ctx, |ui| {
-                copy_value(ui, "Library path", &self.library.root.display().to_string());
-                ui.label(format!(
-                    "{} robots · {} sessions · {} source logs",
-                    self.catalog.robots.len(),
-                    self.catalog.sessions.len(),
-                    self.catalog.sources.len()
-                ));
-                ui.label(format!(
-                    "{} retained originals",
-                    model::bytes_label(self.catalog.sources.iter().map(|s| s.bytes).sum())
-                ));
-                copy_value(ui, "Catalog snapshot", &self.catalog.snapshot);
-            });
+        self.library_window(ctx);
     }
 }
 

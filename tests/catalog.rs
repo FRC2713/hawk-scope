@@ -519,3 +519,222 @@ fn batch_cancellation_and_injected_disk_full_preserve_commits() {
         );
     }
 }
+
+#[test]
+fn practice_metadata_preserves_identity_observations_and_provenance() {
+    let (dir, library, robot) = common::setup();
+    let c = Control::default();
+    let input = dir.path().join("practice.wpilog");
+    common::fixture(&input, false);
+    let imported = library.import(&input, &robot, &c).unwrap();
+    let session = library.discover("sessions", Some(&robot), &c).unwrap().rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let capture = |library: &Library| {
+        ["sources", "source_provenance", "fields", "recordings"]
+            .map(|kind| library.discover(kind, Some(&robot), &c).unwrap().rows)
+    };
+    let before = capture(&library);
+    let sql = format!(
+        "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
+    );
+    let raw = library.query(&sql, Limits::default(), &c).unwrap();
+    let retained = std::fs::read(
+        library
+            .root
+            .join(format!("originals/{}.wpilog", imported.source_id)),
+    )
+    .unwrap();
+    library
+        .update_practice(
+            &robot,
+            &session,
+            "  Tuning.wpilog  ",
+            &[" Drive ".into(), "drive".into(), "PID".into()],
+            &c,
+        )
+        .unwrap();
+    let reopened = Library::open(dir.path()).unwrap();
+    let found = reopened
+        .search_sessions(" DRIVE ", Some(&robot), &c)
+        .unwrap();
+    assert_eq!(found.rows.len(), 1);
+    assert_eq!(found.rows[0][0], session);
+    assert_eq!(found.rows[0][6], "Tuning.wpilog");
+    assert_eq!(found.rows[0][8], "[\"drive\",\"pid\"]");
+    assert_ne!(raw.snapshot_id, found.snapshot_id);
+    assert_eq!(capture(&reopened), before);
+    assert_eq!(
+        reopened.query(&sql, Limits::default(), &c).unwrap().rows,
+        raw.rows
+    );
+    assert_eq!(
+        std::fs::read(
+            library
+                .root
+                .join(format!("originals/{}.wpilog", imported.source_id))
+        )
+        .unwrap(),
+        retained
+    );
+    let other = library.create_robot("Test", 2026, Some(2713), &c).unwrap();
+    assert_eq!(
+        library
+            .update_practice(&other, &session, "Wrong", &[], &c)
+            .unwrap_err()
+            .code,
+        "ownership_mismatch"
+    );
+    let unchanged = library.discover("sessions", None, &c).unwrap();
+    for (name, tags) in [
+        ("", vec![]),
+        ("Valid", vec!["".into()]),
+        ("Valid", vec!["x".repeat(65)]),
+    ] {
+        assert_eq!(
+            library
+                .update_practice(&robot, &session, name, &tags, &c)
+                .unwrap_err()
+                .code,
+            "invalid_arguments"
+        );
+    }
+    assert_eq!(
+        library.discover("sessions", None, &c).unwrap().snapshot_id,
+        unchanged.snapshot_id
+    );
+    assert!(
+        library
+            .search_sessions("drive", Some(&other), &c)
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    assert_eq!(
+        library
+            .search_sessions("", Some("missing"), &c)
+            .unwrap_err()
+            .code,
+        "missing_entity"
+    );
+    let competition = dir.path().join("competition.wpilog");
+    common::fixture::metadata_fixture(
+        &competition,
+        &[
+            ("/DriverStation/EventName", "string", b"MAREA".to_vec()),
+            ("/FMSInfo/MatchNumber", "int64", 5i64.to_le_bytes().to_vec()),
+            ("/FMSInfo/MatchType", "int64", 2i64.to_le_bytes().to_vec()),
+        ],
+    );
+    library.import(&competition, &robot, &c).unwrap();
+    let match_session = library
+        .search_sessions("MAREA", Some(&robot), &c)
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        library
+            .update_practice(&robot, &match_session, "Not practice", &[], &c)
+            .unwrap_err()
+            .code,
+        "protected_session"
+    );
+    for search in ["MAREA", "Qualification 5", "2713", "Test"] {
+        assert!(
+            library
+                .search_sessions(search, Some(&robot), &c)
+                .unwrap()
+                .rows
+                .iter()
+                .any(|r| r[0] == match_session)
+        );
+    }
+}
+
+#[test]
+fn managed_storage_counts_all_files_and_propagates_errors_and_cancellation() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path().join("library")).unwrap();
+    std::fs::create_dir(library.root.join("originals")).unwrap();
+    std::fs::write(library.root.join("originals/log"), [0; 7]).unwrap();
+    std::fs::write(library.root.join("catalog.sqlite"), [0; 11]).unwrap();
+    let usage = library.managed_storage(&Control::default()).unwrap();
+    assert_eq!(usage.total_bytes, 18);
+    assert_eq!(usage.path, library.root);
+    let cancelled = Control::default();
+    cancelled.cancel();
+    assert_eq!(
+        library.managed_storage(&cancelled).unwrap_err().code,
+        "cancelled"
+    );
+    std::fs::remove_dir_all(&library.root).unwrap();
+    assert_eq!(
+        library
+            .managed_storage(&Control::default())
+            .unwrap_err()
+            .code,
+        "io"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn managed_storage_excludes_external_and_looping_symlinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path().join("library")).unwrap();
+    std::fs::write(dir.path().join("outside"), [0; 17]).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("outside"), library.root.join("external")).unwrap();
+    std::os::unix::fs::symlink(&library.root, library.root.join("loop")).unwrap();
+    let usage = library.managed_storage(&Control::default()).unwrap();
+    assert_eq!(usage.total_bytes, 0);
+    assert_eq!(usage.skipped_links, 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn managed_storage_excludes_windows_junctions() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path().join("library")).unwrap();
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("data"), [0; 17]).unwrap();
+    // Junction creation needs no elevation, unlike symbolic links on some hosts.
+    for (name, target) in [("external", outside), ("loop", library.root.clone())] {
+        assert!(
+            std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(library.root.join(name))
+                .arg(target)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let usage = library.managed_storage(&Control::default()).unwrap();
+    assert_eq!(usage.total_bytes, 0);
+    assert_eq!(usage.skipped_links, 2);
+    std::fs::remove_dir(library.root.join("external")).unwrap();
+    std::fs::remove_dir(library.root.join("loop")).unwrap();
+}
+
+#[test]
+fn managed_storage_depth_is_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    let mut nested = library.root.clone();
+    for _ in 0..130 {
+        nested.push("d");
+    }
+    std::fs::create_dir_all(nested).unwrap();
+    assert_eq!(
+        library
+            .managed_storage(&Control::default())
+            .unwrap_err()
+            .code,
+        "storage_limit"
+    );
+}

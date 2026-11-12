@@ -130,3 +130,40 @@ Each group chooses its robot and optional new/attached session independently. On
 Review considers identical bytes requested for different robots in viable pending groups as well as existing catalog ownership. Explicitly excluded inputs are not read, and excluded run directories are not traversed. Empty groups are invalid. When a loose group contains both committed content and new or repaired files, choose `attach_session` explicitly with the intended existing session ID before retrying. Review identifies existing session IDs; it never treats matching bytes or a session label as permission to attach new files. Duplicate-only retries skip committed content. Attached loose files retain separate recordings.
 
 Ordinary manifest paths are JSON strings. Returned requests preserve non-Unicode paths using native path encodings instead of replacing their characters; retain those returned values unchanged on the same operating system. Human-readable per-file path labels are for display and may be lossy.
+
+### Practice discovery and managed storage
+
+The Catalog inspector lets you edit a practice name and comma-separated tags.
+Names are trimmed and limited to 256 characters. Tags are trimmed, lowercased,
+sorted and deduplicated (at most 32 tags, each at most 64 characters; no commas
+or control characters). Save errors retain the draft. Competition sessions are
+protected. Edits preserve robot, session, recording and source identities, raw
+observations, retained originals, hashes and provenance.
+
+The same offline operations are available through the JSON CLI contract:
+
+```powershell
+hawk-scope --library ./hawk-library practice --robot ROBOT_ID --session SESSION_ID --name "Drive tuning" --tag drivetrain --tag pid
+hawk-scope --library ./hawk-library search "pid" --robot ROBOT_ID
+hawk-scope --library ./hawk-library catalog recordings --robot ROBOT_ID
+hawk-scope --library ./hawk-library catalog source_provenance --robot ROBOT_ID
+hawk-scope --library ./hawk-library storage
+```
+
+`practice` replaces both the name and tag set; omit `--tag` to clear tags.
+`search` uses the same case-insensitive substring matching as the desktop over
+robot identity/name/season/team, session name/kind, event, match label/number and
+tags. Session discovery includes normalized tags as a JSON array string and an
+`explicit_name` flag. Source details disclose the contributing run directory,
+relative path, bus, header and diagnostics; fields retain their source bindings.
+
+More > Library details shows the actual canonical library path, a Copy action,
+an asynchronous total managed-size measurement, and Open library folder with
+Retry after an opener failure. `storage` returns `path`, `total_bytes` and
+`skipped_links`. Size is the current sum of file lengths for all managed files,
+including catalog, originals, data and staging; it is not a transactional or
+allocated-disk measurement. Symbolic links and Windows reparse points are
+excluded. Traversal is cancellable and bounded to one million entries and 128
+levels, and reports access or traversal failures rather than partial success.
+Existing catalogs remain readable without a write; the additive metadata table
+is created when the next mutation initializes the catalog.

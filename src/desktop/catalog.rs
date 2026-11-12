@@ -87,6 +87,9 @@ impl Desktop {
                         self.catalog.robot_label(&session.robot),
                         session.group()
                     ));
+                    if session.kind == "practice" {
+                        self.practice_editor(ui, &session);
+                    }
                     self.session_details(ui, &session);
                     ui.separator();
                     self.fields(ui, &session);
@@ -105,7 +108,8 @@ impl Desktop {
                 }
                 ui.add(
                     egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Find session, event or robot")
+                        .id(egui::Id::unique("catalog_search"))
+                        .hint_text("Find session, tag, event or robot")
                         .desired_width(ui.available_width()),
                 );
             });
@@ -236,6 +240,61 @@ impl Desktop {
             });
     }
 
+    fn practice_editor(&mut self, ui: &mut egui::Ui, session: &model::Session) {
+        let busy = self.practice_job.is_some() || self.practice_saved.is_some();
+        let draft = self
+            .practice_drafts
+            .entry(session.id.clone())
+            .or_insert_with(|| PracticeDraft {
+                dirty: false,
+                name: session.name.clone(),
+                tags: session.tags.join(", "),
+                error: None,
+            });
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.label("Practice name");
+            draft.dirty |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut draft.name)
+                        .id(egui::Id::unique(("practice_name", &session.id))),
+                )
+                .changed();
+            ui.label("Tags (comma separated)");
+            draft.dirty |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut draft.tags)
+                        .id(egui::Id::unique(("practice_tags", &session.id))),
+                )
+                .changed();
+        });
+        if let Some(error) = &draft.error {
+            error_message(ui, "Could not save practice", error);
+        }
+        let save = ui
+            .add_enabled(!busy, egui::Button::new("Save practice"))
+            .clicked();
+        if busy {
+            ui.weak("Saving and refreshing practice…");
+        }
+        if save {
+            draft.error = None;
+            let name = draft.name.clone();
+            let tags = if draft.tags.trim().is_empty() {
+                Vec::new()
+            } else {
+                draft.tags.split(',').map(str::to_owned).collect()
+            };
+            let library = self.library.clone();
+            let id = session.id.clone();
+            let robot = session.robot.clone();
+            self.practice_saving = Some(id.clone());
+            self.practice_job = Some(Job::start(120, move |control| {
+                library.update_practice(&robot, &id, &name, &tags, &control)?;
+                Ok(id)
+            }));
+        }
+    }
+
     fn session_details(&self, ui: &mut egui::Ui, session: &model::Session) {
         egui::CollapsingHeader::new("Session and source details")
             .id_salt(&session.id)
@@ -278,6 +337,9 @@ impl Desktop {
                         copy_value(ui, "Recording ID", &source.recording);
                         copy_value(ui, "SHA-256", &source.hash);
                         copy_value(ui, "Decoder", &source.decoder);
+                        for (label, value) in &source.provenance {
+                            copy_value(ui, label, value);
+                        }
                     });
                 }
             });

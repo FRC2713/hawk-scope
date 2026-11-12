@@ -21,6 +21,25 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Measure all managed files without following links.
+    Storage,
+    /// Find sessions by robot, event, match, practice name or tag.
+    Search {
+        text: String,
+        #[arg(long)]
+        robot: Option<String>,
+    },
+    /// Replace a practice name and its tags; competition metadata is protected.
+    Practice {
+        #[arg(long)]
+        robot: String,
+        #[arg(long)]
+        session: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+    },
     Robot {
         #[command(subcommand)]
         command: RobotCommand,
@@ -208,6 +227,19 @@ pub fn run() -> i32 {
         let library = Library::open(args.library)?;
         match args.command {
             Command::Runtime => library.runtime_info(&control),
+            Command::Storage => value(library.managed_storage(&control)?),
+            Command::Search { text, robot } => {
+                value(library.search_sessions(&text, robot.as_deref(), &control)?)
+            }
+            Command::Practice {
+                robot,
+                session,
+                name,
+                tags,
+            } => {
+                library.update_practice(&robot, &session, &name, &tags, &control)?;
+                Ok(json!({"robot_id":robot,"session_id":session,"status":"updated"}))
+            }
             Command::Robot {
                 command: RobotCommand::Create { name, season, team },
             } => Ok(json!({"robot_id":library.create_robot(&name,season,team,&control)?})),

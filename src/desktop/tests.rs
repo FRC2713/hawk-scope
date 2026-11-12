@@ -59,6 +59,8 @@ fn catalog() -> Catalog {
         number: String::new(),
         match_type: String::new(),
         name: name.into(),
+        tags: Vec::new(),
+        explicit_name: false,
     };
     let source = |id: &str, session: &str| model::Source {
         id: id.into(),
@@ -70,6 +72,7 @@ fn catalog() -> Catalog {
         observations: "5".into(),
         hash: "hash".into(),
         decoder: "decoder".into(),
+        provenance: Vec::new(),
     };
     let field = |source: &str, robot: &str| model::Field {
         robot: robot.into(),
@@ -1488,4 +1491,259 @@ fn rendered_attachment_publishes_through_desktop_job_into_selected_session() {
         session
     );
     assert_eq!(app.intake.history_context[0][0].1.robot_id, robot);
+}
+
+fn replace_editor(context: &egui::Context, app: &mut Desktop, id: egui::Id, text: &str) {
+    context.memory_mut(|memory| memory.request_focus(id));
+    frame(
+        context,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers {
+                    ctrl: true,
+                    command: true,
+                    ..Default::default()
+                },
+            },
+            egui::Event::Text(text.into()),
+        ],
+        |ui| app.catalog_view(ui),
+    );
+}
+
+#[test]
+fn rendered_practice_edit_validation_save_search_and_reopen() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let robot = app
+        .library
+        .create_robot("Practice robot", 2026, None, &c)
+        .unwrap();
+    let input = directory.path().join("practice.wpilog");
+    fixture::fixture(&input, false);
+    app.library.import(&input, &robot, &c).unwrap();
+    app.catalog = Catalog::load(&app.library, &c).unwrap();
+    let session = app.catalog.sessions[0].id.clone();
+    let original_source = app.catalog.sources[0].id.clone();
+    app.select_session(session.clone());
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    replace_editor(
+        &context,
+        &mut app,
+        egui::Id::unique(("practice_name", &session)),
+        " ",
+    );
+    replace_editor(
+        &context,
+        &mut app,
+        egui::Id::unique(("practice_tags", &session)),
+        " Drive, PID, drive ",
+    );
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    click(
+        &context,
+        text_rect(&output, "Save practice").center(),
+        |ui| app.catalog_view(ui),
+    );
+    poll_until(&mut app, |a| a.practice_job.is_none());
+    assert_eq!(app.practice_drafts[&session].name, " ");
+    assert_eq!(
+        app.practice_drafts[&session].error.as_ref().unwrap().code,
+        "invalid_arguments"
+    );
+    assert!(app.intake.create_error.is_none());
+    assert!(rendered_text(|ui| app.catalog_view(ui)).contains("Could not save practice"));
+    replace_editor(
+        &context,
+        &mut app,
+        egui::Id::unique(("practice_name", &session)),
+        "Tuning.wpilog",
+    );
+    app.search = "practice.wpilog".into();
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    click(
+        &context,
+        text_rect(&output, "Save practice").center(),
+        |ui| app.catalog_view(ui),
+    );
+    poll_until(&mut app, |a| {
+        a.practice_job.is_none() && a.catalog_job.is_none()
+    });
+    assert_eq!(app.selected_session.as_ref(), Some(&session));
+    assert!(app.search.is_empty());
+    assert_eq!(
+        app.catalog.session(&session).unwrap().title(),
+        "Tuning.wpilog"
+    );
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    replace_editor(
+        &context,
+        &mut app,
+        egui::Id::unique("catalog_search"),
+        "pid",
+    );
+    assert_eq!(app.catalog.matching_sessions(&app.search)[0].id, session);
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(output_text(&output).contains("Tuning.wpilog"));
+    assert_eq!(app.practice_drafts[&session].tags, "drive, pid");
+    let reopened = Catalog::load(&Library::open(directory.path()).unwrap(), &c).unwrap();
+    assert_eq!(reopened.matching_sessions("PID")[0].id, session);
+    assert_eq!(reopened.sources[0].id, original_source);
+    assert_eq!(reopened.fields.len(), 5);
+    assert!(!reopened.sources[0].provenance.is_empty());
+    app.catalog.sessions[0].kind = "match".into();
+    assert!(!rendered_text(|ui| app.catalog_view(ui)).contains("Save practice"));
+}
+
+#[test]
+fn rendered_library_path_copy_measurement_and_folder_retry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+    fn opener(_path: &std::path::Path, control: &Control) -> Result<()> {
+        control.check()?;
+        if ATTEMPTS.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err(Error::new("folder_open", "Injected opener failure"))
+        } else {
+            Ok(())
+        }
+    }
+    let (_directory, mut app) = app();
+    std::fs::write(app.library.root.join("other-managed-file"), [0; 31]).unwrap();
+    app.library_details = true;
+    app.folder_opener = opener;
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    let output = frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    let copied = click(&context, text_rect(&output, "Copy").center(), |ui| {
+        app.library_window(ui.ctx())
+    });
+    assert!(copied.platform_output.commands.iter().any(|command| matches!(command,egui::OutputCommand::CopyText(text) if text==&app.library.root.display().to_string())));
+    let output = frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    click(
+        &context,
+        text_rect(&output, "Measure storage").center(),
+        |ui| app.library_window(ui.ctx()),
+    );
+    poll_until(&mut app, |a| a.storage_job.is_none());
+    assert_eq!(
+        app.storage_result
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .total_bytes,
+        31
+    );
+    let output = frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    click(
+        &context,
+        text_rect(&output, "Open library folder").center(),
+        |ui| app.library_window(ui.ctx()),
+    );
+    poll_until(&mut app, |a| a.folder_job.is_none());
+    assert!(app.folder_result.as_ref().unwrap().is_err());
+    let output = frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    assert!(output_text(&output).contains("Injected opener failure"));
+    let copied = click(&context, text_rect(&output, "Copy").center(), |ui| {
+        app.library_window(ui.ctx())
+    });
+    assert!(copied.platform_output.commands.iter().any(|command| matches!(command,egui::OutputCommand::CopyText(text) if text==&app.library.root.display().to_string())));
+    let output = frame(&context, vec![], |ui| app.library_window(ui.ctx()));
+    click(
+        &context,
+        text_rect(&output, "Retry opening folder").center(),
+        |ui| app.library_window(ui.ctx()),
+    );
+    poll_until(&mut app, |a| a.folder_job.is_none());
+    assert!(app.folder_result.as_ref().unwrap().is_ok());
+    assert_eq!(ATTEMPTS.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn legacy_catalog_load_without_optional_tables_does_not_migrate() {
+    let (directory, mut app) = app();
+    let c = Control::default();
+    let robot = app.library.create_robot("Legacy", 2026, None, &c).unwrap();
+    let input = directory.path().join("legacy.wpilog");
+    fixture::fixture(&input, false);
+    let imported = app.library.import(&input, &robot, &c).unwrap();
+    {
+        let conn = app.library.connect(false, &c).unwrap();
+        conn.execute_batch(
+            "DROP TABLE catalog.source_provenance; DROP TABLE catalog.practice_metadata;",
+        )
+        .unwrap();
+    }
+    let library = Library::open(directory.path()).unwrap();
+    let before = library.discover("sources", Some(&robot), &c).unwrap();
+    app.catalog = Catalog::load(&library, &c).unwrap();
+    assert_eq!(app.catalog.sessions.len(), 1);
+    assert!(app.catalog.sessions[0].tags.is_empty());
+    assert!(!app.catalog.sessions[0].explicit_name);
+    assert_eq!(app.catalog.sources[0].id, imported.source_id);
+    assert_eq!(app.catalog.fields.len(), 5);
+    assert!(
+        !app.catalog.sources[0]
+            .provenance
+            .iter()
+            .any(|(label, _)| label == "Run directory")
+    );
+    assert!(library.query("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name IN ('source_provenance','practice_metadata')", Limits::default(), &c).unwrap().rows.is_empty());
+    let after = library.discover("sources", Some(&robot), &c).unwrap();
+    assert_eq!(after.rows, before.rows);
+    assert_eq!(after.snapshot_id, before.snapshot_id);
+}
+
+#[test]
+fn overlapping_refresh_preserves_saved_practice_selection_and_draft() {
+    fn ready<T: Send + 'static>(value: T) -> Job<T> {
+        let (sender, receiver) = mpsc::channel();
+        sender.send(Ok(value)).unwrap();
+        Job {
+            receiver,
+            control: Control::default(),
+            handle: None,
+            started: Instant::now(),
+        }
+    }
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    app.select_session("first".into());
+    let field = ("source_one".into(), "f_velocity".into());
+    app.selected_field = Some(field.clone());
+    app.search = "Practice one".into();
+    app.practice_drafts.insert(
+        "first".into(),
+        PracticeDraft {
+            dirty: true,
+            name: "Renamed".into(),
+            tags: "tuning".into(),
+            error: None,
+        },
+    );
+    app.practice_saving = Some("first".into());
+    app.practice_job = Some(ready("first".to_owned()));
+    let mut refreshed = catalog();
+    refreshed.sessions[0].name = "Renamed".into();
+    refreshed.sessions[0].tags = vec!["tuning".into()];
+    app.catalog_job = Some(ready(refreshed.clone()));
+    app.poll();
+    assert!(app.search.is_empty());
+    assert_eq!(app.selected_session.as_deref(), Some("first"));
+    assert_eq!(app.selected_field.as_ref(), Some(&field));
+    assert_eq!(app.practice_saved.as_deref(), Some("first"));
+    assert!(app.practice_drafts.contains_key("first"));
+    assert!(app.catalog_job.is_some());
+    // Deliver the final refresh deterministically instead of the empty test library.
+    app.catalog_job = Some(ready(refreshed));
+    app.poll();
+    assert_eq!(app.selected_session.as_deref(), Some("first"));
+    assert_eq!(app.selected_field.as_ref(), Some(&field));
+    assert!(app.practice_saved.is_none());
+    assert!(!app.practice_drafts.contains_key("first"));
 }

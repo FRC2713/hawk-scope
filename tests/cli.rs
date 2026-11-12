@@ -551,3 +551,71 @@ fn cli_repeated_path_failures_retain_requested_group_and_robot() {
         );
     }
 }
+
+#[test]
+fn cli_practice_discovery_and_storage() {
+    let (dir, library, robot) = common::setup();
+    let input = dir.path().join("practice.wpilog");
+    common::fixture(&input, false);
+    let imported = library.import(&input, &robot, &Default::default()).unwrap();
+    let session = library
+        .discover("sessions", Some(&robot), &Default::default())
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.success(), value)
+    };
+    let (ok, value) = run(&[
+        "practice",
+        "--robot",
+        &robot,
+        "--session",
+        &session,
+        "--name",
+        "Drive tuning",
+        "--tag",
+        "PID",
+        "--tag",
+        " pid ",
+    ]);
+    assert!(ok, "{value}");
+    let (ok, value) = run(&["search", "pid", "--robot", &robot]);
+    assert!(ok, "{value}");
+    assert_eq!(value["data"]["rows"][0][0], session);
+    assert_eq!(value["data"]["rows"][0][8], "[\"pid\"]");
+    let (ok, value) = run(&["catalog", "recordings", "--robot", &robot]);
+    assert!(ok, "{value}");
+    assert_eq!(value["data"]["rows"][0][1], session);
+    let (ok, value) = run(&["catalog", "source_provenance", "--robot", &robot]);
+    assert!(ok, "{value}");
+    assert_eq!(value["data"]["rows"][0][0], imported.source_id);
+    let (ok, value) = run(&[
+        "practice",
+        "--robot",
+        "wrong",
+        "--session",
+        &session,
+        "--name",
+        "No",
+    ]);
+    assert!(!ok);
+    assert_eq!(value["error"]["code"], "ownership_mismatch");
+    std::fs::write(library.root.join("additional-managed-data"), [0; 100]).unwrap();
+    let (ok, value) = run(&["storage"]);
+    assert!(ok, "{value}");
+    assert_eq!(value["data"]["path"], library.root.to_str().unwrap());
+    assert!(
+        value["data"]["total_bytes"].as_u64().unwrap()
+            > std::fs::metadata(input).unwrap().len() + 100
+    );
+}

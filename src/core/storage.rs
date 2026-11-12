@@ -113,6 +113,7 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.library (id VARCHAR, schema_version INTEGER, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.robots (id VARCHAR, name VARCHAR, season INTEGER, team INTEGER, created_sequence BIGINT, revision BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
+ CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
@@ -157,6 +158,195 @@ impl Library {
         conn.execute_batch(&format!("CREATE TABLE telemetry.robot_{robot} (source_id VARCHAR, source_sequence BIGINT, source_time_us BIGINT); COMMIT;"))?;
         Ok(robot)
     }
+    /// Change only analyst-owned practice metadata in one publication transaction.
+    pub fn update_practice(
+        &self,
+        robot: &str,
+        session: &str,
+        name: &str,
+        tags: &[String],
+        c: &Control,
+    ) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
+            return Err(Error::new(
+                "invalid_arguments",
+                "Practice name must contain 1–256 characters without control characters",
+            ));
+        }
+        let tags = normalize_tags(tags)?;
+        // initialize also upgrades catalogs created before practice metadata existed.
+        self.initialize(c)?;
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        let conn = self.connect(false, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        conn.execute_batch("BEGIN")?;
+        let mut statement =
+            conn.prepare("SELECT robot_id, kind FROM catalog.sessions WHERE id=?")?;
+        let identities = statement
+            .query_map([session], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(statement);
+        let Some((owner, kind)) = identities.first() else {
+            return Err(Error::new("missing_entity", "Session does not exist"));
+        };
+        if owner != robot {
+            return Err(Error::new(
+                "ownership_mismatch",
+                "Session belongs to a different robot",
+            ));
+        }
+        if kind != "practice" {
+            return Err(Error::new(
+                "protected_session",
+                "Only practice metadata can be edited",
+            ));
+        }
+        conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        conn.execute("UPDATE catalog.sessions SET name=?, modified_sequence=(SELECT modified_sequence FROM catalog.library) WHERE id=? AND robot_id=?", params![name, session, robot])?;
+        conn.execute(
+            "DELETE FROM catalog.practice_metadata WHERE session_id=?",
+            [session],
+        )?;
+        conn.execute(
+            "INSERT INTO catalog.practice_metadata VALUES (?,?)",
+            params![
+                session,
+                serde_json::to_string(&tags).map_err(|e| Error::new("serialization", e))?
+            ],
+        )?;
+        c.check()?;
+        conn.execute_batch("COMMIT")?;
+        Ok(())
+    }
+
+    pub fn search_sessions(
+        &self,
+        search: &str,
+        robot: Option<&str>,
+        c: &Control,
+    ) -> Result<query::QueryResult> {
+        let snapshot = self.snapshot(c)?;
+        let limits = query::Limits {
+            rows: 1_000_000,
+            bytes: 64 * 1024 * 1024,
+        };
+        let robots =
+            snapshot.execute("SELECT id,name,season,team FROM catalog.robots", limits, c)?;
+        if !robots.complete {
+            return Err(Error::new(
+                "catalog_limit",
+                "Robot discovery exceeded its limit",
+            ));
+        }
+        if robot.is_some_and(|id| !robots.rows.iter().any(|row| row[0].as_str() == Some(id))) {
+            return Err(Error::new("missing_entity", "Robot does not exist"));
+        }
+        let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", limits, c)?;
+        let mut sessions =
+            snapshot.execute(&sessions_selection(!metadata.rows.is_empty()), limits, c)?;
+        if !sessions.complete {
+            return Err(Error::new(
+                "catalog_limit",
+                "Session search exceeded its limit",
+            ));
+        }
+        let robots: std::collections::HashMap<_, _> = robots
+            .rows
+            .iter()
+            .map(|row| (row[0].as_str().unwrap_or_default(), row))
+            .collect();
+        let mut matched = Vec::new();
+        for row in sessions.rows {
+            c.check()?;
+            let owner = row[1].as_str().unwrap_or_default();
+            let Some(robot_row) = robots.get(owner) else {
+                continue;
+            };
+            let text = |v: &serde_json::Value| {
+                v.as_str().map(str::to_owned).unwrap_or_else(|| {
+                    if v.is_null() {
+                        String::new()
+                    } else {
+                        v.to_string()
+                    }
+                })
+            };
+            let tags: Vec<String> = serde_json::from_str(row[8].as_str().unwrap_or("[]"))
+                .map_err(|e| Error::new("catalog_metadata", e))?;
+            if robot.is_none_or(|id| id == owner)
+                && session_matches(
+                    search,
+                    &robot_row.iter().map(text).collect::<Vec<_>>(),
+                    &text(&row[2]),
+                    &text(&row[3]),
+                    &text(&row[4]),
+                    &text(&row[5]),
+                    &text(&row[6]),
+                    &tags,
+                )
+            {
+                matched.push(row);
+            }
+        }
+        sessions.rows = matched;
+        c.check()?;
+        Ok(sessions)
+    }
+
+    /// Logical file lengths, including catalog, data, staging and originals. Links
+    /// and Windows reparse points are excluded; no target outside the root is read.
+    pub fn managed_storage(&self, c: &Control) -> Result<ManagedStorage> {
+        let mut pending = vec![(self.root.clone(), 0usize)];
+        let mut bytes = 0u64;
+        let mut entries = 0u64;
+        let mut skipped_links = 0u64;
+        while let Some((directory, depth)) = pending.pop() {
+            c.check()?;
+            if depth > 128 {
+                return Err(Error::new(
+                    "storage_limit",
+                    "Managed storage traversal exceeded its depth limit",
+                ));
+            }
+            if is_link(&std::fs::symlink_metadata(&directory)?) {
+                skipped_links += 1;
+                continue;
+            }
+            for entry in std::fs::read_dir(&directory)? {
+                c.check()?;
+                let entry = entry?;
+                entries += 1;
+                if entries > 1_000_000 || depth > 128 {
+                    return Err(Error::new(
+                        "storage_limit",
+                        "Managed storage traversal exceeded its entry or depth limit",
+                    ));
+                }
+                let metadata = std::fs::symlink_metadata(entry.path())?;
+                if is_link(&metadata) {
+                    skipped_links += 1;
+                    continue;
+                }
+                if metadata.is_dir() {
+                    pending.push((entry.path(), depth + 1));
+                } else if metadata.is_file() {
+                    bytes = bytes
+                        .checked_add(metadata.len())
+                        .ok_or_else(|| Error::new("storage_limit", "Managed size overflow"))?;
+                }
+            }
+        }
+        Ok(ManagedStorage {
+            path: self.root.clone(),
+            total_bytes: bytes,
+            skipped_links,
+        })
+    }
+
     pub fn runtime_info(&self, c: &Control) -> Result<serde_json::Value> {
         let _life = self.lifecycle(c)?;
         let conn = self.connect(true, c)?;
@@ -213,10 +403,7 @@ impl Library {
         }
         let filter = if let Some(robot) = robot {
             if kind == "recordings" {
-                return Err(Error::new(
-                    "invalid_arguments",
-                    "Recordings discovery has no robot filter",
-                ));
+                return self.query(&format!("SELECT r.* FROM catalog.recordings r JOIN catalog.sessions s ON r.session_id=s.id WHERE s.robot_id={}", literal(robot)), query::Limits::default(), c);
             }
             format!(
                 " WHERE {}={}",
@@ -228,6 +415,18 @@ impl Library {
         };
         let selection = if kind == "fields" {
             "SELECT f.*, c.data_type AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation FROM catalog.fields f JOIN information_schema.columns c ON c.table_catalog='lake' AND c.table_schema='telemetry' AND c.table_name='robot_' || f.robot_id AND c.column_name=f.column_name".to_string()
+        } else if kind == "sessions" {
+            let snapshot = self.snapshot(c)?;
+            let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", query::Limits::default(), c)?;
+            return snapshot.execute(
+                &format!(
+                    "{}{}",
+                    sessions_selection(!metadata.rows.is_empty()),
+                    filter.replace("robot_id=", "s.robot_id=")
+                ),
+                query::Limits::default(),
+                c,
+            );
         } else {
             format!("SELECT * FROM catalog.{kind}")
         };
@@ -261,6 +460,39 @@ fn normalize_path(path: PathBuf) -> PathBuf {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_catalog_reads_without_migration_then_updates_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Legacy", 2026, None, &c).unwrap();
+        {
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch("DROP TABLE catalog.practice_metadata")
+                .unwrap();
+            conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)",[&robot]).unwrap();
+        }
+        let reopened = Library::open(dir.path()).unwrap();
+        let sessions = reopened.discover("sessions", None, &c).unwrap();
+        assert_eq!(sessions.rows[0][8], "[]");
+        assert_eq!(sessions.rows[0][9], false);
+        assert_eq!(
+            reopened
+                .search_sessions("old", Some(&robot), &c)
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        assert!(reopened.query("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'",query::Limits::default(),&c).unwrap().rows.is_empty());
+        reopened
+            .update_practice(&robot, "legacy", "New.wpilog", &["tag".into()], &c)
+            .unwrap();
+        let sessions = reopened.discover("sessions", None, &c).unwrap();
+        assert_eq!(sessions.rows[0][6], "New.wpilog");
+        assert_eq!(sessions.rows[0][9], true);
+    }
+
+    #[test]
     fn extended_paths_keep_absolute_unc_identity() {
         assert_eq!(
             normalize_path(PathBuf::from(r"\\?\UNC\server\share\catalog")),
@@ -275,4 +507,75 @@ mod tests {
             PathBuf::from(r"\\server\share\catalog")
         );
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ManagedStorage {
+    pub path: PathBuf,
+    pub total_bytes: u64,
+    pub skipped_links: u64,
+}
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    metadata.file_type().is_symlink()
+}
+pub fn normalize_tags(tags: &[String]) -> Result<Vec<String>> {
+    if tags.len() > 32 {
+        return Err(Error::new("invalid_arguments", "Use at most 32 tags"));
+    }
+    let mut normalized = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().to_lowercase();
+        if tag.is_empty()
+            || tag.chars().count() > 64
+            || tag.chars().any(|c| c.is_control() || c == ',')
+        {
+            return Err(Error::new(
+                "invalid_arguments",
+                "Tags require 1–64 characters without commas or control characters",
+            ));
+        }
+        normalized.push(tag);
+    }
+    normalized.sort();
+    normalized.dedup();
+    Ok(normalized)
+}
+pub fn sessions_selection(metadata: bool) -> String {
+    if metadata {
+        "SELECT s.*, coalesce(m.tags,'[]') AS tags, m.session_id IS NOT NULL AS explicit_name FROM catalog.sessions s LEFT JOIN catalog.practice_metadata m ON s.id=m.session_id".into()
+    } else {
+        "SELECT s.*, '[]' AS tags, false AS explicit_name FROM catalog.sessions s".into()
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn session_matches(
+    search: &str,
+    robot: &[String],
+    kind: &str,
+    event: &str,
+    number: &str,
+    match_type: &str,
+    name: &str,
+    tags: &[String],
+) -> bool {
+    let match_label = match (kind, match_type) {
+        ("practice", _) => "Practice",
+        (_, "2") => "Qualification",
+        (_, "3") => "Elimination",
+        _ => "Match",
+    };
+    format!(
+        "{} {kind} {event} {match_label} {number} {name} {}",
+        robot.join(" "),
+        tags.join(" ")
+    )
+    .to_lowercase()
+    .contains(&search.trim().to_lowercase())
 }
