@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ctrlc = "3"
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
@@ -24,6 +24,7 @@ sqlparser = { version = "0.62", features = ["visitor"] }
 eframe = { version = "=0.37.0", optional = true, default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
 egui_extras = { version = "=0.37.0", optional = true, default-features = false }
 rfd = { version = "0.17", optional = true }
+dirs = "6"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

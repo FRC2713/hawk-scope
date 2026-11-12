@@ -14,8 +14,9 @@ use std::{
     command(after_help = "Run without a command to open the desktop application.")
 )]
 struct Args {
-    #[arg(long, default_value = "hawk-library", global = true)]
-    library: PathBuf,
+    /// Directory containing the persistent telemetry library.
+    #[arg(long, default_values_os = default_library().map(PathBuf::into_os_string), global = true)]
+    library: Option<PathBuf>,
     #[arg(long, global = true)]
     json: bool,
     #[arg(long, global = true)]
@@ -123,6 +124,16 @@ enum RobotCommand {
         team: Option<i32>,
     },
 }
+
+fn default_library() -> Option<PathBuf> {
+    let application = if cfg!(any(target_os = "windows", target_os = "macos")) {
+        "HawkScope"
+    } else {
+        "hawkscope"
+    };
+    dirs::data_local_dir().map(|directory| directory.join(application).join("library"))
+}
+
 fn value<T: serde::Serialize>(v: T) -> Result<Value> {
     serde_json::to_value(v).map_err(|e| Error::new("serialization", e))
 }
@@ -220,6 +231,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn library_default_and_override_are_reported_by_parser() {
+        let default = default_library().expect("test user has an application data directory");
+        assert!(default.is_absolute());
+        assert_eq!(
+            Args::try_parse_from(["hawk-scope", "runtime"])
+                .unwrap()
+                .library,
+            Some(default.clone())
+        );
+        assert_eq!(
+            Args::try_parse_from(["hawk-scope", "--library", "custom", "runtime"])
+                .unwrap()
+                .library,
+            Some(PathBuf::from("custom"))
+        );
+        let help = Args::try_parse_from(["hawk-scope", "--help"])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(help.contains(default.to_string_lossy().as_ref()));
+    }
+
+    #[test]
     fn no_command_selects_desktop_only_when_available() {
         for argv in [
             vec!["hawk-scope"],
@@ -294,10 +328,16 @@ pub fn run() -> i32 {
         },
     );
     let result = (|| -> Result<Value> {
+        let library_path = args.library.ok_or_else(|| {
+            Error::new(
+                "invalid_arguments",
+                "Cannot determine the user application data directory; specify --library PATH",
+            )
+        })?;
         let Some(command) = args.command else {
             #[cfg(feature = "desktop")]
             {
-                hawk_scope::desktop::run(Library::open(args.library)?)?;
+                hawk_scope::desktop::run(Library::open(library_path)?)?;
                 return Ok(json!({"status":"closed"}));
             }
             #[cfg(not(feature = "desktop"))]
@@ -307,9 +347,9 @@ pub fn run() -> i32 {
         let cancel = control.clone();
         let _ = ctrlc::set_handler(move || cancel.cancel());
         if let Command::Restore { backup } = &command {
-            return value(Library::restore(backup, &args.library, &control)?);
+            return value(Library::restore(backup, &library_path, &control)?);
         }
-        let library = Library::open(args.library)?;
+        let library = Library::open(library_path)?;
         match command {
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
             Command::Maintenance => value(library.maintain(&control)?),

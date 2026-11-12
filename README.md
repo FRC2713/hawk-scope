@@ -37,6 +37,16 @@ hawk-scope --help
 
 Query also accepts stdin when neither `--sql` nor `--file` is present. Running without a command opens the desktop (including double-clicking the executable); `--library PATH` optionally selects its library. Desktop support is enabled by default. Builds using `--no-default-features` have no GUI dependencies and require a command. `--help` (or `-h`) lists available commands and options. The desktop supports robot creation/selection, batch import (including multiple file drops), catalog/field inspection, editable SQL, results, and Cancel. Running work occurs on a background thread.
 
+The default library is persistent per-user application data, independent of the working directory:
+
+| Platform | Default library |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\HawkScope\library` |
+| macOS | `~/Library/Application Support/HawkScope/library` |
+| Linux | `$XDG_DATA_HOME/hawkscope/library`, or `~/.local/share/hawkscope/library` when unset or invalid |
+
+`--help` shows the resolved default. `--library PATH` overrides it, including relative paths resolved from the working directory. Existing `./hawk-library` directories are not moved automatically; use `--library ./hawk-library` to continue using one. If the user data directory cannot be determined, supply `--library` explicitly.
+
 The desktop has two fixed views: **Catalog** and **SQL**. Catalog groups sessions in a robot/season tree beside their fields and source details. Search and tree selection only affect browsing. Fields and results use plain selectable table cells. **Use in SQL** prepares explicit, editable SQL; the SQL view keeps one temporary buffer and its last completed result. Switching views preserves work. Export SQL writes a `.sql` file; unexported edits are protected when replacing SQL or closing the app. There is no saved-analysis or execution-history feature in this slice.
 
 **Import log** opens the native file picker and a nonmodal import window. Choose the explicit robot, or choose **Create robotâ€¦** inside its selector. New intake defaults to the newest-created robot. Closing the import window only hides it; the same top-row control reopens the pending operation or result. Running imports can be cancelled while catalog browsing and SQL remain usable. Successful and duplicate outcomes open the actual committed session after the catalog refreshes.
