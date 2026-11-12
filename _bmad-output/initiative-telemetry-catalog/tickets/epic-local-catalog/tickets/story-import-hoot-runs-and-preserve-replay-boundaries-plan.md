@@ -3,7 +3,7 @@ title: 'Import Hoot runs and preserve replay boundaries'
 type: feature
 ticket: 3
 created: '2026-11-11'
-status: built
+status: done
 baseline_revision: 'f5d80479ad9d782ade207ac73cc51d7967b2c73a'
 route: full
 route_source: auto
@@ -110,6 +110,8 @@ Required commands:
 - `git diff --check` -- whitespace clean.
 
 ## Auto Run Result
+
+User accepted completion and requested status `done` after the built report. Deferred broader review and verification limits below remain recorded; this status change does not claim additional testing.
 
 Planning: ticket 2.3 resolved; predecessor story 2.2 continuity read. No code changes before baseline capture. Intact-native/replay provenance and large decoder sweeps are follow-up verification limitations under the user's fast-test instruction.
 
