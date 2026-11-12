@@ -3,9 +3,8 @@ title: 'Import one WPILog through desktop and CLI'
 type: 'feature'
 ticket: 1
 created: '2026-11-11'
-status: blocked
-blocked_at: acceptance
-blocked_reason: 'Independent Windows clean-host offline desktop/CLI acceptance remains unavailable; implementation, review, local verification and user-confirmed desktop journey passed.'
+status: built
+acceptance: accepted
 baseline_revision: '644d7a986ebb3a845a9e6aed23ecae92c608c058'
 route: 'full'
 route_source: 'auto'
@@ -75,7 +74,7 @@ deferred: []
 - [x] `tests/catalog.rs`, `tests/cli.rs`, `tests/concurrency.rs`, `tests/fixtures/` -- test every matrix row through CLI/shared actual runtime, pinned decoder oracle, two processes and publication process termination; synthetic tests supplement real logs.
 - [x] `scripts/verify-story-2-1.ps1`, `.github/workflows/build.yml`, `README.md`, `docs/runtime-baseline.md` -- package runtime/extensions offline, verify all matrix tests and real fixtures, document effective limits/commands/exact versions/OS and native human evidence gaps.
 
-Execution is complete. These checks do not mark the story accepted: requirement 9 still needs the independent Windows clean-host journey recorded below.
+Execution and acceptance are complete. The final Windows gate was closed by the user confirmation recorded at the end of this plan.
 
 **Acceptance Criteria:**
 - Given the real Q5 and practice files and an empty library, when desktop/CLI import and reopen, then robot identity, match/practice metadata, recordings/sources/fields and faithful exact values persist and agree with the pinned decoder.
@@ -148,7 +147,7 @@ Follow-up review, 2026-11-11: the edge-case reviewer inspected the complete resu
 
 Full route: a new cross-layer production slice substantially exceeds 100 changed lines. High risk follows durable publication and mutation boundaries. Physical observations carry source ID, signed microseconds and source sequence; generated field columns retain explicit binding metadata. Lifecycle shared locks protect readers/imports; writer exclusive locks cover duplicate recheck through settled commit. No cleanup operation is introduced.
 
-Only Windows x64 is locally available; no Git remote is configured to dispatch CI. Under the 2026-11-11 user decision, Linux/macOS evidence is deferred to release preparation and cannot block development. The user confirmed the Windows native human journey passed during resume. The conventional runtime build and installed checks are recorded separately in the runtime baseline; an independent clean-host journey remains outstanding.
+Only Windows x64 is locally available; no Git remote is configured to dispatch CI. Under the 2026-11-11 user decision, Linux/macOS evidence is deferred to release preparation and cannot block development. The user confirmed the Windows native human journey passed during resume. The conventional runtime build and installed checks are recorded separately in the runtime baseline; the subsequent user confirmation closes the independent clean-host acceptance gate.
 
 ## Verification
 
@@ -188,7 +187,7 @@ User explicitly removed Linux/macOS incremental verification gates across develo
 
 ## Resume result - 2026-11-11
 
-Implementation and thorough review are complete. All actionable code/test findings in the triage log were corrected; the follow-up edge review found no remaining concrete defect. The relocated real-Q5 CLI journey supplies the additional frontend evidence requested by I2. I1 remains an external acceptance gap: this session has no independent clean Windows host, and the ticket explicitly forbids marking missing Windows evidence complete. Keep the plan blocked at acceptance rather than letting a built status imply that requirement 9 passed. No scope or safety requirement was waived.
+Implementation and thorough review are complete. All actionable code/test findings in the triage log were corrected; the follow-up edge review found no remaining concrete defect. The relocated real-Q5 CLI journey supplies the additional frontend evidence requested by I2. I1 remained an external acceptance gap at delivery because this session had no independent clean Windows host. The plan stayed blocked until the subsequent user confirmation below supplied the remaining acceptance. No scope or safety requirement was waived.
 
 - `powershell -NoProfile -File scripts/verify-story-2-1.ps1`: **exit 0**, continuous log `target/story-2-1-final-verification.log`; total 1883.53 seconds. Formatting, **18 core/CLI/process tests**, desktop type-check and **23 desktop-enabled library tests** passed. The separately required private oracle passed in **1614.74 seconds**, comparing Q5 **1,228,819** and practice **7,529,124** observations independently against the pinned record API, including complete field inventories, ordered values/types/timestamps/sequence, retained originals and session identity.
 - `cargo build --locked --features desktop`: **exit 0**; log `target/story-2-1-desktop-final-build.log`. Executable SHA-256 `29ff33745be7bcc1cf436e3d13dc841ecbda0e3b876d48392d48bbc3b0986dcf`.
@@ -196,4 +195,10 @@ Implementation and thorough review are complete. All actionable code/test findin
 - Relocated final-code package synthetic verification: **passed**, `target/story-2-1-installed-candidate/verification.json`. Real-Q5 CLI import/reopen/schema/raw-query/retention: **passed**, `target/story-2-1-packaged-q5/verification.json`; **606 field bindings**, one MAREA match-5 session, exact **1,228,819** raw rows and ordered source attribution. These use the adjacent packaged runtime with the runtime override cleared.
 - User-confirmed human Windows import/browse/SQL/close/reopen: **passed**. The prior agent-operated catalog-tree and result-scroll recheck also passed. The optional additional native check of the new package stopped immediately when Computer Use reported physical Escape, before window state was observed; no new native pass is claimed.
 
-The final relocatable delivery uses the tested executable/runtime bytes, current documentation and committed source revision in its manifest. Delivery paths: `target/story-2-1-windows-final` and `target/HawkScope-Windows-x64-story-2.1.zip`. The bundle includes `verification/verify-installed.ps1` and README instructions for the remaining independent offline Windows check. Private logs and generated telemetry remain outside the bundle and Git. Linux/macOS checks stay deferred to release preparation; no push or remote CI run was performed.
+The final relocatable delivery uses the tested executable/runtime bytes, current documentation and committed source revision in its manifest. Delivery paths: `target/story-2-1-windows-final` and `target/HawkScope-Windows-x64-story-2.1.zip`. The bundle includes `verification/verify-installed.ps1` and README instructions for repeatable independent offline Windows verification. Private logs and generated telemetry remain outside the bundle and Git. Linux/macOS checks stay deferred to release preparation; no push or remote CI run was performed.
+
+## Final acceptance - 2026-11-11
+
+After receiving the bundle and the explicit remaining clean-host Windows verification instructions, the user replied **"yes it works, are we done with 2.1"**. Record this as user-reported acceptance of the remaining Windows gate, alongside the earlier explicit human desktop pass. It is not a new agent-operated check or an independently collected host report. Requirement 9 and review finding I1 are closed; implementation, review, verification and acceptance are complete. The plan is now `built` with acceptance `accepted`.
+
+Accepted implementation: `02108ef3d24ee0fe55b024409759404998fc0784`. This closing update changes status and evidence only, so the already-passed tests were not repeated. Story 2.2, **Publish concurrent imports without duplicates or partial success**, is the next draft to refine; its allowed cross-robot resolutions and request/result contract remain to be settled before implementation.

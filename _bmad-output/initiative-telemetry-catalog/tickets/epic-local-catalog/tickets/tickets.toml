@@ -1,6 +1,6 @@
 # Scope update 2026-11-11: REV story 4 deferred indefinitely; ID reserved in ../architecture-local-catalog/deferred-rev-story.md.
 # Draft for review, 2026-11-10. Requirements are consolidated; epic and architecture remain unrefined/draft.
-# Table order is the shared core/schema/UI lane. Story 1 is refined and ready for development planning; remaining entries are draft.
+# Table order is the shared core/schema/UI lane. Story 1 is built and accepted; story 2 is next to refine. Remaining entries are draft.
 next_id = 12
 
 [[entry]]

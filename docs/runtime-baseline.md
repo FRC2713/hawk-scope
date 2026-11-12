@@ -1,6 +1,6 @@
 # Production runtime baseline and acceptance evidence
 
-Status: implementation, thorough review and local Windows verification passed; story acceptance remains incomplete pending independent Windows clean-host packaging evidence. The user confirmed the current Windows desktop import/browse/SQL/close/reopen journey passed on 2026-11-11. Do not infer broader native validation or power-loss durability from process tests.
+Status: **Story 2.1 accepted**. Implementation, thorough review and local Windows verification passed; the user confirmed the desktop import/browse/SQL/close/reopen journey and subsequently confirmed the remaining Windows bundle acceptance on 2026-11-11. The final acceptance record below distinguishes user-reported evidence from agent-operated checks. Do not infer broader native validation or power-loss durability from process tests.
 
 The 2026-11-11 desktop simplification has separate [build, regression, native inspection and user acceptance evidence](desktop-redesign-verification.md). It changes desktop interaction, not the shared core/CLI contracts or the outstanding packaging acceptance requirement below.
 
@@ -89,4 +89,10 @@ The desktop-enabled executable and conventional runtime were assembled at `targe
 
 Delivery paths are `target/story-2-1-windows-final` and `target/HawkScope-Windows-x64-story-2.1.zip`, assembled from those tested executable/runtime bytes with the current docs and committed source revision recorded in `package-manifest.json`. This is an unoptimized Windows verification build. It includes app-local CRT DLLs and `verification/verify-installed.ps1`, but no private log or generated library. An optional additional native check of this package stopped on physical Escape before any window state was observed; the earlier completed native checks and user-confirmed human acceptance remain the native evidence.
 
-The remaining gate is the independent Windows clean-host offline desktop/CLI journey. The README gives the bundle-only procedure and evidence to retain. No independent host was available, no remote CI was dispatched, and no clean-host or network-isolation pass is claimed.
+The independent Windows clean-host offline desktop/CLI journey was the remaining gate when this build was delivered. No independent host was available to the agent and no remote CI was dispatched. The README retains the bundle-only verification procedure.
+
+### User acceptance closes Story 2.1
+
+On 2026-11-11, in direct response to the delivered bundle and instructions identifying the clean-host Windows check as the sole remaining gate, the user confirmed: **"yes it works, are we done with 2.1"**. This is recorded as user-reported acceptance of that remaining check and closes Story 2.1, together with the earlier explicit human desktop pass and the automated evidence above. No separate host build details or verification JSON were supplied in this confirmation; it is not an additional agent-operated or CI result.
+
+The accepted implementation is commit `02108ef3d24ee0fe55b024409759404998fc0784`, delivered in `HawkScope-Windows-x64-story-2.1.zip`. Linux/macOS verification remains deferred to release preparation under the agreed policy. No required Story 2.1 work remains open.

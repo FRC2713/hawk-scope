@@ -97,3 +97,7 @@ Deliver the first working WPILog import-to-query slice through the shared applic
 - Decision: User authorized finalization and entry to development. Product choices are settled; concrete DDL, package versions, locking primitives, command spelling and resource limits are implementation-plan decisions within the accepted invariants. The linked proposals are implementation seeds, not a claim that the full epic architecture is finalized.
 - Risk: High because publication or query-boundary failures can corrupt or unexpectedly modify the library. Additional check: terminate a disposable import process near publication and verify reopen/retry preserves previously committed sources.
 - Completion evidence: record automated results and separate native human checks. Do not mark complete while a required Windows or safety check is unverified. Deferred Linux/macOS release checks do not block story completion.
+
+## Acceptance - 2026-11-11
+
+**Complete and accepted.** Implementation `02108ef3d24ee0fe55b024409759404998fc0784` passed thorough review and automated verification, including both real fixture comparisons and installed Windows CLI checks. The user confirmed the human desktop journey, then confirmed the final Windows bundle check after receiving the remaining clean-host instructions. That final confirmation is user-reported evidence, recorded verbatim in the [implementation plan](story-import-one-wpilog-through-desktop-and-cli-plan.md). No required Story 2.1 work remains open; Linux/macOS verification stays with release preparation.
