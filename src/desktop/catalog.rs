@@ -1,6 +1,37 @@
 use super::*;
 
 impl Desktop {
+    pub(super) fn startup_view(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(error) = &self.catalog_error {
+                if error.code == "cancelled" {
+                    ui.heading("Opening cancelled");
+                } else {
+                    error_message(ui, "Could not open library", error);
+                }
+                if ui
+                    .add_enabled(!self.closing, egui::Button::new("Retry"))
+                    .clicked()
+                {
+                    self.reload();
+                }
+            } else if let Some(job) = &self.catalog_job {
+                ui.heading(if job.cancelling() {
+                    "Cancelling…"
+                } else {
+                    "Opening library"
+                });
+                ui.spinner();
+                if ui
+                    .add_enabled(!job.cancelling(), egui::Button::new("Cancel"))
+                    .clicked()
+                {
+                    job.cancel();
+                }
+            }
+        });
+    }
+
     pub(super) fn reconcile_selection(&mut self) {
         let sessions = self.catalog.matching_sessions(&self.search);
         if self.selected_session.is_some()
@@ -188,45 +219,83 @@ impl Desktop {
                             (should_reveal || search_changed && !search.is_empty()).then_some(true),
                         )
                         .show(ui, |ui| {
-                            let mut empty = true;
-                            for session in
-                                sessions.iter().filter(|session| session.robot == robot_id)
-                            {
-                                empty = false;
-                                let selected = self.selected_session.as_ref() == Some(&session.id);
-                                let mut text = RichText::new(format!(
-                                    "{} · {}",
-                                    session.title(),
-                                    session.group()
-                                ));
-                                if selected {
-                                    text = text
-                                        .background_color(ui.visuals().selection.bg_fill)
-                                        .color(ui.visuals().selection.stroke.color);
-                                }
-                                let response = ui
-                                    .push_id(&session.id, |ui| {
-                                        ui.add(
-                                            egui::Label::new(text)
-                                                .truncate()
-                                                .selectable(false)
-                                                .sense(egui::Sense::click()),
-                                        )
-                                    })
-                                    .inner
-                                    .on_hover_text(format!(
-                                        "{}\n{}",
-                                        session.name,
-                                        session.group()
-                                    ));
-                                if response.clicked() {
-                                    response.request_focus();
-                                    self.select_session(session.id.clone());
-                                }
-                                if reveal.as_ref() == Some(&session.id) {
-                                    response.scroll_to_me(Some(egui::Align::Center));
-                                    revealed = true;
-                                }
+                            let robot_sessions: Vec<_> = sessions
+                                .iter()
+                                .filter(|session| session.robot == robot_id)
+                                .collect();
+                            let empty = robot_sessions.is_empty();
+                            let mut groups = std::collections::BTreeMap::new();
+                            for session in robot_sessions {
+                                groups
+                                    .entry((session.kind == "match", session.group().to_owned()))
+                                    .or_insert_with(Vec::new)
+                                    .push(session);
+                            }
+                            for ((is_match, group), sessions) in groups {
+                                let reveal_group = sessions
+                                    .iter()
+                                    .any(|session| reveal.as_ref() == Some(&session.id));
+                                let label = if group.is_empty() {
+                                    "Unknown event"
+                                } else {
+                                    &group
+                                };
+                                let text = egui::WidgetText::from(label).into_galley(
+                                    ui,
+                                    Some(egui::TextWrapMode::Truncate),
+                                    (ui.available_width()
+                                        - ui.spacing().indent
+                                        - ui.spacing().button_padding.x)
+                                        .max(0.0),
+                                    egui::TextStyle::Button,
+                                );
+                                let mut group_revealed = false;
+                                let group_branch = egui::CollapsingHeader::new(text)
+                                    .id_salt(("catalog_group", &robot_id, is_match, &group))
+                                    .default_open(true)
+                                    .open(
+                                        (reveal_group || search_changed && !search.is_empty())
+                                            .then_some(true),
+                                    )
+                                    .show(ui, |ui| {
+                                        for session in sessions {
+                                            let selected =
+                                                self.selected_session.as_ref() == Some(&session.id);
+                                            let mut text = RichText::new(session.title());
+                                            if selected {
+                                                text = text
+                                                    .background_color(
+                                                        ui.visuals().selection.bg_fill,
+                                                    )
+                                                    .color(ui.visuals().selection.stroke.color);
+                                            }
+                                            let response = ui
+                                                .push_id(&session.id, |ui| {
+                                                    ui.add(
+                                                        egui::Label::new(text)
+                                                            .truncate()
+                                                            .selectable(false)
+                                                            .sense(egui::Sense::click()),
+                                                    )
+                                                })
+                                                .inner
+                                                .on_hover_text(format!(
+                                                    "{}\n{}",
+                                                    session.name,
+                                                    session.group()
+                                                ));
+                                            if response.clicked() {
+                                                response.request_focus();
+                                                self.select_session(session.id.clone());
+                                            }
+                                            if reveal.as_ref() == Some(&session.id) {
+                                                response.scroll_to_me(Some(egui::Align::Center));
+                                                group_revealed = true;
+                                            }
+                                        }
+                                    });
+                                revealed |= group_revealed && group_branch.fully_open();
+                                group_branch.header_response.on_hover_text(label);
                             }
                             if empty {
                                 ui.weak("No sessions yet.");
@@ -274,7 +343,7 @@ impl Desktop {
             .add_enabled(!busy, egui::Button::new("Save practice"))
             .clicked();
         if busy {
-            ui.weak("Saving and refreshing practice…");
+            ui.weak("Saving…");
         }
         if save {
             draft.error = None;
@@ -312,7 +381,7 @@ impl Desktop {
                 } else {
                     "Practice"
                 });
-                ui.weak("Raw source timestamps; recording alignment is not established.");
+                ui.weak("Each log uses its own timestamps. Logs are not time-aligned.");
                 for source in self.catalog.sources_for(&session.id) {
                     egui::CollapsingHeader::new(format!(
                         "{} · {} · {} observations",
@@ -325,7 +394,7 @@ impl Desktop {
                         copy_value(ui, "Original path", &source.original);
                         copy_value(
                             ui,
-                            "Managed original",
+                            "Saved original",
                             &self
                                 .library
                                 .root
@@ -388,7 +457,7 @@ impl Desktop {
         {
             self.selected_field = None;
         }
-        ui.weak(format!("{} field bindings", fields.len()));
+        ui.weak(format!("{} fields", fields.len()));
         if fields.is_empty() {
             ui.label(if self.field_search.trim().is_empty() {
                 "No recorded fields."
@@ -397,7 +466,14 @@ impl Desktop {
             });
             return;
         }
-        let field_height = (ui.ctx().content_rect().height() - 380.0).clamp(120.0, 400.0);
+        // Use the remaining inspector space, reserving room only for selected-field details.
+        let detail_height = if self.selected_field.is_some() {
+            150.0
+        } else {
+            0.0
+        };
+        let field_height =
+            (ui.clip_rect().bottom() - ui.cursor().top() - detail_height - 30.0).max(120.0);
         let multiple_sources = fields.iter().any(|field| field.source != fields[0].source);
         let mut table = TableBuilder::new(ui)
             .id_salt(("field_table", &session.id, self.all_robot_fields))

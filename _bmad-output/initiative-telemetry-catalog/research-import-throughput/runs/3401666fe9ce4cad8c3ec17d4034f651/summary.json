@@ -1,0 +1,346 @@
+[
+  {
+    "case": "marea-q48-rio-small",
+    "mode": "payload-arrow",
+    "batch_rows": 2048,
+    "batch_mib": 16,
+    "sources": 1,
+    "samples": 1,
+    "excluded_samples": 0,
+    "process_wall_seconds": {
+      "samples": 1,
+      "median": 5.7488811,
+      "worst": 5.7488811,
+      "minimum": 5.7488811,
+      "maximum": 5.7488811,
+      "worst_direction": "maximum"
+    },
+    "peak_working_set_bytes": {
+      "samples": 1,
+      "median": 104689664.0,
+      "worst": 104689664.0,
+      "minimum": 104689664.0,
+      "maximum": 104689664.0,
+      "worst_direction": "maximum"
+    },
+    "timing_scope": "Process wall includes setup and verification; writer total_seconds is DDL+write+commit only. Application import_elapsed_sum_seconds is the sum of child import intervals, including review in review mode.",
+    "writer": {
+      "ddl_seconds": {
+        "samples": 1,
+        "median": 0.0338815,
+        "worst": 0.0338815,
+        "minimum": 0.0338815,
+        "maximum": 0.0338815,
+        "worst_direction": "maximum"
+      },
+      "write_seconds": {
+        "samples": 1,
+        "median": 0.0120913,
+        "worst": 0.0120913,
+        "minimum": 0.0120913,
+        "maximum": 0.0120913,
+        "worst_direction": "maximum"
+      },
+      "commit_seconds": {
+        "samples": 1,
+        "median": 0.0586454,
+        "worst": 0.0586454,
+        "minimum": 0.0586454,
+        "maximum": 0.0586454,
+        "worst_direction": "maximum"
+      },
+      "total_seconds": {
+        "samples": 1,
+        "median": 0.1046182,
+        "worst": 0.1046182,
+        "minimum": 0.1046182,
+        "maximum": 0.1046182,
+        "worst_direction": "maximum"
+      },
+      "observations_per_second": {
+        "samples": 1,
+        "median": 62618.16777577898,
+        "worst": 62618.16777577898,
+        "minimum": 62618.16777577898,
+        "maximum": 62618.16777577898,
+        "worst_direction": "minimum"
+      },
+      "decode_seconds": {
+        "samples": 1,
+        "median": 0.0031755,
+        "worst": 0.0031755,
+        "minimum": 0.0031755,
+        "maximum": 0.0031755,
+        "worst_direction": "maximum"
+      },
+      "prepopulate_seconds": {
+        "samples": 1,
+        "median": 2E-07,
+        "worst": 2E-07,
+        "minimum": 2E-07,
+        "maximum": 2E-07,
+        "worst_direction": "maximum"
+      },
+      "verification_seconds": {
+        "samples": 1,
+        "median": 0.2393922,
+        "worst": 0.2393922,
+        "minimum": 0.2393922,
+        "maximum": 0.2393922,
+        "worst_direction": "maximum"
+      },
+      "open_seconds": {
+        "samples": 1,
+        "median": 0.0832305,
+        "worst": 0.0832305,
+        "minimum": 0.0832305,
+        "maximum": 0.0832305,
+        "worst_direction": "maximum"
+      },
+      "projected_query_seconds": {
+        "samples": 1,
+        "median": 0.0165617,
+        "worst": 0.0165617,
+        "minimum": 0.0165617,
+        "maximum": 0.0165617,
+        "worst_direction": "maximum"
+      },
+      "projected_query_worst_seconds": {
+        "samples": 1,
+        "median": 0.0166925,
+        "worst": 0.0166925,
+        "minimum": 0.0166925,
+        "maximum": 0.0166925,
+        "worst_direction": "maximum"
+      },
+      "observations": {
+        "samples": 1,
+        "median": 6551.0,
+        "worst": 6551.0,
+        "minimum": 6551.0,
+        "maximum": 6551.0,
+        "worst_direction": "maximum"
+      },
+      "fields": {
+        "samples": 1,
+        "median": 5.0,
+        "worst": 5.0,
+        "minimum": 5.0,
+        "maximum": 5.0,
+        "worst_direction": "maximum"
+      },
+      "physical_columns": {
+        "samples": 1,
+        "median": 15.0,
+        "worst": 15.0,
+        "minimum": 15.0,
+        "maximum": 15.0,
+        "worst_direction": "maximum"
+      },
+      "parquet_files": {
+        "samples": 1,
+        "median": 1.0,
+        "worst": 1.0,
+        "minimum": 1.0,
+        "maximum": 1.0,
+        "worst_direction": "maximum"
+      },
+      "parquet_bytes": {
+        "samples": 1,
+        "median": 59078.0,
+        "worst": 59078.0,
+        "minimum": 59078.0,
+        "maximum": 59078.0,
+        "worst_direction": "maximum"
+      },
+      "catalog_bytes": {
+        "samples": 1,
+        "median": 159744.0,
+        "worst": 159744.0,
+        "minimum": 159744.0,
+        "maximum": 159744.0,
+        "worst_direction": "maximum"
+      },
+      "buffer_arrow_peak_bytes": {
+        "samples": 1,
+        "median": 359748.0,
+        "worst": 359748.0,
+        "minimum": 359748.0,
+        "maximum": 359748.0,
+        "worst_direction": "maximum"
+      }
+    }
+  },
+  {
+    "case": "marea-q48-small",
+    "mode": "payload-arrow",
+    "batch_rows": 2048,
+    "batch_mib": 16,
+    "sources": 1,
+    "samples": 1,
+    "excluded_samples": 0,
+    "process_wall_seconds": {
+      "samples": 1,
+      "median": 59.8063813,
+      "worst": 59.8063813,
+      "minimum": 59.8063813,
+      "maximum": 59.8063813,
+      "worst_direction": "maximum"
+    },
+    "peak_working_set_bytes": {
+      "samples": 1,
+      "median": 997703680.0,
+      "worst": 997703680.0,
+      "minimum": 997703680.0,
+      "maximum": 997703680.0,
+      "worst_direction": "maximum"
+    },
+    "timing_scope": "Process wall includes setup and verification; writer total_seconds is DDL+write+commit only. Application import_elapsed_sum_seconds is the sum of child import intervals, including review in review mode.",
+    "writer": {
+      "ddl_seconds": {
+        "samples": 1,
+        "median": 0.0365651,
+        "worst": 0.0365651,
+        "minimum": 0.0365651,
+        "maximum": 0.0365651,
+        "worst_direction": "maximum"
+      },
+      "write_seconds": {
+        "samples": 1,
+        "median": 0.0488593,
+        "worst": 0.0488593,
+        "minimum": 0.0488593,
+        "maximum": 0.0488593,
+        "worst_direction": "maximum"
+      },
+      "commit_seconds": {
+        "samples": 1,
+        "median": 0.0462679,
+        "worst": 0.0462679,
+        "minimum": 0.0462679,
+        "maximum": 0.0462679,
+        "worst_direction": "maximum"
+      },
+      "total_seconds": {
+        "samples": 1,
+        "median": 0.1316923,
+        "worst": 0.1316923,
+        "minimum": 0.1316923,
+        "maximum": 0.1316923,
+        "worst_direction": "maximum"
+      },
+      "observations_per_second": {
+        "samples": 1,
+        "median": 209905.97020478797,
+        "worst": 209905.97020478797,
+        "minimum": 209905.97020478797,
+        "maximum": 209905.97020478797,
+        "worst_direction": "minimum"
+      },
+      "decode_seconds": {
+        "samples": 1,
+        "median": 0.0039631,
+        "worst": 0.0039631,
+        "minimum": 0.0039631,
+        "maximum": 0.0039631,
+        "worst_direction": "maximum"
+      },
+      "prepopulate_seconds": {
+        "samples": 1,
+        "median": 2E-07,
+        "worst": 2E-07,
+        "minimum": 2E-07,
+        "maximum": 2E-07,
+        "worst_direction": "maximum"
+      },
+      "verification_seconds": {
+        "samples": 1,
+        "median": 0.2520399,
+        "worst": 0.2520399,
+        "minimum": 0.2520399,
+        "maximum": 0.2520399,
+        "worst_direction": "maximum"
+      },
+      "open_seconds": {
+        "samples": 1,
+        "median": 0.0841557,
+        "worst": 0.0841557,
+        "minimum": 0.0841557,
+        "maximum": 0.0841557,
+        "worst_direction": "maximum"
+      },
+      "projected_query_seconds": {
+        "samples": 1,
+        "median": 0.0171731,
+        "worst": 0.0171731,
+        "minimum": 0.0171731,
+        "maximum": 0.0171731,
+        "worst_direction": "maximum"
+      },
+      "projected_query_worst_seconds": {
+        "samples": 1,
+        "median": 0.0186294,
+        "worst": 0.0186294,
+        "minimum": 0.0186294,
+        "maximum": 0.0186294,
+        "worst_direction": "maximum"
+      },
+      "observations": {
+        "samples": 1,
+        "median": 27643.0,
+        "worst": 27643.0,
+        "minimum": 27643.0,
+        "maximum": 27643.0,
+        "worst_direction": "maximum"
+      },
+      "fields": {
+        "samples": 1,
+        "median": 581.0,
+        "worst": 581.0,
+        "minimum": 581.0,
+        "maximum": 581.0,
+        "worst_direction": "maximum"
+      },
+      "physical_columns": {
+        "samples": 1,
+        "median": 15.0,
+        "worst": 15.0,
+        "minimum": 15.0,
+        "maximum": 15.0,
+        "worst_direction": "maximum"
+      },
+      "parquet_files": {
+        "samples": 1,
+        "median": 2.0,
+        "worst": 2.0,
+        "minimum": 2.0,
+        "maximum": 2.0,
+        "worst_direction": "maximum"
+      },
+      "parquet_bytes": {
+        "samples": 1,
+        "median": 326843.0,
+        "worst": 326843.0,
+        "minimum": 326843.0,
+        "maximum": 326843.0,
+        "worst_direction": "maximum"
+      },
+      "catalog_bytes": {
+        "samples": 1,
+        "median": 159744.0,
+        "worst": 159744.0,
+        "minimum": 159744.0,
+        "maximum": 159744.0,
+        "worst_direction": "maximum"
+      },
+      "buffer_arrow_peak_bytes": {
+        "samples": 1,
+        "median": 510276.0,
+        "worst": 510276.0,
+        "minimum": 510276.0,
+        "maximum": 510276.0,
+        "worst_direction": "maximum"
+      }
+    }
+  }
+]

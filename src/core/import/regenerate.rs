@@ -33,15 +33,15 @@ fn compatible(conn: &duckdb::Connection, state: &Source) -> Result<bool> {
         r.get(0)
     })?;
     let hoot = state.decoder == HOOT_DECODER;
-    if schema != 1
+    if schema != 2
         || !(hoot && state.format == 19 || state.decoder == DECODER && state.format == 256)
     {
         return Err(Error::new(
             "incompatible_source",
-            "Regeneration requires catalog schema 1 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
+            "Regeneration requires catalog schema 2 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
         ));
     }
-    if state.robot.is_empty() || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if state.robot.len() != 32 || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::new(
             "incompatible_source",
             "Invalid physical robot binding",
@@ -80,7 +80,7 @@ fn bind_fields(
         return Err(invalid());
     }
     for (row, field) in rows.into_iter().zip(fields) {
-        if row.0.is_empty()
+        if row.0.len() != 32
             || !row.0.bytes().all(|b| b.is_ascii_hexdigit())
             || row.1 != robot
             || row.2 != i64::from(field.entry)
@@ -90,10 +90,6 @@ fn bind_fields(
             || row.6 != format!("f_{}", row.0)
             || row.7 != field.metadata
         {
-            return Err(invalid());
-        }
-        let count:i64=conn.query_row("SELECT count(*) FROM information_schema.columns WHERE table_catalog='lake' AND table_schema='telemetry' AND table_name=? AND column_name=? AND data_type=?",params![format!("robot_{robot}"),row.6,field.sql_type],|r|r.get(0))?;
-        if count != 1 {
             return Err(invalid());
         }
         field.id = row.0;
@@ -127,8 +123,8 @@ impl Library {
         c: &Control,
         mut progress: impl FnMut(ImportPhase) -> Result<()>,
     ) -> Result<RegenerationOutcome> {
+        let conn = self.connect(false, c)?;
         let _life = self.lifecycle(c)?;
-        let conn = self.connect(true, c)?;
         let interrupt = InterruptGuard::start(&conn, c)?;
         let state = source_state(&conn, source)?;
         let hoot = compatible(&conn, &state)?;
@@ -210,15 +206,12 @@ impl Library {
             .map(|reader| reader.infer_schema())
             .transpose()?;
         let prepared_hoot = hoot_reader.as_ref().zip(hoot_report.as_ref());
-        let (mut fields, observations, _) = prepare_fields(&bytes, prepared_hoot, c)?;
+        let (mut fields, observations, _) =
+            prepare_fields(&bytes, prepared_hoot, c, &mut progress)?;
         bind_fields(&conn, source, &state.robot, &mut fields)?;
         let bindings: Vec<_> = fields.iter().map(|field| field.id.clone()).collect();
-        drop(interrupt);
-        drop(conn);
         progress(ImportPhase::Prepared)?;
         let _writer = self.writer(c)?;
-        let conn = self.connect(false, c)?;
-        let interrupt = InterruptGuard::start(&conn, c)?;
         if source_state(&conn, source)? != state {
             return Err(Error::new(
                 "conflict",
@@ -257,10 +250,13 @@ impl Library {
                 &bytes,
                 prepared_hoot,
                 &fields,
+                observations as u64,
                 c,
+                &mut progress,
             )?;
             conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
             conn.execute("UPDATE catalog.sources SET revision=?,publication_token=?,observations=?,modified_sequence=(SELECT modified_sequence FROM catalog.library) WHERE id=?",params![revision,token,observations,source])?;
+            storage::validate_robot_raw_columns(&conn, &state.robot)?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -414,7 +410,7 @@ mod tests {
         for (change, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=99".to_string(),
-                "UPDATE catalog.library SET schema_version=1".to_string(),
+                "UPDATE catalog.library SET schema_version=2".to_string(),
             ),
             (
                 "UPDATE catalog.sources SET decoder='unsupported'".to_string(),

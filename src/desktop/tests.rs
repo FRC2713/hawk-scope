@@ -1,5 +1,133 @@
 use super::*;
 use serde_json::json;
+
+#[test]
+fn unavailable_review_can_recheck_without_top_level_error() {
+    let (_directory, mut app) = app();
+    let group = ImportGroupRequest {
+        inputs: vec!["missing.hoot".into()],
+        ..Default::default()
+    };
+    app.intake.request.groups.push(group.clone());
+    app.intake.review = Some(ImportBatchReview {
+        groups: vec![crate::core::import::review::ImportGroupReview {
+            request: group,
+            state: ReviewState::Excluded,
+            files: vec![],
+            reasons: vec!["File unavailable".into()],
+        }],
+    });
+    assert!(app.intake.review_error.is_none());
+    assert!(render_batch_text(&mut app).contains("Recheck files"));
+    app.intake.review.as_mut().unwrap().groups[0]
+        .request
+        .excluded = true;
+    assert!(!render_batch_text(&mut app).contains("Recheck files"));
+}
+
+#[test]
+fn completed_groups_leave_pending_queue_but_partial_runs_keep_membership() {
+    let (_directory, mut app) = app();
+    let completed = ImportOutcome {
+        status: "imported".into(),
+        robot_id: "robot".into(),
+        source_id: "source".into(),
+        observations: 1,
+    };
+    let single = ImportGroupRequest {
+        inputs: vec!["done.wpilog".into()],
+        ..Default::default()
+    };
+    let run = ImportGroupRequest {
+        inputs: vec!["bus1.hoot".into(), "bus2.hoot".into()],
+        run_directory: Some("run".into()),
+        run_expanded: true,
+        ..Default::default()
+    };
+    app.intake.request.groups = vec![single.clone(), run.clone()];
+    app.intake.executing_context = vec![(0, single), (1, run.clone()), (1, run)];
+    let failure = crate::core::import::ImportFileResult {
+        path: "bus2.hoot".into(),
+        outcome: ImportFileOutcome::Failed {
+            error: Error::new("decode", "Bad log"),
+        },
+    };
+    let mut batch = single_batch(completed.clone());
+    batch.files.push(single_batch(completed).files.remove(0));
+    batch.files.push(failure);
+    app.remove_completed_groups(&batch);
+    assert_eq!(app.intake.request.groups.len(), 1);
+    assert_eq!(app.intake.request.groups[0].inputs.len(), 2);
+    assert!(app.intake.request.groups[0].run_expanded);
+    app.intake.history.push(batch);
+    app.dismiss_import();
+    assert_eq!(app.intake.history.len(), 1);
+    // A later successful recovery removes the remaining group; close clears old failures too.
+    app.intake.request.groups.clear();
+    app.dismiss_import();
+    assert!(app.intake.history.is_empty());
+}
+
+#[test]
+fn taller_catalog_displays_more_field_rows() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    let template = app.catalog.fields[0].clone();
+    app.catalog.fields = (0..100)
+        .map(|index| model::Field {
+            name: format!("row_{index:03}"),
+            column: format!("f_{index}"),
+            ..template.clone()
+        })
+        .collect();
+    app.select_session("first".into());
+    let mut rows = |height| {
+        let context = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, height),
+            )),
+            ..Default::default()
+        };
+        let mut warmup = context.run_ui(input(), |ui| app.catalog_view(ui));
+        warmup.textures_delta.clear();
+        let mut output = context.run_ui(input(), |ui| app.catalog_view(ui));
+        output.textures_delta.clear();
+        output_text(&output)
+            .lines()
+            .filter(|line| line.starts_with("row_"))
+            .count()
+    };
+    let short = rows(700.0);
+    let tall = rows(1200.0);
+    assert!(tall > short + 10, "short={short}, tall={tall}");
+}
+
+#[test]
+fn event_named_practice_keeps_separate_branch_and_reveals_match() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    let session = &mut app.catalog.sessions[1];
+    session.kind = "match".into();
+    session.event = "Practice".into();
+    session.match_type = "2".into();
+    session.number = "7".into();
+    app.reveal_session("second".into());
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    let text = output_text(&output);
+    assert_eq!(text.lines().filter(|line| *line == "Practice").count(), 2);
+    assert!(text.contains("Practice one"));
+    assert!(text.contains("Qualification 7"));
+    assert!(app.pending_tree_reveal.is_none());
+    app.search = "Qualification 7".into();
+    frame(&context, vec![], |ui| app.catalog_view(ui));
+    let output = frame(&context, vec![], |ui| app.catalog_view(ui));
+    assert!(!output_text(&output).contains("Practice one"));
+    assert!(output_text(&output).contains("Qualification 7"));
+}
 #[path = "../../tests/common/fixture.rs"]
 mod fixture;
 
@@ -305,17 +433,17 @@ fn tree_branches_have_independent_identity_and_selection_is_explicit() {
         app.catalog_view(ui)
     });
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&output).contains("Practice one · Practice"));
-    assert!(!output_text(&output).contains("Other · Practice"));
+    assert!(output_text(&output).contains("Practice one"));
+    assert!(!output_text(&output).contains("Other"));
     click(&context, text_rect(&output, &older).center(), |ui| {
         app.catalog_view(ui)
     });
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&output).contains("Practice one · Practice"));
-    assert!(output_text(&output).contains("Other · Practice"));
+    assert!(output_text(&output).contains("Practice one"));
+    assert!(output_text(&output).contains("Other"));
     click(
         &context,
-        text_rect(&output, "Practice two · Practice").center(),
+        text_rect(&output, "Practice two").center(),
         |ui| app.catalog_view(ui),
     );
     assert_eq!(app.selected_session.as_deref(), Some("second"));
@@ -342,7 +470,7 @@ fn reveal_opens_once_and_collapse_survives_view_changes_and_refresh() {
     let context = egui::Context::default();
     frame(&context, vec![], |ui| app.catalog_view(ui));
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&output).contains("Practice two · Practice"));
+    assert!(output_text(&output).contains("Practice two"));
     assert!(output_text(&output).contains(&app.catalog.robot_label("old_robot")));
     assert!(app.pending_tree_reveal.is_none());
     let label = app.catalog.robot_label("new_robot");
@@ -351,21 +479,33 @@ fn reveal_opens_once_and_collapse_survives_view_changes_and_refresh() {
     });
     for _ in 0..3 {
         let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-        assert!(!output_text(&output).contains("Practice two · Practice"));
+        assert_eq!(
+            output_text(&output)
+                .lines()
+                .filter(|line| *line == "Practice two")
+                .count(),
+            1
+        );
         assert!(output_text(&output).contains("Practice two\n")); // inspector stays open
     }
     frame(&context, vec![], |ui| app.query_view(ui));
     app.catalog_job = Some(Job::start(5, |_| Ok(catalog())));
     poll_until(&mut app, |app| app.catalog_job.is_none());
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(!output_text(&output).contains("Practice two · Practice"));
+    assert_eq!(
+        output_text(&output)
+            .lines()
+            .filter(|line| *line == "Practice two")
+            .count(),
+        1
+    );
     assert_eq!(app.selected_session.as_deref(), Some("second"));
     assert_eq!(app.query.sql, "SELECT 42");
     app.search = "two".into();
     frame(&context, vec![], |ui| app.catalog_view(ui));
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&output).contains("Practice two · Practice"));
-    assert!(!output_text(&output).contains("Practice one · Practice"));
+    assert!(output_text(&output).contains("Practice two"));
+    assert!(!output_text(&output).contains("Practice one"));
     assert!(!output_text(&output).contains(&app.catalog.robot_label("old_robot")));
 }
 
@@ -648,7 +788,7 @@ fn states_do_not_render_failure_as_empty_success() {
     app.query.result.as_mut().unwrap().complete = false;
     app.query.result.as_mut().unwrap().limit_reason = Some(json!({"kind":"bytes","limit":16}));
     let text = rendered_text(|ui| app.query_view(ui));
-    assert!(text.contains("Truncated:"));
+    assert!(text.contains("Partial results:"));
     assert!(text.contains("bytes"));
 }
 
@@ -700,7 +840,7 @@ fn first_refresh_reconciles_result_snapshot_without_false_staleness() {
     let context = egui::Context::default();
     frame(&context, vec![], |ui| app.catalog_view(ui));
     let output = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&output).contains("Practice two · Practice"));
+    assert!(output_text(&output).contains("Practice two"));
     assert_eq!(app.search, "two");
 }
 
@@ -718,7 +858,7 @@ fn catalog_pane_width_stays_stable_across_repaints() {
     session.name =
         "A practice session with a deliberately long descriptive name and event context.wpilog"
             .into();
-    let leaf = format!("{} · {}", session.title(), session.group());
+    let leaf = session.title();
     app.catalog.sessions.push(session);
     app.reveal_session("first".into());
     let context = egui::Context::default();
@@ -794,11 +934,11 @@ fn mixed_batch_review_retains_groups_and_robot_form_choices() {
     );
     let text = render_batch_text(&mut app);
     for label in [
-        "Decisions required",
+        "Choose robot or session",
         "Ready",
-        "Excluded",
-        "Session destination",
-        "Choose run directory",
+        "Unavailable",
+        "Session",
+        "Add Hoot folder",
     ] {
         assert!(text.contains(label), "{label}");
     }
@@ -877,8 +1017,8 @@ fn background_batch_retains_each_outcome_and_retry_history() {
     app.intake.running = true;
     app.mutation = Some(Job::start(30, move |control| {
         Ok(Mutation::Imported(
-            library.execute_reviewed_batch_with_progress(&request, &control, |index, _| {
-                if index == 2 {
+            library.execute_reviewed_batch_with_progress(&request, &control, |index, phase| {
+                if index == 2 && phase == ImportPhase::Reading {
                     control.cancel();
                 }
                 control.check()
@@ -908,7 +1048,7 @@ fn background_batch_retains_each_outcome_and_retry_history() {
     );
     assert_eq!(app.catalog.sources.len(), 1);
     assert!(app.imported_session().is_some());
-    assert!(render_batch_text(&mut app).contains("Retry ready groups"));
+    assert!(render_batch_text(&mut app).contains("Import"));
     fixture::fixture(&paths[1], true);
     app.refresh_review();
     poll_until(&mut app, |app| app.intake.review_job.is_none());
@@ -938,7 +1078,7 @@ fn uncertain_batch_keeps_outcomes_but_does_not_offer_retry() {
     });
     let text = render_batch_text(&mut app);
     assert!(text.contains("Import outcome uncertain"));
-    assert!(!text.contains("Retry ready groups"));
+    assert!(!text.lines().any(|line| line == "Import"));
     assert!(text.contains("uncertain.wpilog"));
 }
 
@@ -968,6 +1108,10 @@ fn editing_and_reset_never_wait_for_cancelled_review_worker() {
         Err(Error::new("cancelled", "test review"))
     }));
     let started = Instant::now();
+    app.intake.request.groups.push(ImportGroupRequest {
+        inputs: vec!["pending.wpilog".into()],
+        ..Default::default()
+    });
     app.schedule_review();
     assert!(started.elapsed() < Duration::from_millis(100));
     assert!(app.intake.review.is_none());
@@ -992,7 +1136,11 @@ fn publication_worker_failure_retains_uncertainty_and_blocks_retry() {
         ImportFileOutcome::Failed { error } if error.code == "indeterminate"));
     app.start_batch_import();
     assert!(app.mutation.is_none());
-    assert!(!render_batch_text(&mut app).contains("Retry ready groups"));
+    assert!(
+        !render_batch_text(&mut app)
+            .lines()
+            .any(|line| line == "Import")
+    );
 }
 
 fn batch_frame(
@@ -1121,8 +1269,8 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
     poll_until(&mut app, |app| app.intake.review_job.is_none());
     let context = egui::Context::default();
     batch_frame(&context, &mut app, vec![]);
-    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
-    batch_click(&context, &mut app, "Attach to session");
+    batch_click(&context, &mut app, "Use log metadata");
+    batch_click(&context, &mut app, "Existing session");
     batch_click(&context, &mut app, "Choose session");
     let session = app
         .catalog
@@ -1161,8 +1309,8 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
     assert_ne!(app.intake.request.groups[0].robot_id, owner);
     assert!(app.intake.request.groups[0].destination.is_none());
     batch_top(&context, &mut app);
-    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
-    batch_click(&context, &mut app, "Create session");
+    batch_click(&context, &mut app, "Use log metadata");
+    batch_click(&context, &mut app, "New session");
     poll_until(&mut app, |app| {
         app.intake.review_due.is_none() && app.intake.review_job.is_none()
     });
@@ -1191,8 +1339,9 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
     app.mutation = Some(Job::start(30, move |control| {
         let mut wait = Some(wait);
         Ok(Mutation::Imported(
-            library.execute_reviewed_batch_with_progress(&request, &control, |index, _| {
+            library.execute_reviewed_batch_with_progress(&request, &control, |index, phase| {
                 if index == 3
+                    && phase == ImportPhase::Reading
                     && let Some(wait) = wait.take()
                 {
                     paused.send(()).unwrap();
@@ -1223,7 +1372,7 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
     fixture::fixture(&bad, true);
     app.refresh_review();
     poll_until(&mut app, |app| app.intake.review_job.is_none());
-    batch_click(&context, &mut app, "Retry ready groups");
+    batch_click(&context, &mut app, "Import");
     poll_until(&mut app, |app| {
         app.mutation.is_none() && app.catalog_job.is_none() && app.intake.review_job.is_none()
     });
@@ -1242,6 +1391,10 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
 fn closing_does_not_wait_for_a_debounced_review() {
     let (_directory, mut app) = app();
     poll_until(&mut app, |app| app.catalog_job.is_none());
+    app.intake.request.groups.push(ImportGroupRequest {
+        inputs: vec!["pending.wpilog".into()],
+        ..Default::default()
+    });
     app.schedule_review();
     assert!(app.any_busy());
     app.closing = true;
@@ -1270,7 +1423,7 @@ fn rendered_cancel_review_preserves_intake_and_retires_worker() {
     }));
     let control = app.intake.review_job.as_ref().unwrap().control.clone();
     let context = egui::Context::default();
-    batch_click(&context, &mut app, "Cancel review");
+    batch_click(&context, &mut app, "Cancel check");
     assert_eq!(control.check().unwrap_err().code, "cancelled");
     assert!(app.intake.review_job.is_none());
     assert_eq!(app.retired_reviews.len(), 1);
@@ -1317,7 +1470,7 @@ fn desktop_poll_freezes_reviewed_run_membership_through_refresh_and_execution() 
     assert_eq!(app.intake.history[0].files.len(), 1);
     assert_eq!(app.intake.history[0].files[0].path, initial);
     assert_eq!(app.catalog.sources.len(), 1);
-    assert_eq!(app.intake.request.groups[0].inputs.len(), 1);
+    assert!(app.intake.request.groups.is_empty());
 }
 
 #[test]
@@ -1434,16 +1587,12 @@ fn worker_failure_retains_exclusions_destination_context_and_reset_guard() {
         matches!(&outcomes[2].outcome, ImportFileOutcome::NotAttempted { error } if error.code == "excluded")
     );
     let context = egui::Context::default();
-    batch_click(&context, &mut app, "New batch");
+    batch_click(&context, &mut app, "Close");
     assert!(app.has_uncertain_import());
     assert_eq!(app.intake.history.len(), 1);
     let text = render_batch_text(&mut app);
     assert!(text.contains("first") && text.contains("second") && text.contains("Session 1"));
-    batch_click(
-        &context,
-        &mut app,
-        "I checked committed sources; start new batch",
-    );
+    batch_click(&context, &mut app, "Start after checking");
     assert!(!app.has_uncertain_import());
     assert!(app.intake.history.is_empty());
 }
@@ -1468,14 +1617,14 @@ fn rendered_attachment_publishes_through_desktop_job_into_selected_session() {
     app.add_imports(vec![path]);
     poll_until(&mut app, |a| a.intake.review_job.is_none());
     let context = egui::Context::default();
-    batch_click(&context, &mut app, "Choose destination / WPILog automatic");
-    batch_click(&context, &mut app, "Attach to session");
+    batch_click(&context, &mut app, "Use log metadata");
+    batch_click(&context, &mut app, "Existing session");
     batch_click(&context, &mut app, "Choose session");
     batch_click(&context, &mut app, &title);
     poll_until(&mut app, |a| {
         a.intake.review_job.is_none() && a.intake.review_due.is_none()
     });
-    batch_click(&context, &mut app, "Import ready groups");
+    batch_click(&context, &mut app, "Import");
     poll_until(&mut app, |a| {
         a.mutation.is_none() && a.catalog_job.is_none() && a.intake.review_job.is_none()
     });
@@ -1748,4 +1897,210 @@ fn overlapping_refresh_preserves_saved_practice_selection_and_draft() {
     assert_eq!(app.selected_field.as_ref(), Some(&field));
     assert!(app.practice_saved.is_none());
     assert!(!app.practice_drafts.contains_key("first"));
+}
+
+#[test]
+fn remove_pending_row_preserves_sources_destinations_and_history() {
+    let (directory, mut app) = app();
+    let first = directory.path().join("first.wpilog");
+    let second = directory.path().join("second.wpilog");
+    fixture::fixture(&first, false);
+    fixture::fixture(&second, true);
+    app.intake.request.groups = vec![
+        ImportGroupRequest {
+            inputs: vec![first.clone()],
+            robot_id: "a".into(),
+            ..Default::default()
+        },
+        ImportGroupRequest {
+            inputs: vec![second.clone()],
+            robot_id: "b".into(),
+            destination: Some(ImportDestination::CreateSession {
+                label: "Keep".into(),
+            }),
+            ..Default::default()
+        },
+    ];
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "🗑");
+    assert_eq!(app.intake.request.groups.len(), 1);
+    assert_eq!(app.intake.request.groups[0].inputs, vec![second]);
+    assert_eq!(app.intake.request.groups[0].robot_id, "b");
+    assert!(
+        matches!(&app.intake.request.groups[0].destination, Some(ImportDestination::CreateSession {label}) if label == "Keep")
+    );
+    assert!(first.exists());
+    app.add_imports(vec![first]);
+    assert_eq!(app.intake.request.groups.len(), 2);
+}
+
+#[derive(Debug)]
+struct TestDrop(PathBuf);
+impl egui::DroppedFile for TestDrop {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> std::result::Result<Vec<u8>, String> {
+        panic!("UI must not read dropped bytes")
+    }
+}
+
+#[test]
+fn native_drop_routes_both_main_views_and_preserves_busy_work() {
+    for view in [View::Catalog, View::Sql] {
+        let (directory, mut app) = app();
+        app.view = view;
+        let path = directory.path().join("dropped.wpilog");
+        fixture::fixture(&path, false);
+        let context = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 560.0),
+            )),
+            dropped_files: vec![std::sync::Arc::new(TestDrop(path.clone()))],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input(), |ui| app.main_ui(ui));
+        output.textures_delta.clear();
+        assert!(app.intake.visible);
+        assert_eq!(app.intake.request.groups.len(), 1);
+        assert_eq!(app.intake.request.groups[0].inputs, vec![path.clone()]);
+        let (release, wait) = mpsc::channel();
+        app.mutation = Some(Job::start(30, move |_| {
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            Err(Error::new("cancelled", "test"))
+        }));
+        let mut output = context.run_ui(input(), |ui| app.main_ui(ui));
+        output.textures_delta.clear();
+        assert_eq!(app.intake.request.groups.len(), 1);
+        assert!(app.notice.as_ref().unwrap().contains("Wait"));
+        assert!(app.mutation.is_some());
+        release.send(()).unwrap();
+        poll_until(&mut app, |app| app.mutation.is_none());
+    }
+}
+
+#[test]
+fn local_robot_form_scrolls_focused_name_into_small_import_window() {
+    let (_directory, mut app) = app();
+    app.intake.visible = true;
+    app.intake.request.groups = (0..20)
+        .map(|index| ImportGroupRequest {
+            inputs: vec![PathBuf::from(format!("log-{index}.wpilog"))],
+            ..Default::default()
+        })
+        .collect();
+    app.intake.creating = true;
+    app.intake.creating_group = Some(19);
+    app.intake.focus_name = true;
+    app.intake.name = "Visible robot name".into();
+    let context = egui::Context::default();
+    for _ in 0..4 {
+        frame(&context, vec![], |ui| app.import_window(ui.ctx()));
+    }
+    assert!(context.memory(|memory| memory.focused()).is_some());
+    let output = frame(&context, vec![], |ui| app.import_window(ui.ctx()));
+    let name = text_rect(&output, "Visible robot name");
+    assert!(name.top() >= 0.0 && name.bottom() <= 560.0, "{name:?}");
+    assert!(!app.intake.focus_name);
+}
+
+#[test]
+fn progress_summary_stays_visible_above_long_list_and_counts_real_outcomes() {
+    let (_directory, mut app) = app();
+    app.intake.visible = true;
+    app.intake.request.groups = (0..20)
+        .map(|index| ImportGroupRequest {
+            inputs: vec![PathBuf::from(format!("log-{index}.wpilog"))],
+            ..Default::default()
+        })
+        .collect();
+    app.intake.history.push(ImportBatchOutcome {
+        complete: false,
+        files: vec![
+            crate::core::import::ImportFileResult {
+                path: "failed.wpilog".into(),
+                outcome: ImportFileOutcome::Failed {
+                    error: Error::new("decode", "Invalid log"),
+                },
+            },
+            crate::core::import::ImportFileResult {
+                path: "waiting.wpilog".into(),
+                outcome: ImportFileOutcome::NotAttempted {
+                    error: Error::new("cancelled", "Cancelled"),
+                },
+            },
+        ],
+    });
+    let context = egui::Context::default();
+    frame(&context, vec![], |ui| app.import_window(ui.ctx()));
+    let output = frame(&context, vec![], |ui| app.import_window(ui.ctx()));
+    let summary = text_rect(
+        &output,
+        "0 imported or already present · 1 failed · 1 not attempted",
+    );
+    assert!(summary.bottom() < 560.0);
+}
+
+#[test]
+fn removing_last_pending_file_leaves_clean_empty_intake() {
+    let (_directory, mut app) = app();
+    app.intake.request.groups.push(ImportGroupRequest {
+        inputs: vec!["only.wpilog".into()],
+        ..Default::default()
+    });
+    let context = egui::Context::default();
+    batch_click(&context, &mut app, "🗑");
+    assert!(app.intake.request.groups.is_empty());
+    assert!(app.intake.review_due.is_none());
+    assert!(app.intake.review_job.is_none());
+    assert!(app.intake.review_error.is_none());
+    assert!(!render_batch_text(&mut app).contains("Recheck files"));
+    assert!(app.intake.review_job.is_none());
+    assert!(render_batch_text(&mut app).contains("Add files or drop logs here to start."));
+}
+
+#[test]
+fn run_progress_is_labeled_per_file_and_uses_execution_indices() {
+    use crate::core::import::review::{ImportFileReview, ImportGroupReview};
+    let (_directory, mut app) = app();
+    let group = ImportGroupRequest {
+        inputs: vec!["first.hoot".into(), "second.hoot".into()],
+        run_directory: Some("run".into()),
+        ..Default::default()
+    };
+    app.intake.request.groups = vec![group.clone()];
+    app.intake.review = Some(ImportBatchReview {
+        groups: vec![ImportGroupReview {
+            request: group.clone(),
+            state: ReviewState::Ready,
+            reasons: vec![],
+            files: group
+                .inputs
+                .iter()
+                .map(|path| ImportFileReview {
+                    path: path.clone(),
+                    owners: vec![],
+                    duplicate: false,
+                    evidence: None,
+                })
+                .collect(),
+        }],
+    });
+    app.intake.running = true;
+    app.intake.executing_context = vec![(0, group.clone()), (0, group.clone()), (1, group)];
+    app.intake.progress = std::sync::Arc::new(std::sync::Mutex::new(vec![
+        Some(ImportPhase::Completed),
+        Some(ImportPhase::BeforeCommit),
+        Some(ImportPhase::Failed),
+    ]));
+    let context = egui::Context::default();
+    let output = batch_frame(&context, &mut app, vec![]);
+    let first = text_rect(&output, "first.hoot");
+    let done = text_rect(&output, "Imported or already present");
+    let second = text_rect(&output, "second.hoot");
+    let saving = text_rect(&output, "Saving");
+    assert!(first.top() < done.top() && done.top() < second.top() && second.top() < saving.top());
+    assert!(!output_text(&output).lines().any(|line| line == "Failed"));
 }

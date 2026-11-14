@@ -1,0 +1,241 @@
+{
+  "started_utc": "2026-11-13T15:55:54.1957768Z",
+  "revision": "8a4ddb339bc245472c6b4cdbca168a54604a19ce",
+  "case_set": "screening",
+  "benchmark_kind": "review",
+  "executable": "C:\\Users\\wtoth\\Src\\hawk-scope\\target\\release\\examples\\import_application_benchmark.exe",
+  "skip_build": true,
+  "fingerprints": [
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\target\\release\\examples\\import_application_benchmark.exe",
+      "sha256": "722e71debeb45e59d7b7ee16c839cfe280aba8ac68b7fd24e4b2bde7b19ad232"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\Cargo.lock",
+      "sha256": "9da9b8e25bea0217e23051c16f7d1a1ad34cae19bae59b4d0caa2d48a3206fcd"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\ducklake.duckdb_extension",
+      "sha256": "7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\manifest.json",
+      "sha256": "9a1895cfbf856644348d0537f1371e06945b5b99e4448468af5dcdb80d111ea4"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\sqlite_scanner.duckdb_extension",
+      "sha256": "21767701412cf4be828ddc8c2ae6c07f122024b4c31616d8ee79c19852748be9"
+    }
+  ],
+  "source_fingerprints": [
+    {
+      "path": ".cargo/config.toml",
+      "bytes": 181,
+      "last_write_utc": "2026-11-11T17:24:52.8933560Z",
+      "sha256": "59bdf80e1e1df9739ec85603a0566cd75fe25753de9028757c49b5cbf0ec3164"
+    },
+    {
+      "path": "Cargo.toml",
+      "bytes": 1303,
+      "last_write_utc": "2026-11-13T13:13:27.4945599Z",
+      "sha256": "908910da0b04f1895a8ca55a1a86db05f9050d074393d871fb32560f3130fc5f"
+    },
+    {
+      "path": "examples/import_application_benchmark.rs",
+      "bytes": 8892,
+      "last_write_utc": "2026-11-13T15:19:52.7068753Z",
+      "sha256": "ac2fc220e86e1e7ec03ced3ea78383a6830d2a24b6a6e3edc29e9a093db1aa16"
+    },
+    {
+      "path": "examples/import_benchmark.rs",
+      "bytes": 31453,
+      "last_write_utc": "2026-11-13T14:34:02.4795420Z",
+      "sha256": "ce86f1a0eba59166451af84202d9b3fb33fac324b4f6fd4af459a079730550db"
+    },
+    {
+      "path": "examples/import_benchmark/arrays.rs",
+      "bytes": 4194,
+      "last_write_utc": "2026-11-13T13:16:12.0780684Z",
+      "sha256": "2b19d089681e7291dade916726f8e377e65f7996516b6a4a1f98f578b98cad1f"
+    },
+    {
+      "path": "examples/import_benchmark/compat.rs",
+      "bytes": 29441,
+      "last_write_utc": "2026-11-13T14:33:08.5143953Z",
+      "sha256": "3106e782769a3ca14a9761ae019e3b1b09eb050b211243c171eaa51714ef25ff"
+    },
+    {
+      "path": "examples/import_benchmark/corpus.rs",
+      "bytes": 6571,
+      "last_write_utc": "2026-11-13T14:10:11.6560439Z",
+      "sha256": "45f81593e43719ec372bc6b550b04cf31fe9817698382471684239765f9ca9e1"
+    },
+    {
+      "path": "examples/query_application_benchmark.rs",
+      "bytes": 5967,
+      "last_write_utc": "2026-11-13T15:29:10.1802746Z",
+      "sha256": "e0dda64451d5ecdda6005544290dfad1800a31783afc2892273c8e7ed9b10e25"
+    },
+    {
+      "path": "scripts/benchmark-import.ps1",
+      "bytes": 18007,
+      "last_write_utc": "2026-11-13T15:20:32.0873370Z",
+      "sha256": "f8228eaf93f8848b172450077cd01297d81a6a90794fb801b127a2993d4a7b86"
+    },
+    {
+      "path": "scripts/generate_hoot_test_fixture.py",
+      "bytes": 2400,
+      "last_write_utc": "2026-11-12T02:30:49.4504504Z",
+      "sha256": "9cf80d3f3e5bfb654d0a25b90e47c83cb9a06b6b262d7206c7d11bfd0e442dbc"
+    },
+    {
+      "path": "scripts/package_application.py",
+      "bytes": 4820,
+      "last_write_utc": "2026-11-12T17:54:42.6687059Z",
+      "sha256": "658054df47a024e36cf79da31d4d61dfad5cf17301252e3f4f547db92f33d2d1"
+    },
+    {
+      "path": "scripts/package_runtime.py",
+      "bytes": 4797,
+      "last_write_utc": "2026-11-11T17:29:53.8514187Z",
+      "sha256": "1a42d8b362be64cdb8e97d7c21df40d95496bdcd4eef6e871adc25ac4780b493"
+    },
+    {
+      "path": "scripts/package-runtime.ps1",
+      "bytes": 265,
+      "last_write_utc": "2026-11-11T17:15:32.2894702Z",
+      "sha256": "16eee4a8b2d8e3fe06702991b7b6853f72fd4b5c77c37dfe93d1f0165d09371f"
+    },
+    {
+      "path": "scripts/summarize-import-benchmark.ps1",
+      "bytes": 5589,
+      "last_write_utc": "2026-11-13T13:22:44.8278026Z",
+      "sha256": "23dabf11e85d4da3974623c42a97ef34949adf28b3910aa755a05b0ea991900b"
+    },
+    {
+      "path": "scripts/verify-installed.ps1",
+      "bytes": 22684,
+      "last_write_utc": "2026-11-12T18:18:57.0726413Z",
+      "sha256": "8b9b11674cde3515104115b7547b991bf1791c6c3bea53526b761dcc7a526775"
+    },
+    {
+      "path": "scripts/verify-story-2-1.ps1",
+      "bytes": 892,
+      "last_write_utc": "2026-11-12T00:29:29.7109685Z",
+      "sha256": "e2bc7f4fb6521b41a417760c0fa373143722f83a87593136aaafaf6c875e45c0"
+    },
+    {
+      "path": "src/core/import.rs",
+      "bytes": 53074,
+      "last_write_utc": "2026-11-13T15:21:33.0472320Z",
+      "sha256": "94fb29ef661cca5dd1c7730c5d230d6c838eea692e43380c816fb278f523e717"
+    },
+    {
+      "path": "src/core/query.rs",
+      "bytes": 28534,
+      "last_write_utc": "2026-11-13T15:21:33.0622337Z",
+      "sha256": "82556ead96e8b403ff811fbdcb58877da0de6e09a95afc51316b01811c9dd67f"
+    },
+    {
+      "path": "src/core/storage.rs",
+      "bytes": 36116,
+      "last_write_utc": "2026-11-13T15:21:36.6106103Z",
+      "sha256": "cbbd6bd00d8fe2b03912fab69e9a5909b0c5a0ca9a85ea63a52b38a54b12af31"
+    },
+    {
+      "path": "tests/common/fixture.rs",
+      "bytes": 2632,
+      "last_write_utc": "2026-11-12T00:53:48.4683456Z",
+      "sha256": "125bdada8ba58deb594ef233e0f765797e2218f3e4300521ec9ea2c7f80a5955"
+    },
+    {
+      "path": "tests/common/mod.rs",
+      "bytes": 406,
+      "last_write_utc": "2026-11-12T00:53:48.4668408Z",
+      "sha256": "ef84c65b8d2468173092324b9bc60aa9f74d213131ca1af4cd652b7bf31ca445"
+    },
+    {
+      "path": "tests/common/throughput_fixture.rs",
+      "bytes": 4380,
+      "last_write_utc": "2026-11-13T13:17:07.1049438Z",
+      "sha256": "668388039242ee716decc405a0db88b97463e65eda3574b92e9094b8c5cee726"
+    }
+  ],
+  "source_fingerprint_scope": "Selected source/configuration/fixture/script files at run start, hashes only. With SkipBuild these do not prove the executable was compiled from the current working tree.",
+  "executable_last_write_utc": "2026-11-13T15:53:32.6696337Z",
+  "source_newer_than_executable": [],
+  "source_timestamp_note": "Modification times are a warning heuristic, not build provenance. Newer sources do not block a run; the executable hash identifies the binary actually used.",
+  "runtime_override": null,
+  "child_runtime_directory": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64",
+  "fields": 24,
+  "rows": 512,
+  "sources": 1,
+  "runs": 1,
+  "warmups": 0,
+  "compatibility_probe": false,
+  "raw_compatibility_probe": false,
+  "timeout_seconds": 180,
+  "total_timeout_seconds": 1800,
+  "application_shutdown_grace_seconds": 10,
+  "test_machine": {
+    "os_description": "Microsoft Windows 10.0.26200",
+    "os_architecture": "X64",
+    "process_architecture": "X64",
+    "logical_processors_available_to_process": 12,
+    "cpu_models": [
+      "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz"
+    ],
+    "system_logical_processors": 12.0,
+    "physical_ram_bytes": 34291671040,
+    "hardware_inventory_status": "available: Windows CIM",
+    "benchmark_volume_available_bytes": 22628638720,
+    "disk_inventory_status": "available: System.IO.DriveInfo"
+  },
+  "contention_note": "No idle-state guarantee. Keep other builds/tests/imports closed during comparison; this runner does not stop other processes or collect process command lines.",
+  "cache_scope": "Warm/unspecified OS cache; no cold-cache claim. Input hashing precedes runs.",
+  "timing_scope": "Process wall includes setup/verification; use child phase fields for ingestion. Writer prototype does not measure desktop review; application review mode measures the review workflow, not rendered GUI latency.",
+  "peak_scope": "Maximum sampled OS PeakWorkingSet64 (50 ms polling); process lifetime includes verification; not a writer-only allocation bound.",
+  "corpus_scope": "Application corpus imports all three inputs into one library. Writer corpus uses a fresh library per input; it is not an accumulated three-source benchmark.",
+  "cases": [
+    {
+      "id": "marea-q48-small",
+      "path": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q48\\akit_26-03-15_00-20-15_marea_q48.wpilog",
+      "bytes": 1507328,
+      "sha256": "68ae2814f17eb00c2dc14a2ea0be387c1cf8c4722786fe3de7b9ccd1254f4bc2"
+    },
+    {
+      "id": "marea-q48-rio-small",
+      "path": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q48\\MAREA_Q48_rio_2026-03-15_00-19-51.hoot",
+      "bytes": 81920,
+      "sha256": "09b8244865dd4b74f46badcf666cfe6858e4d946b67f313dd3a787e39b77e7a4"
+    }
+  ],
+  "jobs": [
+    {
+      "case": {
+        "id": "marea-q48-small",
+        "path": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q48\\akit_26-03-15_00-20-15_marea_q48.wpilog",
+        "bytes": 1507328,
+        "sha256": "68ae2814f17eb00c2dc14a2ea0be387c1cf8c4722786fe3de7b9ccd1254f4bc2"
+      },
+      "mode": "review",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 0,
+      "warmup": false
+    },
+    {
+      "case": {
+        "id": "marea-q48-rio-small",
+        "path": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q48\\MAREA_Q48_rio_2026-03-15_00-19-51.hoot",
+        "bytes": 81920,
+        "sha256": "09b8244865dd4b74f46badcf666cfe6858e4d946b67f313dd3a787e39b77e7a4"
+      },
+      "mode": "review",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 0,
+      "warmup": false
+    }
+  ]
+}

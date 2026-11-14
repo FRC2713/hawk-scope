@@ -1,5 +1,64 @@
 mod common;
 use std::process::Command;
+
+#[test]
+fn cli_rejects_legacy_library_without_automatic_upgrade() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("old");
+    let library = hawk_scope::core::Library::open(&root).unwrap();
+    let robot = library
+        .create_robot("CLI legacy", 2026, None, &Default::default())
+        .unwrap();
+    let conn = duckdb::Connection::open_in_memory_with_flags(
+        duckdb::Config::default()
+            .allow_unsigned_extensions()
+            .unwrap(),
+    )
+    .unwrap();
+    let platform = if cfg!(windows) {
+        "windows_amd64"
+    } else if cfg!(target_os = "macos") {
+        "osx_arm64"
+    } else {
+        "linux_amd64"
+    };
+    let runtime = std::env::var_os("HAWK_SCOPE_RUNTIME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("runtime")
+                .join(platform)
+        });
+    let quoted = |p: std::path::PathBuf| {
+        format!(
+            "'{}'",
+            p.to_string_lossy().replace('\\', "/").replace('\'', "''")
+        )
+    };
+    for extension in ["sqlite_scanner", "ducklake"] {
+        conn.execute_batch(&format!(
+            "LOAD {}",
+            quoted(runtime.join(format!("{extension}.duckdb_extension")))
+        ))
+        .unwrap();
+    }
+    conn.execute_batch(&format!("ATTACH 'ducklake:sqlite:{}' AS lake (DATA_PATH {}, AUTOMATIC_MIGRATION false); USE lake; BEGIN; DROP TABLE telemetry.robot_{robot}; CREATE TABLE telemetry.robot_{robot} (source_id VARCHAR,source_sequence BIGINT,source_time_us BIGINT); DROP TABLE catalog.raw_columns; DROP TABLE catalog.storage_layout; UPDATE catalog.library SET schema_version=1; COMMIT",root.join("catalog.sqlite").to_string_lossy().replace('\\',"/").replace('\'',"''"),quoted(root.join("data")))).unwrap();
+    drop(conn);
+    let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(&root)
+        .args([
+            "query",
+            "--sql",
+            "SELECT schema_version FROM catalog.library",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["error"]["code"], "legacy_library");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("Updating"));
+}
 #[test]
 fn cli_structured_journey() {
     let dir = tempfile::tempdir().unwrap();
@@ -82,6 +141,8 @@ fn packaged_cli_uses_adjacent_runtime() {
     let run = |args: &[&str]| {
         Command::new(&executable)
             .current_dir(dir.path())
+            .arg("--library")
+            .arg(dir.path().join("library"))
             .env_remove("HAWK_SCOPE_RUNTIME")
             .env("HTTP_PROXY", "http://127.0.0.1:1")
             .env("HTTPS_PROXY", "http://127.0.0.1:1")

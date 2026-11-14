@@ -295,7 +295,7 @@ fn streaming_row_and_serialized_byte_limits_are_bounded() {
 }
 
 #[test]
-fn only_consistent_authoritative_metadata_identifies_matches() {
+fn last_authoritative_metadata_identifies_matches() {
     let (dir, library, robot) = common::setup();
     let path = dir.path().join("metadata.wpilog");
     let c = Control::default();
@@ -346,11 +346,15 @@ fn only_consistent_authoritative_metadata_identifies_matches() {
             ),
         ],
     );
-    assert_eq!(
-        library.import(&path, &robot, &c).unwrap_err().code,
-        "conflicting_metadata"
+    library.import(&path, &robot, &c).unwrap();
+    let sessions = library.discover("sessions", Some(&robot), &c).unwrap();
+    assert!(
+        sessions
+            .rows
+            .iter()
+            .any(|row| row[3] == "OTHER" && row[4] == "5")
     );
-    assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 2);
+    assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 3);
     common::fixture::metadata_fixture(
         &path,
         &[
@@ -370,9 +374,66 @@ fn only_consistent_authoritative_metadata_identifies_matches() {
     );
     library.import(&path, &robot, &c).unwrap();
     let sessions = library.discover("sessions", Some(&robot), &c).unwrap();
-    let matched = sessions.rows.iter().find(|r| r[2] == "match").unwrap();
+    let matched = sessions
+        .rows
+        .iter()
+        .find(|r| r[2] == "match" && r[3] == "MAREA")
+        .unwrap();
     assert_eq!(matched[3], "MAREA");
     assert_eq!(matched[4], "5");
+}
+
+#[test]
+fn match_metadata_transitions_use_last_values() {
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("transition.wpilog");
+    let c = Control::default();
+    for reset in [false, true] {
+        let mut entries = vec![
+            (
+                "/DriverStation/MatchType",
+                "int64",
+                1i64.to_le_bytes().to_vec(),
+            ),
+            ("/DriverStation/EventName", "string", b"OLD".to_vec()),
+            (
+                "/DriverStation/MatchNumber",
+                "int64",
+                3i64.to_le_bytes().to_vec(),
+            ),
+            (
+                "/DriverStation/MatchType",
+                "int64",
+                2i64.to_le_bytes().to_vec(),
+            ),
+            (
+                "/DriverStation/MatchNumber",
+                "int64",
+                4i64.to_le_bytes().to_vec(),
+            ),
+            ("/DriverStation/EventName", "string", b"TXFOR".to_vec()),
+        ];
+        if reset {
+            entries.extend([
+                ("/NT/FMSInfo/EventName", "string", Vec::new()),
+                ("/FMSInfo/MatchNumber", "int64", 0i64.to_le_bytes().to_vec()),
+                (
+                    "NT:/FMSInfo/MatchType",
+                    "int64",
+                    0i64.to_le_bytes().to_vec(),
+                ),
+            ]);
+        }
+        common::fixture::metadata_fixture(&path, &entries);
+        library.import(&path, &robot, &c).unwrap();
+        let sessions = library.discover("sessions", Some(&robot), &c).unwrap();
+        if reset {
+            assert!(sessions.rows.iter().any(|row| row[2] == "practice"));
+        } else {
+            assert_eq!(sessions.rows.len(), 1);
+            assert_eq!(&sessions.rows[0][3..6], &["TXFOR", "4", "2"]);
+        }
+    }
 }
 
 #[test]

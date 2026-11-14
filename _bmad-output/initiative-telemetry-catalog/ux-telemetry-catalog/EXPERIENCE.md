@@ -10,6 +10,8 @@ sources:
 
 ## Foundation
 
+The 2026-11-12 import usability update supersedes the earlier one-file import and spinner-only descriptions below: mixed intake stays in selection order, each item owns its robot/session choices and local robot form, and a trash action removes pending intake only. Show summary progress above the scrolling list and file-local phases/counts. Session edits reuse inspected file evidence; import validates again before publishing. File drops anywhere in Catalog or SQL open the same intake as the picker. Keep raw paths and decoder/header details in disclosures. See [the implementation plan](../plan-import-usability.md).
+
 Local desktop using egui/eframe 0.37 and ordinary egui_extras tables. [DESIGN.md](DESIGN.md) owns appearance. Will imports and investigates robot logs during practice, at home and in event pits; local use works offline. Desktop and CLI share core rules and identities. Current scope: one WPILog at a time, catalog/session/field discovery, raw read-only SQL and exact results.
 
 The 2026-11-11 approval replaces the explorer/document shell with two fixed views and one temporary SQL buffer. Storage, decoder behavior, publication, identity and query authority are unchanged. [Deferred scope](deferred-scope.md) retains later obligations without making their old navigation binding now.
@@ -31,6 +33,8 @@ Switching views preserves SQL, results, catalog search, tree expansion, selectio
 ## Voice and Tone
 
 Use short action labels: Import log, Create robot, Use in SQL, Run, Cancel, Open session, Copy. Name actual errors and relevant recovery. Avoid onboarding speeches and repeated explanations of visible controls.
+
+For mixed import, use Import logs, New session, Existing session, Use log metadata, Session name, and Import. A trash button has the accessible name and tooltip Remove from import. Prefer the user's nouns (logs, robot, session) over internal terms (batch, group, destination, ownership). Explain those internal distinctions only when needed to resolve a conflict. Show actual byte/observation counts when available and animated phase progress otherwise; never imply a fabricated completion percentage. Apply the same plain language to catalog, SQL, and library controls.
 
 Imported, Already imported, Needs a choice, Failed, Cancelled, Timed out and Indeterminate are distinct. Cancellation or failed loading must not appear as empty success. Names lead; IDs and provenance remain discoverable.
 

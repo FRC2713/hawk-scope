@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
+#[path = "common/throughput_fixture.rs"]
+mod throughput_fixture;
 // This oracle deliberately does not call the importer or production result
 // encoder: expected values come directly from the pinned decoder's record API.
 fn expected_value(record: &DataLogRecord<'_>, kind: &str) -> Value {
@@ -53,6 +55,93 @@ fn expected_value(record: &DataLogRecord<'_>, kind: &str) -> Value {
         _ => json!(base64::engine::general_purpose::STANDARD.encode(record.data)),
     }
 }
+
+#[test]
+fn small_mixed_type_import_matches_every_decoder_tuple() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("mixed.wpilog");
+    throughput_fixture::throughput_fixture(&input, 7, 4, 160);
+    let bytes = std::fs::read(&input).unwrap();
+    let library = Library::open(temp.path().join("library")).unwrap();
+    let control = Control::default();
+    let robot = library
+        .create_robot("Mixed types", 2026, None, &control)
+        .unwrap();
+    let imported = library.import(&input, &robot, &control).unwrap();
+    let retained = std::fs::read(
+        library
+            .root
+            .join(format!("originals/{}.wpilog", imported.source_id)),
+    )
+    .unwrap();
+    assert_eq!(Sha256::digest(&retained), Sha256::digest(&bytes));
+
+    let mut active = HashMap::new();
+    let mut expected: Vec<(u32, String, String, Vec<Vec<Value>>)> = Vec::new();
+    let mut expected_controls = Vec::new();
+    let mut sequence = 0i64;
+    for (record_sequence, item) in DataLogReader::new(&bytes).records().unwrap().enumerate() {
+        let record = item.unwrap();
+        if record.is_control() {
+            expected_controls.push(vec![
+                json!(record_sequence.to_string()),
+                json!(record.timestamp.to_string()),
+                json!(base64::engine::general_purpose::STANDARD.encode(record.data)),
+            ]);
+            if record.is_start() {
+                let start = record.get_start_data().unwrap();
+                active.insert(start.entry, expected.len());
+                expected.push((start.entry, start.name, start.type_name, Vec::new()));
+            } else if record.is_finish() {
+                active.remove(&record.get_finish_entry().unwrap());
+            }
+        } else {
+            let (_, _, kind, rows) = &mut expected[active[&record.entry]];
+            rows.push(vec![
+                json!(sequence.to_string()),
+                json!(record.timestamp.to_string()),
+                expected_value(&record, kind),
+            ]);
+            sequence += 1;
+        }
+    }
+    assert_eq!(sequence, 198, "Keep this complete oracle small");
+    assert_eq!(sequence, imported.observations);
+    let fields = library.discover("fields", Some(&robot), &control).unwrap();
+    assert!(fields.complete);
+    assert_eq!(fields.rows.len(), expected.len());
+    let snapshot = library.snapshot(&control).unwrap();
+    for field in &fields.rows {
+        let lifecycle: usize = field[4].as_str().unwrap().parse().unwrap();
+        let (entry, name, kind, expected_rows) = &expected[lifecycle];
+        assert_eq!(field[2], imported.source_id);
+        assert_eq!(field[3], entry.to_string());
+        assert_eq!(field[5], name.as_str());
+        assert_eq!(field[6], kind.as_str());
+        let column = field[7].as_str().unwrap();
+        let actual = snapshot.execute(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &control).unwrap();
+        assert!(actual.complete);
+        // Comparing the full serialized tuples also distinguishes -0.0 from 0.0;
+        // serde_json's numeric equality alone considers those values equal.
+        assert_eq!(
+            serde_json::to_vec(&actual.rows).unwrap(),
+            serde_json::to_vec(expected_rows).unwrap(),
+            "Exact tuple mismatch for lifecycle {lifecycle}: {name} ({kind})"
+        );
+    }
+    let controls = snapshot.execute(&format!("SELECT record_sequence,source_time_us,payload FROM catalog.controls WHERE source_id='{}' ORDER BY record_sequence", imported.source_id), Limits::default(), &control).unwrap();
+    assert!(controls.complete);
+    assert_eq!(controls.rows, expected_controls);
+    let count = snapshot
+        .execute(
+            &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+            Limits::default(),
+            &control,
+        )
+        .unwrap();
+    assert_eq!(count.rows[0][0], sequence.to_string());
+}
+
 #[test]
 #[ignore = "requires private Q5 and practice fixtures; run verify-story-2-1.ps1"]
 fn private_fixtures_match_pinned_record_api() {

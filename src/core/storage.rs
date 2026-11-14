@@ -1,6 +1,60 @@
 use super::*;
 use duckdb::{Connection, params};
 use locking::Lock;
+/// The raw SQL star projection is a durable part of the catalog contract.
+pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
+    let invalid: i64 = conn.query_row("SELECT
+        (SELECT count(*) FROM catalog.fields f WHERE (SELECT count(*) FROM catalog.raw_columns o WHERE o.field_id=f.id AND o.robot_id=f.robot_id)<>1)
+        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.robot_id=o.robot_id))
+        + (SELECT count(*) FROM (SELECT robot_id,ordinal FROM catalog.raw_columns GROUP BY robot_id,ordinal HAVING count(*)<>1))
+        + (SELECT count(*) FROM (SELECT field_id FROM catalog.raw_columns GROUP BY field_id HAVING count(*)<>1))", [], |r| r.get(0))?;
+    if invalid != 0 {
+        return Err(Error::new(
+            "invalid_catalog",
+            "Missing or invalid raw column ordering bindings",
+        ));
+    }
+    Ok(())
+}
+
+/// Validate only the robot whose bindings are about to be used or published.
+pub(crate) fn validate_robot_raw_columns(conn: &Connection, robot: &str) -> Result<()> {
+    let robot = literal(robot);
+    let invalid:i64 = conn.query_row(&format!("SELECT
+        (SELECT count(*) FROM catalog.fields f WHERE f.robot_id={robot} AND (SELECT count(*) FROM catalog.raw_columns o WHERE o.field_id=f.id AND o.robot_id=f.robot_id)<>1)
+        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.robot_id={robot} AND (o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.robot_id=o.robot_id)))
+        + (SELECT count(*) FROM (SELECT ordinal FROM catalog.raw_columns WHERE robot_id={robot} GROUP BY ordinal HAVING count(*)<>1))
+        + (SELECT count(*) FROM (SELECT field_id FROM catalog.raw_columns WHERE robot_id={robot} GROUP BY field_id HAVING count(*)<>1))"),[],|r|r.get(0))?;
+    if invalid != 0 {
+        return Err(Error::new(
+            "invalid_catalog",
+            "Missing or invalid raw column ordering bindings",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn payload_column(declared: &str) -> &'static str {
+    match declared {
+        "boolean" => "value_boolean",
+        "int64" => "value_bigint",
+        "float" => "value_float",
+        "double" => "value_double",
+        "string" | "json" => "value_varchar",
+        "boolean[]" => "value_boolean_list",
+        "int64[]" => "value_bigint_list",
+        "float[]" => "value_float_list",
+        "double[]" => "value_double_list",
+        "string[]" => "value_varchar_list",
+        _ => "value_blob",
+    }
+}
+
+pub(crate) fn create_payload_table_sql(robot: &str) -> String {
+    format!(
+        "CREATE TABLE telemetry.robot_{robot} (source_id VARCHAR, field_id VARCHAR, source_sequence BIGINT, source_time_us BIGINT, value_boolean BOOLEAN, value_bigint BIGINT, value_float FLOAT, value_double DOUBLE, value_varchar VARCHAR, value_blob BLOB, value_boolean_list BOOLEAN[], value_bigint_list BIGINT[], value_float_list FLOAT[], value_double_list DOUBLE[], value_varchar_list VARCHAR[])"
+    )
+}
 #[derive(Clone)]
 pub struct Library {
     pub root: PathBuf,
@@ -22,12 +76,14 @@ impl Library {
         Lock::acquire(&self.root, "writer.lock", true, c)
     }
     pub(crate) fn connect(&self, readonly: bool, c: &Control) -> Result<Connection> {
-        if !readonly {
-            self.connect(true, c)?;
-        }
         self.connect_inner(readonly, c, true)
     }
-    fn connect_inner(&self, readonly: bool, c: &Control, validate: bool) -> Result<Connection> {
+    pub(crate) fn connect_inner(
+        &self,
+        readonly: bool,
+        c: &Control,
+        validate: bool,
+    ) -> Result<Connection> {
         c.check()?;
         let config = duckdb::Config::default().allow_unsigned_extensions()?;
         let conn = Connection::open_in_memory_with_flags(config)?;
@@ -101,30 +157,66 @@ impl Library {
         Ok(conn)
     }
     fn validate_schema(&self, conn: &Connection) -> Result<()> {
-        let found = (|| -> std::result::Result<Vec<Option<String>>, duckdb::Error> {
-            let mut stmt = conn
-                .prepare("SELECT CAST(schema_version AS VARCHAR) FROM catalog.library LIMIT 2")?;
-            stmt.query_map([], |r| r.get(0))?.collect()
-        })();
-        if matches!(&found, Ok(v) if v.len() == 1 && v[0].as_deref() == Some("1")) {
-            return Ok(());
+        let versions = conn
+            .prepare("SELECT schema_version FROM catalog.library")
+            .and_then(|mut q| {
+                q.query_map([], |r| r.get::<_, i64>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            });
+        if matches!(&versions,Ok(v) if v.as_slice()==[1]) {
+            let mut error = Error::new(
+                "legacy_library",
+                "This library uses an older format. Create a new library and import its original logs.",
+            );
+            error.details = Some(serde_json::json!({"path":self.root,"schema_version":1}));
+            return Err(error);
         }
-        Err(Error::new(
-            "unsupported_schema",
-            format!(
-                "Library {} has unsupported or malformed schema version {:?}; supported version: 1. Open with a matching application/runtime or restore a compatible backup into a new directory. Automatic migration is disabled; do not edit the catalog or remove originals.",
-                self.root.display(),
-                found
-            ),
-        ))
+        if !matches!(&versions,Ok(v) if v.as_slice()==[2]) {
+            let mut error = Error::new(
+                "unsupported_schema",
+                "This library uses an unsupported metadata version. Open it with a compatible application.",
+            );
+            error.details = Some(
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":2}),
+            );
+            return Err(error);
+        }
+        let layout = conn
+            .prepare("SELECT layout,version FROM catalog.storage_layout")
+            .and_then(|mut q| {
+                q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            });
+        if !matches!(&layout,Ok(v) if v.as_slice()==[("typed_payload".to_owned(),1)]) {
+            let mut error = Error::new(
+                "unsupported_layout",
+                "This library uses an unsupported telemetry format. Open it with a compatible application.",
+            );
+            error.details = Some(
+                serde_json::json!({"path":self.root,"layout":format!("{layout:?}"),"supported":"typed_payload1"}),
+            );
+            return Err(error);
+        }
+        Ok(())
     }
     pub fn initialize(&self, c: &Control) -> Result<()> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let existing = self.root.join("catalog.sqlite").exists();
         if existing {
-            self.connect(true, c)?;
+            self.connect(false, c)?;
+            return Ok(());
         }
+        self.initialize_catalog(c, existing, &id(), 0).map(|_| ())
+    }
+
+    fn initialize_catalog(
+        &self,
+        c: &Control,
+        existing: bool,
+        library_id: &str,
+        modified_sequence: i64,
+    ) -> Result<Connection> {
         std::fs::create_dir_all(self.root.join("originals"))?;
         std::fs::create_dir_all(self.root.join("staging"))?;
         let sqlite = rusqlite::Connection::open(self.root.join("catalog.sqlite"))
@@ -145,20 +237,29 @@ impl Library {
         let conn = self.connect_inner(false, c, existing)?;
         conn.execute_batch("BEGIN; CREATE SCHEMA IF NOT EXISTS catalog; CREATE SCHEMA IF NOT EXISTS telemetry;
  CREATE TABLE IF NOT EXISTS catalog.library (id VARCHAR, schema_version INTEGER, modified_sequence BIGINT);
+ CREATE TABLE IF NOT EXISTS catalog.storage_layout (layout VARCHAR, version INTEGER);
  CREATE TABLE IF NOT EXISTS catalog.robots (id VARCHAR, name VARCHAR, season INTEGER, team INTEGER, created_sequence BIGINT, revision BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.raw_columns (field_id VARCHAR, robot_id VARCHAR, ordinal BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.controls (source_id VARCHAR, record_sequence BIGINT, source_time_us BIGINT, payload BLOB);
  COMMIT;")?;
         let n: i64 = conn.query_row("SELECT count(*) FROM catalog.library", [], |r| r.get(0))?;
         if n == 0 {
-            conn.execute("INSERT INTO catalog.library VALUES (?,1,0)", [id()])?;
+            conn.execute_batch(
+                "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
+            )?;
+            conn.execute(
+                "INSERT INTO catalog.library VALUES (?,2,?)",
+                params![library_id, modified_sequence],
+            )?;
+            conn.execute_batch("COMMIT")?;
         }
-        Ok(())
+        Ok(conn)
     }
     pub fn create_robot(
         &self,
@@ -176,11 +277,19 @@ impl Library {
                 "Robot requires a name, season (1900–9999), and optional positive team",
             ));
         }
-        self.initialize(c)?;
+        let existing = self.root.join("catalog.sqlite").exists();
+        let conn = if existing {
+            Some(self.connect(false, c)?)
+        } else {
+            None
+        };
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         c.check()?;
-        let conn = self.connect(false, c)?;
+        let conn = match conn {
+            Some(conn) => conn,
+            None => self.initialize_catalog(c, false, &id(), 0)?,
+        };
         let robot = id();
         conn.execute_batch(
             "BEGIN; UPDATE catalog.library SET modified_sequence=modified_sequence+1;",
@@ -189,7 +298,7 @@ impl Library {
             "INSERT INTO catalog.robots SELECT ?,?,?,?,modified_sequence,1 FROM catalog.library",
             params![robot, name.trim(), season, team],
         )?;
-        conn.execute_batch(&format!("CREATE TABLE telemetry.robot_{robot} (source_id VARCHAR, source_sequence BIGINT, source_time_us BIGINT); COMMIT;"))?;
+        conn.execute_batch(&format!("{}; COMMIT;", create_payload_table_sql(&robot)))?;
         Ok(robot)
     }
     /// Change only analyst-owned practice metadata in one publication transaction.
@@ -209,13 +318,11 @@ impl Library {
             ));
         }
         let tags = normalize_tags(tags)?;
-        // initialize also upgrades catalogs created before practice metadata existed.
-        self.initialize(c)?;
+        let conn = self.connect(false, c)?;
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
-        let conn = self.connect(false, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
-        conn.execute_batch("BEGIN")?;
+        conn.execute_batch("BEGIN; CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR)")?;
         let mut statement =
             conn.prepare("SELECT robot_id, kind FROM catalog.sessions WHERE id=?")?;
         let identities = statement
@@ -423,8 +530,9 @@ impl Library {
                 "Expected robots, sessions, recordings, sources, fields, or source_provenance",
             ));
         }
+        let snapshot = self.snapshot(c)?;
         if let Some(robot_id) = robot {
-            let found = self.query(
+            let found = snapshot.execute(
                 &format!(
                     "SELECT id FROM catalog.robots WHERE id={}",
                     literal(robot_id)
@@ -441,7 +549,7 @@ impl Library {
         }
         let filter = if let Some(robot) = robot {
             if kind == "recordings" {
-                return self.query(&format!("SELECT r.* FROM catalog.recordings r JOIN catalog.sessions s ON r.session_id=s.id WHERE s.robot_id={}", literal(robot)), query::Limits::default(), c);
+                return snapshot.execute(&format!("SELECT r.* FROM catalog.recordings r JOIN catalog.sessions s ON r.session_id=s.id WHERE s.robot_id={}", literal(robot)), query::Limits::default(), c);
             }
             format!(
                 " WHERE {}={}",
@@ -452,9 +560,9 @@ impl Library {
             String::new()
         };
         let selection = if kind == "fields" {
-            "SELECT f.*, c.data_type AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation FROM catalog.fields f JOIN information_schema.columns c ON c.table_catalog='lake' AND c.table_schema='telemetry' AND c.table_name='robot_' || f.robot_id AND c.column_name=f.column_name".to_string()
+            let selection = "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation FROM catalog.fields f";
+            return snapshot.execute(&format!("{selection}{filter}"), query::Limits::default(), c);
         } else if kind == "sessions" {
-            let snapshot = self.snapshot(c)?;
             let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", query::Limits::default(), c)?;
             return snapshot.execute(
                 &format!(
@@ -468,7 +576,7 @@ impl Library {
         } else {
             format!("SELECT * FROM catalog.{kind}")
         };
-        self.query(
+        snapshot.execute(
             &format!(
                 "{selection}{filter}{}",
                 if kind == "robots" {
@@ -497,6 +605,82 @@ pub(crate) fn normalize_path(path: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_checks_metadata_and_layout_independently_without_scanning_bindings() {
+        for (mutation, code) in [
+            (
+                "UPDATE catalog.library SET schema_version=1",
+                "legacy_library",
+            ),
+            (
+                "UPDATE catalog.library SET schema_version=99",
+                "unsupported_schema",
+            ),
+            (
+                "UPDATE catalog.storage_layout SET version=99",
+                "unsupported_layout",
+            ),
+            (
+                "UPDATE catalog.storage_layout SET layout='unknown'",
+                "unsupported_layout",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let library = Library::open(dir.path()).unwrap();
+            let c = Control::default();
+            library.initialize(&c).unwrap();
+            library
+                .connect(false, &c)
+                .unwrap()
+                .execute_batch(mutation)
+                .unwrap();
+            for readonly in [true, false] {
+                assert_eq!(library.connect(readonly, &c).err().unwrap().code, code);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let robot = library
+            .create_robot("Metadata only", 2026, None, &c)
+            .unwrap();
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch("DROP TABLE catalog.raw_columns")
+            .unwrap();
+        assert_eq!(library.discover("robots", None, &c).unwrap().rows.len(), 1);
+        assert!(
+            library
+                .query(
+                    &format!("SELECT * FROM memory.raw.robot_{robot}"),
+                    query::Limits::default(),
+                    &c
+                )
+                .is_err()
+        );
+    }
+    #[test]
+    fn raw_column_validation_rejects_missing_duplicate_and_invalid_bindings() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR); CREATE TABLE catalog.raw_columns(field_id VARCHAR,robot_id VARCHAR,ordinal BIGINT); INSERT INTO catalog.fields VALUES ('a','r'),('b','r'); INSERT INTO catalog.raw_columns VALUES ('a','r',0),('b','r',1)").unwrap();
+        validate_raw_columns(&conn).unwrap();
+        for change in [
+            "DELETE FROM catalog.raw_columns WHERE field_id='a'",
+            "INSERT INTO catalog.raw_columns VALUES ('a','r',2)",
+            "INSERT INTO catalog.raw_columns VALUES ('extra','r',2)",
+            "UPDATE catalog.raw_columns SET robot_id='other' WHERE field_id='a'",
+            "UPDATE catalog.raw_columns SET ordinal=-1 WHERE field_id='a'",
+            "UPDATE catalog.raw_columns SET ordinal=NULL WHERE field_id='a'",
+            "UPDATE catalog.raw_columns SET ordinal=0",
+        ] {
+            conn.execute_batch("BEGIN").unwrap();
+            conn.execute_batch(change).unwrap();
+            assert!(validate_raw_columns(&conn).is_err(), "{change}");
+            conn.execute_batch("ROLLBACK").unwrap();
+        }
+    }
+
     #[test]
     fn legacy_catalog_reads_without_migration_then_updates_safely() {
         let dir = tempfile::tempdir().unwrap();

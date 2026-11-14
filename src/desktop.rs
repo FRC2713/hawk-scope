@@ -1,14 +1,20 @@
+#[cfg(feature = "lifecycle-benchmark")]
+pub mod benchmark;
 mod catalog;
 mod import_ui;
 mod library_ui;
+mod log_ui;
 mod model;
 mod query_ui;
 
 use crate::core::{
     Control, Error, Library, Result,
     import::{
-        ImportBatchOutcome, ImportDestination, ImportFileOutcome, ImportOutcome,
-        review::{ImportBatchRequest, ImportBatchReview, ImportGroupRequest, ReviewState},
+        ImportBatchOutcome, ImportDestination, ImportFileOutcome, ImportOutcome, ImportPhase,
+        review::{
+            ImportBatchRequest, ImportBatchReview, ImportGroupRequest, PreviewInspection,
+            ReviewState,
+        },
     },
     query::{Limits, QueryResult},
 };
@@ -41,6 +47,9 @@ impl<T: Send + 'static> Job<T> {
                         "Background operation stopped unexpectedly. Retry the operation.",
                     ))
                 });
+            if let Err(error) = &result {
+                crate::diagnostics::log("ERROR", format!("Background operation: {error}"));
+            }
             let _ = sender.send(result);
         });
         Self {
@@ -82,6 +91,7 @@ impl<T> Drop for Job<T> {
 enum View {
     Catalog,
     Sql,
+    Log,
 }
 
 struct Query {
@@ -140,6 +150,7 @@ struct Intake {
     visible: bool,
     request: ImportBatchRequest,
     review: Option<ImportBatchReview>,
+    inspection: std::sync::Arc<std::sync::Mutex<PreviewInspection>>,
     review_job: Option<Job<ImportBatchReview>>,
     review_error: Option<Error>,
     review_due: Option<Instant>,
@@ -150,6 +161,7 @@ struct Intake {
     import_error: Option<Error>,
     robot: String,
     running: bool,
+    progress: std::sync::Arc<std::sync::Mutex<Vec<Option<ImportPhase>>>>,
     creating: bool,
     creating_group: Option<usize>,
     focus_name: bool,
@@ -343,12 +355,31 @@ impl Desktop {
         self.intake.visible = true;
         self.refresh_review();
     }
+    fn remove_import(&mut self, index: usize) {
+        if self.mutation.is_some()
+            || self.intake.running
+            || index >= self.intake.request.groups.len()
+        {
+            return;
+        }
+        self.intake.request.groups.remove(index);
+        if let Some(creating) = self.intake.creating_group {
+            if creating == index {
+                self.cancel_robot_form();
+            } else if creating > index {
+                self.intake.creating_group = Some(creating - 1);
+            }
+        }
+        // Historical requests keep their original indices and destinations.
+        self.schedule_review();
+    }
     fn retire_review(&mut self) {
         if let Some(job) = self.intake.review_job.take() {
             job.cancel();
             self.retired_reviews.push(job);
         }
     }
+    #[cfg(test)]
     fn reset_intake(&mut self) {
         if self.has_uncertain_import() {
             self.intake.visible = true;
@@ -363,21 +394,68 @@ impl Desktop {
         self.retire_review();
         self.intake = Intake::default();
     }
+    fn dismiss_import(&mut self) {
+        self.intake.visible = false;
+        if self.intake.running || self.has_uncertain_import() {
+            return;
+        }
+        if self.intake.request.groups.is_empty() {
+            self.intake.history.clear();
+            self.intake.history_context.clear();
+        }
+    }
+    fn remove_completed_groups(&mut self, outcome: &ImportBatchOutcome) {
+        let mut completed = vec![false; self.intake.request.groups.len()];
+        let mut unfinished = vec![false; completed.len()];
+        for (file, (index, _)) in outcome.files.iter().zip(&self.intake.executing_context) {
+            if let (Some(done), Some(pending)) =
+                (completed.get_mut(*index), unfinished.get_mut(*index))
+            {
+                if matches!(file.outcome, ImportFileOutcome::Completed { .. }) {
+                    *done = true;
+                } else {
+                    *pending = true;
+                }
+            }
+        }
+        let mut index = 0;
+        self.intake.request.groups.retain(|_| {
+            let keep = !completed[index] || unfinished[index];
+            index += 1;
+            keep
+        });
+    }
     fn schedule_review(&mut self) {
         self.retire_review();
         self.intake.review = None;
         self.intake.review_error = None;
-        self.intake.review_due = Some(Instant::now() + Duration::from_millis(300));
+        self.intake.review_due = (!self.intake.request.groups.is_empty())
+            .then(|| Instant::now() + Duration::from_millis(300));
     }
     fn refresh_review(&mut self) {
+        self.intake.inspection = Default::default();
+        self.review_with_inspection();
+    }
+    fn review_with_inspection(&mut self) {
         self.retire_review();
         self.intake.review_due = None;
         self.intake.review = None;
         self.intake.review_error = None;
+        if self.intake.request.groups.is_empty() {
+            return;
+        }
         let request = self.intake.request.clone();
         let library = self.library.clone();
+        let inspection = self.intake.inspection.clone();
         self.intake.review_job = Some(Job::start(1800, move |control| {
-            library.review_batch(&request, &control)
+            let mut inspection = inspection.lock().map_err(|_| {
+                Error::new(
+                    "worker_failed",
+                    "File check stopped unexpectedly. Recheck files.",
+                )
+            })?;
+            control.check()?;
+            library.review_batch_cached(&request, &control, &mut inspection)
         }));
     }
     fn change_group_robot(&mut self, index: usize, robot: String) {
@@ -464,7 +542,7 @@ impl Desktop {
                 .review_due
                 .is_some_and(|due| Instant::now() >= due)
         {
-            self.refresh_review();
+            self.review_with_inspection();
         }
         if let Some(result) = self.intake.review_job.as_mut().and_then(Job::poll) {
             self.intake.review_job = None;
@@ -549,7 +627,7 @@ impl Desktop {
                         self.change_group_robot(index, id.clone());
                     }
                     self.intake.robot = id;
-                    self.refresh_review();
+                    self.review_with_inspection();
                     self.intake.creating = false;
                     self.intake.create_error = None;
                     self.intake.name.clear();
@@ -559,11 +637,12 @@ impl Desktop {
                 Ok(Mutation::Imported(outcome)) => {
                     self.intake.running = false;
                     self.intake.executing_paths.clear();
+                    self.remove_completed_groups(&outcome);
                     self.intake
                         .history_context
                         .push(std::mem::take(&mut self.intake.executing_context));
                     self.intake.history.push(outcome);
-                    self.refresh_review();
+                    self.review_with_inspection();
                     self.reload();
                 }
                 Err(error) => {
@@ -640,18 +719,9 @@ impl Desktop {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.view, View::Catalog, "Catalog");
                 ui.selectable_value(&mut self.view, View::Sql, "SQL");
+                ui.selectable_value(&mut self.view, View::Log, "Log");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("More", |ui| {
-                        if ui
-                            .add_enabled(
-                                self.mutation.is_none(),
-                                egui::Button::new("Import Hoot run..."),
-                            )
-                            .clicked()
-                        {
-                            self.pick_run();
-                            ui.close();
-                        }
                         if ui.button("Library details…").clicked() {
                             self.library_details = true;
                             self.measure_storage();
@@ -663,16 +733,12 @@ impl Desktop {
                     } else if !self.intake.history.is_empty() {
                         "Import result…"
                     } else {
-                        "Import log…"
+                        "Import logs…"
                     };
                     let response = ui.push_id("import_trigger", |ui| ui.button(label)).inner;
                     self.import_trigger = Some(response.id);
                     if response.clicked() {
-                        if !self.intake.request.groups.is_empty() {
-                            self.intake.visible = true;
-                        } else {
-                            self.pick_import();
-                        }
+                        self.intake.visible = true;
                     }
                 });
             });
@@ -788,6 +854,12 @@ fn table_value(ui: &mut egui::Ui, text: impl Into<RichText>) -> egui::Response {
 
 impl eframe::App for Desktop {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.main_ui(ui);
+    }
+}
+
+impl Desktop {
+    fn main_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
@@ -809,16 +881,33 @@ impl eframe::App for Desktop {
             });
         }
         let drops = ctx.input(|i| i.raw.dropped_files.clone());
+        if !self.loaded {
+            self.startup_view(ui);
+            if self.any_busy() || self.closing {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            return;
+        }
         if self.closing {
             ui.disable();
         }
         if !self.closing && !drops.is_empty() {
             self.add_imports(drops.iter().map(|drop| drop.path().to_path_buf()).collect());
         }
+        if !self.closing && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            ui.group(|ui| {
+                ui.heading(if self.mutation.is_some() {
+                    "Wait for the current import to finish before dropping more files"
+                } else {
+                    "Drop logs to import"
+                });
+            });
+        }
         self.toolbar(ui);
         match self.view {
             View::Catalog => self.catalog_view(ui),
             View::Sql => self.query_view(ui),
+            View::Log => self.log_view(ui),
         }
         self.import_window(&ctx);
         self.dialogs(&ctx);
@@ -837,6 +926,7 @@ pub fn run(library: Library) -> Result<()> {
         "Hawk Scope",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
+                .with_drag_and_drop(true)
                 .with_inner_size([1160.0, 800.0])
                 .with_min_inner_size([800.0, 560.0]),
             ..Default::default()

@@ -14,35 +14,59 @@ impl Desktop {
     }
     pub(super) fn library_window(&mut self, ctx: &egui::Context) {
         let mut visible = self.library_details;
-        egui::Window::new("Library details").open(&mut visible).show(ctx, |ui| {
-            copy_value(ui, "Library path", &self.library.root.display().to_string());
-            ui.label(format!("{} robots · {} sessions · {} source logs", self.catalog.robots.len(),self.catalog.sessions.len(),self.catalog.sources.len()));
-            if let Some(result) = &self.storage_result {
-                match result {
-                    Ok(storage) => {
-                        ui.label(format!("{} total managed storage ({} bytes)", model::bytes_label(storage.total_bytes), storage.total_bytes));
-                        ui.weak(format!("Current file lengths; {} links excluded", storage.skipped_links));
+        egui::Window::new("Library details")
+            .open(&mut visible)
+            .show(ctx, |ui| {
+                copy_value(ui, "Library path", &self.library.root.display().to_string());
+                ui.label(format!(
+                    "{} robots · {} sessions · {} logs",
+                    self.catalog.robots.len(),
+                    self.catalog.sessions.len(),
+                    self.catalog.sources.len()
+                ));
+                if let Some(result) = &self.storage_result {
+                    match result {
+                        Ok(storage) => {
+                            ui.label(format!(
+                                "{} used ({} bytes)",
+                                model::bytes_label(storage.total_bytes),
+                                storage.total_bytes
+                            ));
+                            if storage.skipped_links > 0 {
+                                ui.weak(format!("{} file links skipped", storage.skipped_links));
+                            }
+                        }
+                        Err(error) => error_message(ui, "Could not measure storage", error),
                     }
-                    Err(error) => error_message(ui, "Could not measure managed storage", error),
                 }
-            }
-            if let Some(job) = &self.storage_job {
-                ui.label("Measuring managed storage…");
-                if ui.button("Cancel measurement").clicked() { job.cancel(); }
-            } else if ui.button("Measure storage").clicked() { self.measure_storage(); }
-            let label = if matches!(self.folder_result, Some(Err(_))) { "Retry opening folder" } else { "Open library folder" };
-            if ui.add_enabled(self.folder_job.is_none(), egui::Button::new(label)).clicked() {
-                self.folder_result = None;
-                let path = self.library.root.clone();
-                let opener = self.folder_opener;
-                self.folder_job = Some(Job::start(30, move |control| opener(&path, &control)));
-            }
-            if let Some(Err(error)) = &self.folder_result {
-                error_message(ui, "Could not open the system file browser", error);
-                ui.label("Your data remains at the library path above. Copy the path or retry opening it.");
-            }
-            copy_value(ui, "Catalog snapshot", &self.catalog.snapshot);
-        });
+                if let Some(job) = &self.storage_job {
+                    ui.label("Measuring storage…");
+                    if ui.button("Cancel measurement").clicked() {
+                        job.cancel();
+                    }
+                } else if ui.button("Measure storage").clicked() {
+                    self.measure_storage();
+                }
+                let label = if matches!(self.folder_result, Some(Err(_))) {
+                    "Retry opening folder"
+                } else {
+                    "Open library folder"
+                };
+                if ui
+                    .add_enabled(self.folder_job.is_none(), egui::Button::new(label))
+                    .clicked()
+                {
+                    self.folder_result = None;
+                    let path = self.library.root.clone();
+                    let opener = self.folder_opener;
+                    self.folder_job = Some(Job::start(30, move |control| opener(&path, &control)));
+                }
+                if let Some(Err(error)) = &self.folder_result {
+                    error_message(ui, "Could not open the library folder", error);
+                    ui.label("Copy the path above to open the folder, or try again.");
+                }
+                copy_value(ui, "Catalog snapshot", &self.catalog.snapshot);
+            });
         self.library_details = visible;
     }
 }

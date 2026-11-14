@@ -14,9 +14,9 @@ impl Library {
     /// Reclaims only known staging and engine-scheduled files while excluding all readers.
     /// Errors carry committed progress in details; retrying is safe.
     pub fn maintain(&self, c: &Control) -> Result<MaintenanceReport> {
+        let conn = self.connect(false, c)?;
         let _life = self.exclusive_lifecycle(c)?;
         let _writer = self.writer(c)?;
-        let conn = self.connect(false, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         let mut report = MaintenanceReport::default();
         let result = (|| -> Result<()> {
@@ -269,7 +269,7 @@ mod runtime_tests {
     #[test]
     fn unsupported_and_malformed_schema_refuse_before_mutation() {
         for alteration in [
-            "UPDATE catalog.library SET schema_version=2",
+            "UPDATE catalog.library SET schema_version=99",
             "UPDATE catalog.library SET schema_version=NULL",
             "DELETE FROM catalog.library",
         ] {
@@ -304,7 +304,7 @@ mod runtime_tests {
             ];
             for error in errors {
                 assert_eq!(error.code, "unsupported_schema", "{error}");
-                assert!(error.message.contains("supported version: 1"));
+                assert_eq!(error.details.as_ref().unwrap()["supported"], 2);
             }
             assert_eq!(
                 std::fs::read(dir.path().join("catalog.sqlite")).unwrap(),

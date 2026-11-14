@@ -309,6 +309,11 @@ pub fn run() -> i32 {
             return 2;
         }
     };
+    hawk_scope::diagnostics::init(if args.command.is_some() {
+        "cli"
+    } else {
+        "desktop"
+    });
     let timeout = args.timeout_seconds.unwrap_or(
         if matches!(
             &args.command,
@@ -479,6 +484,7 @@ pub fn run() -> i32 {
     let (envelope, code) = match result {
         Ok(data) => (json!({"api_version":1,"ok":true,"data":data}), 0),
         Err(error) => {
+            hawk_scope::diagnostics::log("ERROR", format!("command_failed {error}"));
             let code = match error.code.as_str() {
                 "cancelled" => 130,
                 "invalid_arguments" => 2,

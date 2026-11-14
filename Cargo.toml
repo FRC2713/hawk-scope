@@ -6,10 +6,15 @@ edition = "2024"
 [features]
 default = ["desktop"]
 desktop = ["dep:eframe", "dep:egui_extras", "dep:rfd"]
+lifecycle-benchmark = ["desktop"]
+
+[[example]]
+name = "lifecycle_benchmark"
+required-features = ["lifecycle-benchmark"]
 
 [dependencies]
 hoot-reader = { path = "vendor/hoot-reader" }
-duckdb = { version = "=1.20000.1", features = ["bundled", "parquet"] }
+duckdb = { version = "=1.20000.1", features = ["bundled", "parquet", "appender-arrow"] }
 wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "fb2a65bae3a825692f5dfb43dd1f102385208977" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,6 +36,7 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"
+parquet = { version = "60", default-features = false, features = ["arrow", "zstd"] }
 
 [profile.dev]
 debug = 0

@@ -190,7 +190,7 @@ fn result_status(ui: &mut egui::Ui, query: &Query, data: &QueryResult) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
             format!(
-                "Truncated: {}",
+                "Partial results: {}",
                 data.limit_reason
                     .as_ref()
                     .map(limit_description)

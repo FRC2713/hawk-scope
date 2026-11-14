@@ -1,5 +1,96 @@
 # Hawk Scope
 
+Hawk Scope is a local desktop app and CLI for importing robot telemetry (`.wpilog` and `.hoot`), browsing sessions, and querying data with SQL.
+
+## Quick start: run from source
+
+Run the commands below from the repository root. Examples use PowerShell on Windows, the primary development platform.
+
+Install these prerequisites and make their commands available in your terminal:
+
+- Rust via rustup. `rust-toolchain.toml` selects Rust **1.96.0**, including rustfmt.
+- Python **3.11 or newer** (`python`; CI uses 3.12).
+- Git, CMake, and curl.
+- On Windows: **Visual Studio 2022 Build Tools**, with Desktop development with C++ and a Windows SDK. The runtime build explicitly uses the Visual Studio 2022 x64 generator.
+- On Linux: a C/C++ toolchain and native desktop development libraries; see the exact package list in [.github/workflows/build.yml](.github/workflows/build.yml). On Apple Silicon macOS: Xcode command-line tools and CMake. These platforms are verified during release preparation.
+
+Prepare the local database extensions once, then launch the desktop:
+
+```powershell
+python scripts/package_runtime.py
+cargo run --locked
+```
+
+The first setup downloads pinned extension sources and builds native code; the first Cargo build also compiles bundled DuckDB and can take a while. Subsequent launches reuse the build. Rerun the runtime script when the pinned runtime changes. Once built and packaged, the app runs offline.
+
+The desktop opens when no subcommand is supplied. Choose **Import logs**, select your files, then choose or create a robot and select a session, then browse **Catalog** or open **SQL**. Your library persists between launches. To use a specific library:
+
+```powershell
+cargo run --locked -- --library ./hawk-library
+```
+
+Everything after Cargo's `--` is passed to Hawk Scope. Without `--library`, the app uses the per-user data directory listed below.
+
+For large logs, run an optimized build:
+
+```powershell
+cargo run --locked --release -- --library ./hawk-library
+```
+
+Desktop support is enabled by default. Development builds are unoptimized; `debug = 0` in `Cargo.toml` removes debug symbols but does not enable optimizations. Imports also copy and hash originals, decode observations, write telemetry, and commit the catalog. The import window shows the active phase and file progress; a percentage applies to the displayed phase, not an estimated completion time for the whole import.
+
+The pinned `wpilog-polars` revision is `fb2a65bae3a825692f5dfb43dd1f102385208977` (upstream `main` when checked on 2026-11-12). Hawk Scope uses its raw-record reader and writes to DuckDB itself, so upstream Polars column-building optimizations do not directly accelerate this application's write path.
+
+The **Log** tab shows application diagnostics and the current log file path. Desktop and CLI runs also write logs under the per-user application data directory in `HawkScope/logs` (`hawkscope/logs` on Linux), outside the telemetry library. Import summaries include the file, outcome, bytes, fields, observations, elapsed time, and phase timings. Logs can contain local file paths and error details. The viewer keeps the latest 1,000 entries; disk files rotate at 4 MiB, with older files cleaned up on startup.
+
+Inside **Import logs**, use **Add files** for WPILog or Hoot files, or **Add Hoot folder** for a native multi-bus run. Folder grouping preserves recording boundaries. Completed imports leave the pending list; partial groups remain available for recovery. Closing a finished batch dismisses its successful results. Catalog sessions are grouped by robot, then event or Practice.
+
+## Run the CLI
+
+Use `--no-default-features` to build and run without the desktop dependencies. Runtime setup above is still required for database operations.
+
+```powershell
+cargo run --locked --no-default-features -- --help
+cargo run --locked --no-default-features -- --library ./hawk-library runtime
+cargo run --locked --no-default-features -- --library ./hawk-library robot create --name "2026 competition robot" --season 2026 --team 2713
+```
+
+Copy `data.robot_id` from the JSON response, replace `ROBOT_ID` and the log path below, and run:
+
+```powershell
+cargo run --locked --no-default-features -- --library ./hawk-library import --robot ROBOT_ID --new-session "Practice" "C:/logs/practice.wpilog"
+cargo run --locked --no-default-features -- --library ./hawk-library catalog sessions --robot ROBOT_ID
+cargo run --locked --no-default-features -- --library ./hawk-library schema --robot ROBOT_ID
+cargo run --locked --no-default-features -- --library ./hawk-library query --sql "SELECT * FROM catalog.sources"
+```
+
+For command-specific options, append `--help`, for example `cargo run --locked --no-default-features -- import --help`. CLI commands emit JSON by default.
+
+## Development checks
+
+After preparing the runtime, run:
+
+```powershell
+cargo fmt --all -- --check
+cargo test --locked --no-default-features
+cargo check --locked --features desktop
+cargo test --locked --features desktop --lib
+```
+
+For a smaller test run, add a test-name filter after `--no-default-features`. Private-log verification is separate and requires the fixture paths described below.
+
+## Build a standalone application
+
+```powershell
+cargo build --locked --release --features desktop
+python scripts/package_application.py --binary target/release/hawk-scope.exe --output target/application
+./target/application/hawk-scope.exe
+```
+
+Prepare the runtime first and choose an output directory that does not already exist. On Linux/macOS, omit `.exe`. Distribute the entire application directory, including `runtime/`. If the app reports missing runtime files, rerun `python scripts/package_runtime.py` for a source checkout, or ensure the installed executable has its packaged runtime beside it.
+
+## Runtime and behavior reference
+
 Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and egui desktop. Story 2.1 is **accepted**: implementation, review and automated verification passed, and the user confirmed the desktop journey and remaining Windows bundle acceptance. Evidence is recorded in [runtime-baseline.md](docs/runtime-baseline.md).
 
 Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads pinned build inputs once; installed execution uses only local files:
@@ -49,7 +140,7 @@ The default library is persistent per-user application data, independent of the 
 
 The desktop has two fixed views: **Catalog** and **SQL**. Catalog groups sessions in a robot/season tree beside their fields and source details. Search and tree selection only affect browsing. Fields and results use plain selectable table cells. **Use in SQL** prepares explicit, editable SQL; the SQL view keeps one temporary buffer and its last completed result. Switching views preserves work. Export SQL writes a `.sql` file; unexported edits are protected when replacing SQL or closing the app. There is no saved-analysis or execution-history feature in this slice.
 
-**Import log** opens the native file picker and a nonmodal import window. Choose the explicit robot, or choose **Create robotâ€¦** inside its selector. New intake defaults to the newest-created robot. Closing the import window only hides it; the same top-row control reopens the pending operation or result. Running imports can be cancelled while catalog browsing and SQL remain usable. Successful and duplicate outcomes open the actual committed session after the catalog refreshes.
+**Import logs** opens the native file picker and a nonmodal import window. Choose the explicit robot, or choose **Create robotâ€¦** inside its selector. New intake defaults to the newest-created robot. Closing the import window only hides it; the same top-row control reopens the pending operation or result. Running imports can be cancelled while catalog browsing and SQL remain usable. Successful and duplicate outcomes open the actual committed session after the catalog refreshes.
 
 All command results use one JSON envelope on stdout: `api_version: 1`, `ok`, and `data` or a structured `error` with `code` and `message`. `--json` is accepted for scripts; JSON is already the default. Exit status is 0 for successful operations (including explicit result truncation), 1 for failure, 2 for invalid command arguments, and 130 for cancellation. Help/version output is plain text. A broken stdout pipe is an error and does not roll back an already committed import.
 
@@ -91,7 +182,7 @@ hawk-scope --library ./library import --robot ROBOT_ID --session SESSION_ID --ru
 hawk-scope --library ./library import --robot ROBOT_ID --new-session "Practice" ./rio.hoot
 ```
 
-In desktop, use Import log for `.hoot` or `.wpilog`, or More > Import Hoot run for a directory. Choose Create session or Attach to session; only sessions belonging to the chosen robot are accepted. Filename and Hoot header time are evidence for the human choice, never automatic match association.
+In desktop, use Import logs for `.hoot` or `.wpilog`, or More > Import Hoot run for a directory. Choose New session or Existing session; only sessions belonging to the chosen robot are accepted. Filename and Hoot header time are evidence for the human choice, never automatic match association.
 
 An explicitly selected run directory groups its descendant Hoot bus files into one recording. Separate run imports attached to the same session retain separate recording IDs. Loose files each receive their own recording; their parent directories do not establish runs. Grouping does not align clocks: `_hs_source_time_us` remains the decoded recording timestamp, while header Unix seconds remain separate provenance.
 
@@ -103,7 +194,9 @@ Fast verification uses tiny synthetic fixtures, including all value families and
 
 ### Mixed batch review and execution
 
-The desktop import window retains a mixed batch, its per-group choices, and every file result when hidden and reopened. Groups appear as ready, decision required, or excluded. Creating or cancelling a robot form preserves intake; changing a target robot clears choices tied to the old target. Resolve Hoot destinations and additional-robot permission before importing. Retry retains committed successes and skips their bytes under the same robot.
+The desktop import window keeps selected logs in order, with robot and session choices beside each item. Create robot opens the form at that item. The trash button removes an item from the pending import; it does not delete the file or previously imported data. Add the file again to restore it. Dropping files onto Catalog or SQL opens the same import window as the file picker.
+
+Session edits reuse the file inspection instead of reading entire logs again. Import checks the files and catalog again before publication. The summary remains visible above the scrollable list, and individual logs show their current phase and progress. Creating or cancelling a robot form preserves selected files; changing a robot clears choices tied to the old robot. Resolve Hoot sessions and any additional-robot permission before importing. Hiding and reopening the window preserves progress and results; retry retains committed successes.
 
 Headless clients use the same rules with a JSON manifest:
 
@@ -176,12 +269,69 @@ including catalog, originals, data and staging; it is not a transactional or
 allocated-disk measurement. Symbolic links and Windows reparse points are
 excluded. Traversal is cancellable and bounded to one million entries and 128
 levels, and reports access or traversal failures rather than partial success.
-Existing catalogs remain readable without a write; the additive metadata table
-is created when the next mutation initializes the catalog.
+Desktop and CLI reject older formats without conversion. Backup, runtime and
+storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Compatibility is deliberately limited to catalog schema 1, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports catalog schema 2, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+
+## Open or rebuild a library
+
+Current libraries use metadata schema 2 and telemetry layout `typed_payload` version 1.
+These versions are checked independently. Opening a library loads browsing metadata;
+it does not convert or scan telemetry. Existing schema-2/typed-payload-1 libraries
+remain compatible without rewriting. Raw SQL views are built only for requested robots.
+Imports append fields and preserve existing raw-column order.
+
+Older libraries are rejected with instructions to create a new library and import
+original logs. A one-time recovery tool is available from this checkout:
+
+```powershell
+cargo run --release --example rebuild_library -- C:/path/library C:/path/library-rebuilt
+```
+
+The tool reads old metadata read-only, verifies retained original hashes and lengths,
+creates robots, and imports originals through the normal APIs. It reconstructs Hoot
+runs from verified provenance and rejects unsafe or conflicting paths. It verifies
+source coverage and per-source observation counts. Rerunning resumes through normal
+deduplication. Robot names, team and season survive; IDs, custom names, tags and manual
+grouping may change. Reconstructed inputs are kept in a sibling `-inputs` directory.
+
+After verification, close all library handles and rerun with `--cutover` to archive
+the old root under a unique sibling name and put the replacement at the original
+path. The tool relocates engine data paths and rolls back the first rename if the
+second fails. It never deletes the archive. Use a fresh destination after an
+initialization failure, and keep all originals and archives.
+
+## Measure lifecycle performance
+
+Use disposable libraries and preserve the baseline executable, packaged runtime,
+and input hashes before changing the build. `scripts/benchmark-lifecycle.py`
+accepts a corpus manifest containing robots and verified WPILog source paths,
+hashes, lengths, and expected observation counts; its module documentation lists
+the fields. The output directory must not already exist.
+
+```powershell
+cargo build --release
+cargo build --release --features lifecycle-benchmark --example lifecycle_benchmark --example fragmented_library
+target/release/examples/fragmented_library.exe C:/bench/fragmented
+python scripts/benchmark-lifecycle.py --executable target/release/hawk-scope.exe --manifest C:/bench/corpus-manifest.json --output C:/bench/candidate --baseline C:/bench/baseline/results.json --native-executable target/release/examples/lifecycle_benchmark.exe --fragmented-library C:/bench/fragmented
+```
+
+The runner measures five complete imports, duplicate passes, and first queries,
+including CLI launch time per operation. Inputs are hashed before timing, so this
+is warm-filesystem testing, not cold-disk testing. Baseline results require their
+frozen `manifest.json` or `corpus-manifest.json` beside them. Median regressions
+over 10% fail the run.
+
+The optional native driver uses hidden, actually rendered frames. It measures
+fresh-process launch through first catalog pixels (2-second limit), warm reloads
+(1 second), and real Cancel import clicks during decoding and writing (250 ms to
+visible feedback, 1 second to worker completion). An independent unit test checks
+interruption inside active SQL. This feature is absent from normal builds.
+The separate fragmented fixture verifies 8,393,984 observations across at least
+128 telemetry files; it is not a recreation of the old 2,308-file layout.
 
 ## Back up and restore a local library
 
@@ -194,7 +344,7 @@ Both destinations must be new directories with existing parent directories. Back
 
 Archive format 1 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 1 requires catalog schema 1 and the same DuckDB, DuckLake and SQLite extension runtime versions; incompatible archives are rejected without migration. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 1 supports catalog schema 2 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
@@ -226,14 +376,12 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application supports library schema **1**, including older schema-1 libraries
-without optional practice metadata. Unsupported or malformed library versions are
-rejected through a read-only preflight before writable attachment, staging or schema
-initialization. Automatic DuckLake migration is disabled. An `unsupported_schema`
-error reports the library path, found version and supported version. Use a matching
-application and packaged runtime, or restore a compatible backup into a new directory;
-do not edit version records to force an upgrade. Keep backups with their matching
-runtime. Library maintenance is not a migration or corruption-repair tool.
+This application reads and writes metadata schema **2** with telemetry layout
+**typed_payload version 1**. Unknown metadata and layout versions are rejected
+independently on the operation's attachment before application writes. Automatic
+DuckLake migration is disabled. Errors keep versions and paths in details.
+Use a matching application/runtime or rebuild older libraries from original logs.
+Keep backups with their matching runtime. Maintenance is not a corruption-repair tool.
 
 ## Integrated catalog delivery
 

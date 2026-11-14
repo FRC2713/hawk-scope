@@ -172,7 +172,7 @@ pub(crate) fn runtime_dir() -> Result<PathBuf> {
         let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
             .join(profile);
-        [target.clone(), target.join("deps")]
+        [target.clone(), target.join("deps"), target.join("examples")]
             .iter()
             .any(|candidate| {
                 candidate

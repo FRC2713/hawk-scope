@@ -1,0 +1,34 @@
+{
+  "scope": "One warm/unspecified-cache CLI conversion per input; timestamp-shaped output differs from exact observation storage",
+  "executable": "C:\\Users\\wtoth\\Src\\wpilog-polars\\target\\release\\wpilog-polars.exe",
+  "executable_sha256": "18EC11BE2E82F976793847E368EA050C0626E9F3DB0FAC34966F1B90A4FF32FB",
+  "runs": [
+    {
+      "input": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q48\\akit_26-03-15_00-20-15_marea_q48.wpilog",
+      "input_sha256": "68ae2814f17eb00c2dc14a2ea0be387c1cf8c4722786fe3de7b9ccd1254f4bc2",
+      "seconds": 0.8149236,
+      "peak_bytes": 32956416,
+      "exit_code": 0,
+      "output": "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-polars-comparison-c3165846cfeb4d9085315deae5077cec\\marea-q48-small.parquet",
+      "output_bytes": 499990
+    },
+    {
+      "input": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MAREA\\Q5\\akit_26-03-14_16-24-15_marea_q5.wpilog",
+      "input_sha256": "9eff30091ad4cdd82b72418699fc4de95541a1dc8dd6e37f9ae81b0a4e08ab10",
+      "seconds": 1.3681642,
+      "peak_bytes": 457453568,
+      "exit_code": 0,
+      "output": "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-polars-comparison-c3165846cfeb4d9085315deae5077cec\\marea-q5.parquet",
+      "output_bytes": 8802761
+    },
+    {
+      "input": "C:\\Users\\wtoth\\Downloads\\2713_logs\\Competition\\MABOS\\Q69\\akit_26-03-29_15-57-54_mabos_q69.wpilog",
+      "input_sha256": "8ea08aeec6ad3e875cd439287db2d12bfa518ecb60a4bb57a49e4a2b4ef2f330",
+      "seconds": 1.4833205,
+      "peak_bytes": 540762112,
+      "exit_code": 0,
+      "output": "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-polars-comparison-c3165846cfeb4d9085315deae5077cec\\mabos-q69.parquet",
+      "output_bytes": 10508055
+    }
+  ]
+}

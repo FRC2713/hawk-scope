@@ -87,10 +87,18 @@ run is claimed. The reviewed ZIP and its recorded hashes remain unchanged.
 
 ## Contracts for epic 3
 
-The GUI-independent `Library` core owns durable changes. Library schema 1 uses
-DuckLake application tables and robot-specific telemetry, retained byte-identical
+The GUI-independent `Library` core owns durable changes. Library schema 2 uses
+DuckLake application tables and fixed-width, typed robot-specific telemetry, retained byte-identical
 originals, stable robot/session/recording/source/field identities and explicit
 source provenance. Metadata labels never align clocks or merge recording runs.
+Desktop and CLI open only metadata schema 2 with typed-payload layout version 1.
+The versions are checked independently; startup loads catalog metadata without
+telemetry scans or rewrites. Older libraries require reimporting original logs.
+The one-time `rebuild_library` example verifies originals, reconstructs Hoot runs,
+imports through normal APIs, and checks source coverage/counts before an optional
+archive-and-replace cutover. See README for recovery details. Import deduplication
+runs after hashing and before decoding, with a writer-lock recheck. Cancellation
+interrupts SQL and rolls back the current source while retaining completed sources.
 Only an explicitly declared run directory groups Hoot bus files. Cross-robot
 identical content requires explicit permission; same-robot retries skip it.
 
@@ -124,14 +132,15 @@ competition metadata is protected. Full examples and command options are in READ
 
 Regeneration verifies retained hash/length, uses managed originals only, and
 preserves identities, provenance, field bindings and associations. Compatibility
-is schema 1/current decoder semantics, WPILog 1.0 and Hoot compliancy 19; this is
+is schema 2/current decoder semantics, WPILog 1.0 and Hoot compliancy 19; this is
 not migration or missing-schema recovery. Maintenance takes exclusive lifecycle
 before writer locks and preserves current data and all originals; partial cleanup
 can be committed and safely retried. Never manually delete lock files or originals.
 
 Archive format 1 exports all application tables and referenced originals with
 logical types, row counts, lengths and hashes. Restore verifies into a new library
-and requires schema 1 and matching DuckDB/DuckLake/SQLite runtime versions. Future
+and accepts schema 2 with matching DuckDB/DuckLake/SQLite runtime versions.
+Older formats must be recovered from original logs. Future
 epic 3 entities must live in application tables and add recovery round-trip tests
 for their types/relationships. New durable file conventions or database objects
 (constraints/defaults/views/sequences) require explicit archive coverage/version

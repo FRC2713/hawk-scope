@@ -5,3 +5,13 @@ Prefer performant idiomatic Rust that is easy to read and maintain.
 When building UI elements, prefer using pre-existing elements instead of trying to invent new ones by joining others that don't necessarily belong.
 
 When testing, prefer smaller shorter tests, especially when running data analysis, or reading in huge data log files.
+
+# UI Writing
+
+Use short, familiar labels that name the user's action or data: "Import logs", "New session", "Session name", "Remove from import". Use sentence case and consistent names across screens.
+
+Put the action beside the item it affects. Show progress where the user is looking, with actual counts when available and a clear phase when the total is unknown. Never invent a percentage.
+
+Keep IDs, ownership rules, decoder details, and storage terminology in details unless the user needs them to make a choice. Error messages should say what happened and what the user can do next. Avoid redundant instructions, stock reassurance, marketing language, and invented labels such as "ready groups" or "session destination".
+
+When generating UI text with Astra or another model, specify the audience, action, and length, give a concrete example, then review the rendered text in context. Prefer direct wording over a growing list of banned words. Guidance: [OpenAI writing style](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra), [Microsoft UI writing](https://learn.microsoft.com/en-us/windows/apps/design/style/writing-style), [progress indicators](https://www.nngroup.com/articles/progress-indicators/).

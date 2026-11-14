@@ -1,0 +1,312 @@
+[
+  {
+    "case": "marea-q48-rio-small",
+    "mode": "core",
+    "batch_rows": 2048,
+    "batch_mib": 16,
+    "sources": 1,
+    "samples": 5,
+    "excluded_samples": 1,
+    "process_wall_seconds": {
+      "samples": 5,
+      "median": 1.5753244,
+      "worst": 1.6467811,
+      "minimum": 1.5669648,
+      "maximum": 1.6467811,
+      "worst_direction": "maximum"
+    },
+    "peak_working_set_bytes": {
+      "samples": 5,
+      "median": 63500288.0,
+      "worst": 64462848.0,
+      "minimum": 61513728.0,
+      "maximum": 64462848.0,
+      "worst_direction": "maximum"
+    },
+    "timing_scope": "Process wall includes setup and verification; writer total_seconds is DDL+write+commit only. Application import_elapsed_sum_seconds is the sum of child import intervals, including review in review mode.",
+    "application": {
+      "import_elapsed_sum_seconds": {
+        "samples": 5,
+        "median": 0.7777115,
+        "worst": 0.8395895,
+        "minimum": 0.7744892,
+        "maximum": 0.8395895,
+        "worst_direction": "maximum"
+      },
+      "review_sum_seconds": {
+        "samples": 5,
+        "median": 0.0,
+        "worst": 0.0,
+        "minimum": 0.0,
+        "maximum": 0.0,
+        "worst_direction": "maximum"
+      },
+      "phase_sum_seconds": {
+        "catalog_setup": {
+          "samples": 5,
+          "median": 0.0636655,
+          "worst": 0.0674115,
+          "minimum": 0.0605322,
+          "maximum": 0.0674115,
+          "worst_direction": "maximum"
+        },
+        "commit": {
+          "samples": 5,
+          "median": 0.0716657,
+          "worst": 0.0854883,
+          "minimum": 0.0688953,
+          "maximum": 0.0854883,
+          "worst_direction": "maximum"
+        },
+        "copying": {
+          "samples": 5,
+          "median": 0.0069814,
+          "worst": 0.0079568,
+          "minimum": 0.0066366,
+          "maximum": 0.0079568,
+          "worst_direction": "maximum"
+        },
+        "creating_fields": {
+          "samples": 5,
+          "median": 0.0131152,
+          "worst": 0.0142914,
+          "minimum": 0.012752000000000001,
+          "maximum": 0.0142914,
+          "worst_direction": "maximum"
+        },
+        "decoding": {
+          "samples": 5,
+          "median": 0.0028414,
+          "worst": 0.0028673,
+          "minimum": 0.0027769,
+          "maximum": 0.0028673,
+          "worst_direction": "maximum"
+        },
+        "flushing": {
+          "samples": 5,
+          "median": 0.0002488,
+          "worst": 0.0006366,
+          "minimum": 1.9E-05,
+          "maximum": 0.0006366,
+          "worst_direction": "maximum"
+        },
+        "preflight": {
+          "samples": 5,
+          "median": 0.2808738,
+          "worst": 0.2895167,
+          "minimum": 0.2792846,
+          "maximum": 0.2895167,
+          "worst_direction": "maximum"
+        },
+        "prepared": {
+          "samples": 5,
+          "median": 0.3088,
+          "worst": 0.3670322,
+          "minimum": 0.3069944,
+          "maximum": 0.3670322,
+          "worst_direction": "maximum"
+        },
+        "reading": {
+          "samples": 5,
+          "median": 0.0004885,
+          "worst": 0.0005223,
+          "minimum": 0.0004833,
+          "maximum": 0.0005223,
+          "worst_direction": "maximum"
+        },
+        "telemetry": {
+          "samples": 5,
+          "median": 0.0265535,
+          "worst": 0.0312212,
+          "minimum": 0.0252019,
+          "maximum": 0.0312212,
+          "worst_direction": "maximum"
+        },
+        "terminal": {
+          "samples": 5,
+          "median": 1.06E-05,
+          "worst": 1.12E-05,
+          "minimum": 1.04E-05,
+          "maximum": 1.12E-05,
+          "worst_direction": "maximum"
+        }
+      },
+      "phase_note": "Per process, sum each named callback interval across its imports, then summarize across processes. Callback phases may mix buffering/writing. Review is already included in import elapsed; do not add it again.",
+      "setup_seconds": {
+        "samples": 5,
+        "median": 0.5740753,
+        "worst": 0.5842673,
+        "minimum": 0.5691662,
+        "maximum": 0.5842673,
+        "worst_direction": "maximum"
+      },
+      "snapshot_seconds": {
+        "samples": 5,
+        "median": 0.1304117,
+        "worst": 0.1373308,
+        "minimum": 0.1283472,
+        "maximum": 0.1373308,
+        "worst_direction": "maximum"
+      },
+      "count_query_seconds": {
+        "samples": 5,
+        "median": 0.0431983,
+        "worst": 0.0438012,
+        "minimum": 0.0418166,
+        "maximum": 0.0438012,
+        "worst_direction": "maximum"
+      }
+    }
+  },
+  {
+    "case": "marea-q48-small",
+    "mode": "core",
+    "batch_rows": 2048,
+    "batch_mib": 16,
+    "sources": 1,
+    "samples": 5,
+    "excluded_samples": 1,
+    "process_wall_seconds": {
+      "samples": 5,
+      "median": 15.1582155,
+      "worst": 15.4173923,
+      "minimum": 14.5744044,
+      "maximum": 15.4173923,
+      "worst_direction": "maximum"
+    },
+    "peak_working_set_bytes": {
+      "samples": 5,
+      "median": 368930816.0,
+      "worst": 369278976.0,
+      "minimum": 368164864.0,
+      "maximum": 369278976.0,
+      "worst_direction": "maximum"
+    },
+    "timing_scope": "Process wall includes setup and verification; writer total_seconds is DDL+write+commit only. Application import_elapsed_sum_seconds is the sum of child import intervals, including review in review mode.",
+    "application": {
+      "import_elapsed_sum_seconds": {
+        "samples": 5,
+        "median": 14.1068681,
+        "worst": 14.3280748,
+        "minimum": 13.5150917,
+        "maximum": 14.3280748,
+        "worst_direction": "maximum"
+      },
+      "review_sum_seconds": {
+        "samples": 5,
+        "median": 0.0,
+        "worst": 0.0,
+        "minimum": 0.0,
+        "maximum": 0.0,
+        "worst_direction": "maximum"
+      },
+      "phase_sum_seconds": {
+        "catalog_setup": {
+          "samples": 5,
+          "median": 0.0659633,
+          "worst": 0.069302,
+          "minimum": 0.0639263,
+          "maximum": 0.069302,
+          "worst_direction": "maximum"
+        },
+        "commit": {
+          "samples": 5,
+          "median": 0.5310838,
+          "worst": 0.5453477,
+          "minimum": 0.5297058,
+          "maximum": 0.5453477,
+          "worst_direction": "maximum"
+        },
+        "copying": {
+          "samples": 5,
+          "median": 0.0137281,
+          "worst": 0.0156573,
+          "minimum": 0.012998,
+          "maximum": 0.0156573,
+          "worst_direction": "maximum"
+        },
+        "creating_fields": {
+          "samples": 5,
+          "median": 1.6337816999999992,
+          "worst": 1.6482489000000011,
+          "minimum": 1.6279489000000003,
+          "maximum": 1.6482489000000011,
+          "worst_direction": "maximum"
+        },
+        "decoding": {
+          "samples": 5,
+          "median": 0.0034419999999999997,
+          "worst": 0.0035461,
+          "minimum": 0.0032643,
+          "maximum": 0.0035461,
+          "worst_direction": "maximum"
+        },
+        "flushing": {
+          "samples": 5,
+          "median": 0.0045108,
+          "worst": 0.0052073,
+          "minimum": 0.0040617,
+          "maximum": 0.0052073,
+          "worst_direction": "maximum"
+        },
+        "preflight": {
+          "samples": 5,
+          "median": 0.1323846,
+          "worst": 0.142514,
+          "minimum": 0.1303305,
+          "maximum": 0.142514,
+          "worst_direction": "maximum"
+        },
+        "prepared": {
+          "samples": 5,
+          "median": 0.3228519,
+          "worst": 0.3325859,
+          "minimum": 0.3222303,
+          "maximum": 0.3325859,
+          "worst_direction": "maximum"
+        },
+        "reading": {
+          "samples": 5,
+          "median": 0.0040699,
+          "worst": 0.0041465,
+          "minimum": 0.0039589,
+          "maximum": 0.0041465,
+          "worst_direction": "maximum"
+        },
+        "telemetry": {
+          "samples": 5,
+          "median": 11.397886700000004,
+          "worst": 11.607777700000003,
+          "minimum": 10.7778065,
+          "maximum": 11.607777700000003,
+          "worst_direction": "maximum"
+        }
+      },
+      "phase_note": "Per process, sum each named callback interval across its imports, then summarize across processes. Callback phases may mix buffering/writing. Review is already included in import elapsed; do not add it again.",
+      "setup_seconds": {
+        "samples": 5,
+        "median": 0.5978357,
+        "worst": 0.6398613,
+        "minimum": 0.5846025,
+        "maximum": 0.6398613,
+        "worst_direction": "maximum"
+      },
+      "snapshot_seconds": {
+        "samples": 5,
+        "median": 0.1588004,
+        "worst": 0.1684518,
+        "minimum": 0.1489438,
+        "maximum": 0.1684518,
+        "worst_direction": "maximum"
+      },
+      "count_query_seconds": {
+        "samples": 5,
+        "median": 0.2330013,
+        "worst": 0.2407975,
+        "minimum": 0.1900777,
+        "maximum": 0.2407975,
+        "worst_direction": "maximum"
+      }
+    }
+  }
+]

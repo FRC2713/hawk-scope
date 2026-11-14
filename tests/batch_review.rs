@@ -615,9 +615,7 @@ fn cancelled_review_preserves_frozen_membership_without_discovering_new_files() 
             .collect(),
     };
     c.cancel();
-    let result = library.execute_reviewed_batch_with_progress(&frozen, &c, |_, _| {
-        panic!("cancelled review must not publish")
-    });
+    let result = library.execute_reviewed_batch_with_progress(&frozen, &c, assert_no_import_work);
     assert!(!result.complete);
     assert_eq!(
         result
@@ -629,7 +627,7 @@ fn cancelled_review_preserves_frozen_membership_without_discovering_new_files() 
     );
     assert!(result.files.iter().all(|f| matches!(&f.outcome, ImportFileOutcome::NotAttempted { error } if error.code == "cancelled")));
     let undiscovered =
-        library.execute_reviewed_batch_with_progress(&request, &c, |_, _| unreachable!());
+        library.execute_reviewed_batch_with_progress(&request, &c, assert_no_import_work);
     assert_eq!(undiscovered.files.len(), 1);
     assert_eq!(undiscovered.files[0].path, run);
 }
@@ -692,8 +690,7 @@ fn empty_reviewed_run_stays_empty_after_manifest_round_trip() {
             .inputs
             .is_empty()
     );
-    let result = library
-        .execute_reviewed_batch_with_progress(&request, &c, |_, _| panic!("frozen empty run"));
+    let result = library.execute_reviewed_batch_with_progress(&request, &c, assert_no_import_work);
     assert!(!result.complete);
     assert!(
         library
@@ -762,9 +759,7 @@ fn run_anchor_conflict_is_a_review_decision_and_same_session_retry_is_ready() {
             .iter()
             .any(|r| r.contains("another session"))
     );
-    let blocked = library.execute_reviewed_batch_with_progress(&request, &c, |_, _| {
-        panic!("conflict must not publish")
-    });
+    let blocked = library.execute_reviewed_batch_with_progress(&request, &c, assert_no_import_work);
     assert!(!blocked.complete);
     assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 2);
     request.groups[0].destination = Some(ImportDestination::AttachSession {
@@ -881,11 +876,9 @@ fn declared_run_review_excludes_files_outside_directory_boundary() {
         review.groups[0]
             .reasons
             .iter()
-            .any(|reason| reason.contains("inside the selected directory"))
+            .any(|reason| reason.contains("inside this run folder"))
     );
-    let result = library.execute_reviewed_batch_with_progress(&request, &c, |_, _| {
-        panic!("outside run must not publish")
-    });
+    let result = library.execute_reviewed_batch_with_progress(&request, &c, assert_no_import_work);
     assert_eq!(result.files.len(), 1);
     assert!(
         matches!(&result.files[0].outcome, ImportFileOutcome::NotAttempted { error } if error.code == "excluded")
@@ -912,4 +905,106 @@ fn malformed_native_paths_reject_unknown_fields() {
     ] {
         assert!(serde_json::from_value::<ImportGroupRequest>(request).is_err());
     }
+}
+
+#[test]
+fn cached_preview_revalidates_choices_and_execution_rechecks_changed_bytes() {
+    use hawk_scope::core::import::review::PreviewInspection;
+    let (dir, library, robot) = common::setup();
+    let c = Control::default();
+    let path = dir.path().join("cached.wpilog");
+    common::fixture(&path, false);
+    let mut request = ImportBatchRequest {
+        groups: vec![group(path.clone(), &robot)],
+    };
+    let mut cache = PreviewInspection::default();
+    assert_eq!(
+        library
+            .review_batch_cached(&request, &c, &mut cache)
+            .unwrap()
+            .groups[0]
+            .state,
+        ReviewState::Ready
+    );
+    request.groups[0].destination = Some(ImportDestination::CreateSession { label: "".into() });
+    assert_eq!(
+        library
+            .review_batch_cached(&request, &c, &mut cache)
+            .unwrap()
+            .groups[0]
+            .state,
+        ReviewState::Decision
+    );
+    request.groups[0].destination = Some(ImportDestination::CreateSession {
+        label: "Practice".into(),
+    });
+    assert_eq!(
+        library
+            .review_batch_cached(&request, &c, &mut cache)
+            .unwrap()
+            .groups[0]
+            .state,
+        ReviewState::Ready
+    );
+    // A ready preview must not authorize publication of replacement bytes.
+    std::fs::write(&path, b"invalid replacement").unwrap();
+    let result = library.execute_reviewed_batch_with_progress(&request, &c, |_, _| Ok(()));
+    assert!(matches!(
+        result.files[0].outcome,
+        ImportFileOutcome::Failed { .. }
+    ));
+    assert!(
+        library
+            .discover("sources", None, &c)
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn destination_edits_do_not_reopen_inspected_payloads() {
+    use hawk_scope::core::import::review::PreviewInspection;
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("locked.wpilog");
+    common::fixture(&path, false);
+    let mut request = ImportBatchRequest {
+        groups: vec![group(path.clone(), &robot)],
+    };
+    let c = Control::default();
+    let mut cache = PreviewInspection::default();
+    library
+        .review_batch_cached(&request, &c, &mut cache)
+        .unwrap();
+    let _exclusive = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    for name in ["Practice", "Renamed", "Final"] {
+        request.groups[0].destination =
+            Some(ImportDestination::CreateSession { label: name.into() });
+        assert_eq!(
+            library
+                .review_batch_cached(&request, &c, &mut cache)
+                .unwrap()
+                .groups[0]
+                .state,
+            ReviewState::Ready
+        );
+    }
+    assert_eq!(
+        library.review_batch(&request, &c).unwrap().groups[0].state,
+        ReviewState::Excluded
+    );
+}
+
+fn assert_no_import_work(_: usize, phase: ImportPhase) -> hawk_scope::core::Result<()> {
+    assert!(
+        matches!(phase, ImportPhase::Checking | ImportPhase::NotAttempted),
+        "Unexpected import work: {phase:?}"
+    );
+    Ok(())
 }

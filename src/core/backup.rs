@@ -49,7 +49,7 @@ pub struct ArchiveOutcome {
 fn invalid(message: impl ToString) -> Error {
     Error::new("invalid_backup", message)
 }
-fn ident(name: &str) -> String {
+pub(super) fn ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 fn relation(schema: &str, name: &str) -> String {
@@ -74,7 +74,7 @@ fn linked(m: &fs::Metadata) -> bool {
         m.file_type().is_symlink()
     }
 }
-fn regular(path: &Path, directory: bool) -> Result<()> {
+pub(super) fn regular(path: &Path, directory: bool) -> Result<()> {
     let m = fs::symlink_metadata(path)?;
     if linked(&m) || if directory { !m.is_dir() } else { !m.is_file() } {
         return Err(invalid(
@@ -83,7 +83,7 @@ fn regular(path: &Path, directory: bool) -> Result<()> {
     }
     Ok(())
 }
-fn safe_file(root: &Path, path: &str, folder: &str) -> Result<PathBuf> {
+pub(super) fn safe_file(root: &Path, path: &str, folder: &str) -> Result<PathBuf> {
     let parts: Vec<_> = path.split('/').collect();
     if parts.len() != 2
         || parts[0] != folder
@@ -102,7 +102,7 @@ fn safe_file(root: &Path, path: &str, folder: &str) -> Result<PathBuf> {
     regular(&p, false)?;
     Ok(p)
 }
-fn digest(path: &Path, copy: Option<&Path>, c: &Control) -> Result<(u64, String)> {
+pub(super) fn digest(path: &Path, copy: Option<&Path>, c: &Control) -> Result<(u64, String)> {
     regular(path, false)?;
     let mut input = File::open(path)?;
     let mut output = copy
@@ -146,10 +146,10 @@ fn verify(
     }
     Ok(())
 }
-fn tables(conn: &duckdb::Connection) -> Result<Vec<(String, String)>> {
+pub(super) fn tables(conn: &duckdb::Connection) -> Result<Vec<(String, String)>> {
     Ok(conn.prepare("SELECT table_schema,table_name FROM information_schema.tables WHERE table_catalog='lake' AND table_type='BASE TABLE' ORDER BY table_schema,table_name")?.query_map([],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<std::result::Result<Vec<_>,_>>()?)
 }
-fn columns(conn: &duckdb::Connection, selection: &str) -> Result<Vec<(String, String)>> {
+pub(super) fn columns(conn: &duckdb::Connection, selection: &str) -> Result<Vec<(String, String)>> {
     Ok(conn
         .prepare(&format!("DESCRIBE {selection}"))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -167,15 +167,23 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 1 {
+    if result.1 != 2 {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 1 is supported",
+            "Only library schema 2 is supported",
         ));
     }
     Ok(result)
 }
-fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
+pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
+    let descriptor = conn
+        .prepare("SELECT layout,version FROM catalog.storage_layout")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if descriptor != vec![("typed_payload".into(), 1)] {
+        return Err(invalid("Invalid storage layout descriptor"));
+    }
+
     let available: BTreeSet<_> = tables(conn)?.into_iter().collect();
     let robots = conn
         .prepare("SELECT id FROM lake.catalog.robots")?
@@ -194,6 +202,57 @@ fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
             conn,
             &format!("SELECT * FROM {}", relation("telemetry", &table)),
         )?;
+
+        let expected = [
+            ("source_id", "VARCHAR"),
+            ("field_id", "VARCHAR"),
+            ("source_sequence", "BIGINT"),
+            ("source_time_us", "BIGINT"),
+            ("value_boolean", "BOOLEAN"),
+            ("value_bigint", "BIGINT"),
+            ("value_float", "FLOAT"),
+            ("value_double", "DOUBLE"),
+            ("value_varchar", "VARCHAR"),
+            ("value_blob", "BLOB"),
+            ("value_boolean_list", "BOOLEAN[]"),
+            ("value_bigint_list", "BIGINT[]"),
+            ("value_float_list", "FLOAT[]"),
+            ("value_double_list", "DOUBLE[]"),
+            ("value_varchar_list", "VARCHAR[]"),
+        ];
+        if physical
+            .iter()
+            .map(|(name, kind)| (name.as_str(), kind.as_str()))
+            .ne(expected)
+        {
+            return Err(invalid("Invalid typed payload layout"));
+        }
+        let payloads = [
+            "boolean",
+            "bigint",
+            "float",
+            "double",
+            "varchar",
+            "blob",
+            "boolean_list",
+            "bigint_list",
+            "float_list",
+            "double_list",
+            "varchar_list",
+        ];
+        let populated = payloads
+            .iter()
+            .map(|p| format!("CAST(t.value_{p} IS NOT NULL AS INTEGER)"))
+            .collect::<Vec<_>>()
+            .join("+");
+        let matches_type = "CASE f.declared_type WHEN 'boolean' THEN t.value_boolean IS NOT NULL WHEN 'int64' THEN t.value_bigint IS NOT NULL WHEN 'float' THEN t.value_float IS NOT NULL WHEN 'double' THEN t.value_double IS NOT NULL WHEN 'string' THEN t.value_varchar IS NOT NULL WHEN 'json' THEN t.value_varchar IS NOT NULL WHEN 'boolean[]' THEN t.value_boolean_list IS NOT NULL WHEN 'int64[]' THEN t.value_bigint_list IS NOT NULL WHEN 'float[]' THEN t.value_float_list IS NOT NULL WHEN 'double[]' THEN t.value_double_list IS NOT NULL WHEN 'string[]' THEN t.value_varchar_list IS NOT NULL ELSE t.value_blob IS NOT NULL END";
+        let malformed:i64=conn.query_row(&format!("SELECT count(*) FROM {} t WHERE t.source_sequence IS NULL OR t.source_sequence<0 OR t.source_time_us IS NULL OR ({populated})<>1 OR NOT EXISTS (SELECT 1 FROM catalog.sources s JOIN catalog.fields f ON f.source_id=s.id AND f.robot_id=s.robot_id WHERE s.id=t.source_id AND f.id=t.field_id AND s.robot_id={} AND ({matches_type}))",relation("telemetry",&table),literal(&robot)),[],|r|r.get(0))?;
+        if malformed != 0 {
+            return Err(invalid(
+                "Invalid observation payload or source/field/robot binding",
+            ));
+        }
+
         for (name, data_type) in [
             ("source_id", "VARCHAR"),
             ("source_sequence", "BIGINT"),
@@ -207,14 +266,15 @@ fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
             }
         }
     }
+    let schema = identity(conn)?.1;
+    let physical_binding =
+        " OR NOT regexp_full_match(f.id,'[0-9a-fA-F]{32}') OR f.declared_type IS NULL";
     let invalid_fields: i64 = conn.query_row(
-        "SELECT count(*) FROM lake.catalog.fields f
+        &format!("SELECT count(*) FROM lake.catalog.fields f
          WHERE f.id IS NULL OR f.column_name IS NULL OR f.column_name <> 'f_' || f.id
          OR NOT EXISTS (SELECT 1 FROM lake.catalog.robots r WHERE r.id=f.robot_id)
          OR NOT EXISTS (SELECT 1 FROM lake.catalog.sources s WHERE s.id=f.source_id AND s.robot_id=f.robot_id)
-         OR NOT EXISTS (SELECT 1 FROM information_schema.columns c
-             WHERE c.table_catalog='lake' AND c.table_schema='telemetry'
-             AND c.table_name='robot_' || f.robot_id AND c.column_name=f.column_name)",
+         {physical_binding}"),
         [],
         |r| r.get(0),
     )?;
@@ -223,9 +283,32 @@ fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
             "Missing or incompatible telemetry field-column binding",
         ));
     }
+    if schema == 2 {
+        storage::validate_raw_columns(conn)?;
+        let duplicates: i64 = conn.query_row(
+            "SELECT count(*) FROM (SELECT id FROM catalog.fields GROUP BY id HAVING count(*)<>1)",
+            [],
+            |r| r.get(0),
+        )?;
+        if duplicates != 0 {
+            return Err(invalid("Duplicate field identity"));
+        }
+        for (schema, table) in &available {
+            if schema == "telemetry" {
+                let known: i64 = conn.query_row(
+                    "SELECT count(*) FROM catalog.robots WHERE 'robot_' || id=?",
+                    [table],
+                    |r| r.get(0),
+                )?;
+                if known != 1 {
+                    return Err(invalid("Unbound telemetry table"));
+                }
+            }
+        }
+    }
     Ok(())
 }
-fn runtime(conn: &duckdb::Connection) -> Result<String> {
+pub(super) fn runtime(conn: &duckdb::Connection) -> Result<String> {
     let version: (String, String) =
         conn.query_row("PRAGMA version", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let sqlite: String = conn.query_row(
@@ -392,12 +475,13 @@ impl Library {
                 "Backup must be outside the source library",
             ));
         }
+        let conn = self.connect(true, c)?;
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
-        let conn = self.connect(true, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
         let (library_id, schema_version, modified_sequence) = identity(&conn)?;
+        validate_telemetry(&conn, c)?;
         let stage = Stage::new(&destination)?;
         fs::create_dir(stage.0.join("tables"))?;
         fs::create_dir(stage.0.join("originals"))?;
@@ -549,7 +633,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || manifest.schema_version != 1 {
+    if manifest.format_version != FORMAT || manifest.schema_version != 2 {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -642,10 +726,19 @@ fn restore_inner(
                 return Err(invalid("Table column types do not match manifest"));
             }
             let rel = relation(&table.schema, &table.name);
-            conn.execute_batch(&format!(
-                "CREATE SCHEMA IF NOT EXISTS lake.{}; CREATE TABLE {rel} AS {source}",
-                ident(&table.schema)
-            ))?;
+            if table.schema == "telemetry" {
+                conn.execute_batch(&format!("CREATE SCHEMA IF NOT EXISTS lake.telemetry; CREATE TABLE {rel} AS {source} LIMIT 0"))?;
+                // The runtime cannot set options on transaction-local tables.
+                // This catalog is private restore staging, so commit its empty
+                // schema before starting the verified data publication.
+                conn.execute_batch("COMMIT")?;
+                conn.execute_batch(&format!("CALL lake.set_option('data_inlining_row_limit', 0, schema => 'telemetry', table_name => {}); BEGIN; INSERT INTO {rel} {source}",literal(&table.name)))?;
+            } else {
+                conn.execute_batch(&format!(
+                    "CREATE SCHEMA IF NOT EXISTS lake.{}; CREATE TABLE {rel} AS {source}",
+                    ident(&table.schema)
+                ))?;
+            }
             let count: i64 =
                 conn.query_row(&format!("SELECT count(*) FROM {rel}"), [], |r| r.get(0))?;
             if count != table.rows {
@@ -772,11 +865,11 @@ mod tests {
             ))
             .unwrap();
         let incomplete = root.path().join("incomplete-columns");
-        library.backup(&incomplete, &c).unwrap();
         assert_eq!(
-            Library::restore(&incomplete, &target, &c).unwrap_err().code,
+            library.backup(&incomplete, &c).unwrap_err().code,
             "invalid_backup"
         );
+        assert!(!incomplete.exists());
         assert!(!target.exists());
     }
 
@@ -842,14 +935,16 @@ mod tests {
             [&robot],
         )
         .unwrap();
-        conn.execute("INSERT INTO catalog.fields (id,robot_id,source_id,column_name) VALUES ('field',?,'source','f_field')", [&robot]).unwrap();
-        conn.execute_batch(&format!(
-            "ALTER TABLE telemetry.robot_{robot} ADD COLUMN f_field DOUBLE"
-        ))
+        conn.execute("INSERT INTO catalog.fields (id,robot_id,source_id,column_name,declared_type) VALUES ('0123456789abcdef0123456789abcdef',?,'source','f_0123456789abcdef0123456789abcdef','double')", [&robot]).unwrap();
+        conn.execute(
+            "INSERT INTO catalog.raw_columns VALUES ('0123456789abcdef0123456789abcdef',?,0)",
+            [&robot],
+        )
         .unwrap();
+        // Schema 2 keeps logical aliases in the catalog, with no physical field column.
         validate_telemetry(&conn, &c).unwrap();
         conn.execute_batch(&format!(
-            "ALTER TABLE telemetry.robot_{robot} DROP COLUMN f_field"
+            "ALTER TABLE telemetry.robot_{robot} ADD COLUMN f_0123456789abcdef0123456789abcdef DOUBLE"
         ))
         .unwrap();
         assert_eq!(
@@ -858,6 +953,63 @@ mod tests {
         );
     }
 
+    #[test]
+    fn typed_payload_validation_rejects_bad_bindings_types_and_column_order() {
+        let root = tempfile::tempdir().unwrap();
+        let c = Control::default();
+        let library = Library::open(root.path()).unwrap();
+        let robot = library.create_robot("Payload", 2026, None, &c).unwrap();
+        let conn = library.connect(false, &c).unwrap();
+        let source = id();
+        let field = id();
+        let other_source = id();
+        conn.execute(
+            "INSERT INTO catalog.sources (id,robot_id) VALUES (?,?)",
+            duckdb::params![source, robot],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO catalog.fields (id,robot_id,source_id,column_name,declared_type) VALUES (?,?,?,?,?)",duckdb::params![field,robot,source,format!("f_{field}"),"double"]).unwrap();
+        conn.execute(
+            "INSERT INTO catalog.sources (id,robot_id) VALUES (?,?)",
+            duckdb::params![other_source, robot],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO catalog.raw_columns VALUES (?,?,0)",
+            duckdb::params![field, robot],
+        )
+        .unwrap();
+        validate_telemetry(&conn, &c).unwrap();
+        for (source_value, field_value, values) in [
+            ("unknown".to_string(), field.clone(), "NULL,1"),
+            (other_source.clone(), field.clone(), "NULL,1"),
+            (source.clone(), "unknown".to_string(), "NULL,1"),
+            (source.clone(), field.clone(), "NULL,NULL"),
+            (source.clone(), field.clone(), "1,1"),
+            (source.clone(), field.clone(), "1,NULL"),
+        ] {
+            conn.execute_batch(&format!("INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_bigint,value_double) VALUES ({},{},0,1,{values})",literal(&source_value),literal(&field_value))).unwrap();
+            assert_eq!(
+                validate_telemetry(&conn, &c).unwrap_err().code,
+                "invalid_backup"
+            );
+            conn.execute_batch(&format!("DELETE FROM telemetry.robot_{robot}"))
+                .unwrap();
+        }
+        conn.execute_batch("UPDATE catalog.fields SET declared_type=NULL")
+            .unwrap();
+        assert!(validate_telemetry(&conn, &c).is_err());
+        conn.execute_batch("UPDATE catalog.fields SET declared_type='double', id='invalid',column_name='f_invalid'").unwrap();
+        assert!(validate_telemetry(&conn, &c).is_err());
+        conn.execute(
+            "UPDATE catalog.fields SET id=?,column_name=?",
+            duckdb::params![field, format!("f_{field}")],
+        )
+        .unwrap();
+        validate_telemetry(&conn, &c).unwrap();
+        conn.execute_batch(&format!("CREATE TABLE telemetry.reordered AS SELECT field_id,source_id,* EXCLUDE(field_id,source_id) FROM telemetry.robot_{robot}; DROP TABLE telemetry.robot_{robot}; ALTER TABLE telemetry.reordered RENAME TO robot_{robot}")).unwrap();
+        assert!(validate_telemetry(&conn, &c).is_err());
+    }
     #[test]
     fn parquet_types_and_relocation() {
         let root = tempfile::tempdir().unwrap();

@@ -1,3 +1,4 @@
+use super::storage::payload_column;
 use super::*;
 use base64::Engine;
 use duckdb::{Connection, types::Value};
@@ -7,7 +8,7 @@ use sqlparser::{
     dialect::DuckDbDialect,
     parser::Parser,
 };
-use std::ops::ControlFlow;
+use std::{cell::RefCell, collections::HashSet, ops::ControlFlow};
 pub const MAX_SQL_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -94,6 +95,9 @@ impl Visitor for ReadOnly {
     }
 }
 pub fn validate(sql: &str) -> Result<()> {
+    validated_statements(sql).map(|_| ())
+}
+fn validated_statements(sql: &str) -> Result<Vec<Statement>> {
     if sql.len() > MAX_SQL_BYTES {
         return Err(Error::new(
             "invalid_sql",
@@ -111,7 +115,7 @@ pub fn validate(sql: &str) -> Result<()> {
     if let ControlFlow::Break(e) = statements.visit(&mut ReadOnly) {
         return Err(e);
     }
-    Ok(())
+    Ok(statements)
 }
 pub fn encode(value: Value) -> Result<Json> {
     Ok(match value {
@@ -158,12 +162,60 @@ pub struct Snapshot {
     conn: Connection,
     _lifecycle: locking::Lock,
     pub snapshot_id: String,
+    raw_views: RefCell<HashSet<String>>,
+}
+
+/// Direct observation scans avoid constructing the wide compatibility view.
+#[derive(Default)]
+pub struct ObservationFilter<'a> {
+    pub source_id: Option<&'a str>,
+    pub field_id: Option<&'a str>,
+    /// Inclusive lower bound and exclusive upper bound, in original microseconds.
+    pub time_range: Option<(i64, i64)>,
+}
+
+#[derive(Default)]
+struct RawRelations(HashSet<String>);
+impl Visitor for RawRelations {
+    type Break = ();
+    fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
+        if let TableFactor::Table {
+            name, args: None, ..
+        } = table
+        {
+            let parts: Option<Vec<_>> = name
+                .0
+                .iter()
+                .map(|part| {
+                    part.as_ident()
+                        .map(|ident| ident.value.to_ascii_lowercase())
+                })
+                .collect();
+            if let Some(parts) = parts {
+                let relation = match parts.as_slice() {
+                    [schema, relation] if schema == "raw" => Some(relation),
+                    [catalog, schema, relation] if catalog == "memory" && schema == "raw" => {
+                        Some(relation)
+                    }
+                    _ => None,
+                };
+                if let Some(robot) = relation.and_then(|relation| relation.strip_prefix("robot_")) {
+                    self.0.insert(robot.to_owned());
+                }
+            }
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+fn generated_id(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 impl Library {
     pub fn snapshot(&self, c: &Control) -> Result<Snapshot> {
-        let lifecycle = self.lifecycle(c)?;
         c.check()?;
         let conn = self.connect(true, c)?;
+        let lifecycle = self.lifecycle(c)?;
         let watchdog = InterruptGuard::start(&conn, c)?;
         let result = (|| -> Result<String> {
             conn.execute_batch("BEGIN")?;
@@ -174,23 +226,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             c.check()?;
-            let mut stmt = conn.prepare("SELECT id FROM catalog.robots")?;
-            let robots = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            drop(stmt);
-            c.check()?;
             conn.execute_batch("CREATE SCHEMA memory.raw")?;
-            for robot in robots {
-                c.check()?;
-                if robot.len() != 32 || !robot.bytes().all(|x| x.is_ascii_hexdigit()) {
-                    return Err(Error::new(
-                        "invalid_catalog",
-                        "Invalid generated robot identifier",
-                    ));
-                }
-                conn.execute_batch(&format!("CREATE VIEW memory.raw.robot_{robot} AS SELECT s.robot_id AS _hs_robot_id,r.session_id AS _hs_session_id,s.recording_id AS _hs_recording_id,t.source_id AS _hs_source_id,t.source_sequence AS _hs_source_sequence,t.source_time_us AS _hs_source_time_us,t.* EXCLUDE (source_id,source_sequence,source_time_us) FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id JOIN lake.catalog.recordings r ON r.id=s.recording_id"))?;
-            }
             c.check()?;
             conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
             Ok(snapshot_id)
@@ -198,19 +234,125 @@ impl Library {
         drop(watchdog);
         let snapshot_id = c.check().and(result)?;
         Ok(Snapshot {
+            raw_views: RefCell::new(HashSet::new()),
             conn,
             _lifecycle: lifecycle,
             snapshot_id,
         })
     }
     pub fn query(&self, sql: &str, limits: Limits, c: &Control) -> Result<QueryResult> {
-        validate(sql)?;
-        self.snapshot(c)?.execute(sql, limits, c)
+        let started = std::time::Instant::now();
+        let result = (|| {
+            validate(sql)?;
+            self.snapshot(c)?.execute(sql, limits, c)
+        })();
+        crate::diagnostics::log(
+            if result.is_ok() { "DEBUG" } else { "ERROR" },
+            json!({
+                "event": "query_finished", "elapsed_seconds": started.elapsed().as_secs_f64(),
+                "rows": result.as_ref().ok().map(|r| r.rows.len()),
+                "complete": result.as_ref().ok().map(|r| r.complete),
+                "error_code": result.as_ref().err().map(|e| &e.code),
+            })
+            .to_string(),
+        );
+        result
     }
 }
 impl Snapshot {
+    pub fn observations(
+        &self,
+        robot: &str,
+        filter: ObservationFilter<'_>,
+        limits: Limits,
+        c: &Control,
+    ) -> Result<QueryResult> {
+        if !generated_id(robot) {
+            return Err(Error::new("invalid_arguments", "Invalid robot identifier"));
+        }
+        let mut predicates = Vec::new();
+        if let Some(source) = filter.source_id {
+            predicates.push(format!("source_id={}", literal(source)));
+        }
+        if let Some(field) = filter.field_id {
+            predicates.push(format!("field_id={}", literal(field)));
+        }
+        if let Some((start, end)) = filter.time_range {
+            if start > end {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "Time range ends before it starts",
+                ));
+            }
+            predicates.push(format!("source_time_us>={start} AND source_time_us<{end}"));
+        }
+        let condition = if predicates.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", predicates.join(" AND "))
+        };
+        self.execute(&format!("SELECT * FROM lake.telemetry.robot_{robot}{condition} ORDER BY source_id,source_sequence"), limits, c)
+    }
+
+    fn prepare_raw_views(&self, statements: &[Statement], c: &Control) -> Result<()> {
+        let mut requested = RawRelations::default();
+        for statement in statements {
+            let _ = statement.visit(&mut requested);
+        }
+        for robot in requested.0 {
+            c.check()?;
+            if self.raw_views.borrow().contains(&robot) {
+                continue;
+            }
+            if !generated_id(&robot) {
+                return Err(Error::new("invalid_sql", "Invalid raw robot relation"));
+            }
+            let exists: i64 = self.conn.query_row(
+                "SELECT count(*) FROM catalog.robots WHERE id=?",
+                [&robot],
+                |row| row.get(0),
+            )?;
+            if exists != 1 {
+                return Err(Error::new("missing_entity", "Robot does not exist"));
+            }
+            let started = Instant::now();
+            let mut columns = String::new();
+            {
+                super::storage::validate_robot_raw_columns(&self.conn, &robot)?;
+                let mut statement = self.conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?;
+                let fields = statement
+                    .query_map([&robot], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                        ))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                for (field, alias, declared) in fields {
+                    c.check()?;
+                    if !generated_id(&field) || alias != format!("f_{field}") {
+                        return Err(Error::new(
+                            "invalid_catalog",
+                            "Invalid generated field identifier",
+                        ));
+                    }
+                    columns.push_str(&format!(
+                        ",CASE WHEN t.field_id={} THEN t.{} END AS {alias}",
+                        literal(&field),
+                        payload_column(&declared)
+                    ));
+                }
+            }
+            self.conn.execute_batch(&format!("CREATE VIEW memory.raw.robot_{robot} AS SELECT s.robot_id AS _hs_robot_id,r.session_id AS _hs_session_id,s.recording_id AS _hs_recording_id,t.source_id AS _hs_source_id,t.source_sequence AS _hs_source_sequence,t.source_time_us AS _hs_source_time_us{columns} FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id JOIN lake.catalog.recordings r ON r.id=s.recording_id"))?;
+            self.raw_views.borrow_mut().insert(robot.clone());
+            crate::diagnostics::log("DEBUG", json!({"event":"raw_view_created","robot_id":robot,"elapsed_seconds":started.elapsed().as_secs_f64()}).to_string());
+        }
+        Ok(())
+    }
+
     pub fn execute(&self, sql: &str, limits: Limits, c: &Control) -> Result<QueryResult> {
-        validate(sql)?;
+        let statements = validated_statements(sql)?;
         c.check()?;
         if limits.rows == 0
             || limits.rows > 1_000_000
@@ -225,6 +367,7 @@ impl Snapshot {
         let run_id = id();
         let watchdog = InterruptGuard::start(&self.conn, c)?;
         let result = (|| -> Result<QueryResult> {
+            self.prepare_raw_views(&statements, c)?;
             let mut stmt = self
                 .conn
                 .prepare(sql)
@@ -342,5 +485,192 @@ fn logical_name(t: &duckdb::core::LogicalTypeHandle) -> String {
         LogicalTypeId::List => format!("{}[]", logical_name(&t.child(0))),
         LogicalTypeId::Decimal => format!("DECIMAL({},{})", t.decimal_width(), t.decimal_scale()),
         other => format!("{other:?}").to_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_relation_discovery_uses_relations_not_strings() {
+        let mut relations = RawRelations::default();
+        let statements = validated_statements("WITH x AS (SELECT * FROM \"memory\".\"raw\".\"robot_abc\") SELECT 'raw.robot_fake' FROM x JOIN raw.robot_def d ON true").unwrap();
+        let _ = statements.visit(&mut relations);
+        assert_eq!(relations.0, HashSet::from(["abc".into(), "def".into()]));
+    }
+
+    #[test]
+    fn payload_width_stays_constant_across_distinct_source_schemas() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Growth", 2026, None, &c).unwrap();
+        let mut sql = String::from(
+            "BEGIN; INSERT INTO catalog.recordings VALUES ('recording','session','source','unaligned');",
+        );
+        let mut fields = Vec::new();
+        for sequence in 0..10 {
+            let source = format!("{:032x}", 100 - sequence);
+            let field = id();
+            sql.push_str(&format!("INSERT INTO catalog.sources VALUES ('{source}','{robot}','recording','hash-{sequence}',0,'retained','original','decoder',1,1,{sequence},'token-{sequence}',1);
+                INSERT INTO catalog.fields VALUES ('{field}','{robot}','{source}',1,0,'Field {sequence}','double','f_{field}','');
+                INSERT INTO catalog.raw_columns VALUES ('{field}','{robot}',{sequence});
+                INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double) VALUES ('{source}','{field}',0,7,{sequence}.5);"));
+            fields.push(field);
+        }
+        sql.push_str("COMMIT;");
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch(&sql)
+            .unwrap();
+        let snapshot = library.snapshot(&c).unwrap();
+        let limits = Limits::default();
+        let width = snapshot.execute(&format!("SELECT count(*) FROM information_schema.columns WHERE table_catalog='lake' AND table_schema='telemetry' AND table_name='robot_{robot}'"), limits, &c).unwrap();
+        assert_eq!(width.rows[0][0], "15");
+        assert!(snapshot.raw_views.borrow().is_empty());
+        let result = snapshot
+            .execute(
+                &format!(
+                    "SELECT f_{},f_{} FROM memory.raw.robot_{robot}",
+                    fields[0], fields[9]
+                ),
+                limits,
+                &c,
+            )
+            .unwrap();
+        assert_eq!(result.rows.len(), 10);
+        assert_eq!(
+            result.rows.iter().filter(|row| !row[0].is_null()).count(),
+            1
+        );
+        assert_eq!(
+            result.rows.iter().filter(|row| !row[1].is_null()).count(),
+            1
+        );
+        let full = snapshot
+            .execute(
+                &format!("SELECT * FROM memory.raw.robot_{robot}"),
+                limits,
+                &c,
+            )
+            .unwrap();
+        assert_eq!(full.columns.len(), 16);
+        assert_eq!(
+            full.columns
+                .iter()
+                .skip(6)
+                .map(|c| c.name.clone())
+                .collect::<Vec<_>>(),
+            fields.iter().map(|f| format!("f_{f}")).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn payload_raw_views_are_lazy_and_preserve_sparse_rows_and_held_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Payload", 2026, None, &c).unwrap();
+        let other = library.create_robot("Unrelated", 2026, None, &c).unwrap();
+        let integer = id();
+        let list = id();
+        let source = id();
+        {
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch(&format!("BEGIN;
+                INSERT INTO catalog.recordings VALUES ('recording','session','source','unaligned');
+                INSERT INTO catalog.sources VALUES ('{source}','{robot}','recording','hash',0,'retained','original','decoder',1,1,1,'token',4);
+                INSERT INTO catalog.fields VALUES ('{integer}','{robot}','{source}',1,0,'Integer','int64','f_{integer}',''),('{list}','{robot}','{source}',2,1,'List','double[]','f_{list}','');
+                INSERT INTO catalog.raw_columns VALUES ('{integer}','{robot}',0),('{list}','{robot}',1);
+                INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_bigint,value_double_list) VALUES
+                ('{source}','{integer}',0,7,9007199254740993,NULL),
+                ('{source}','{list}',1,7,NULL,[]),
+                ('{source}','{integer}',2,7,9007199254740993,NULL),
+                ('{source}','{list}',3,8,NULL,[1.25,2.5]); COMMIT;")).unwrap();
+        }
+        let snapshot = library.snapshot(&c).unwrap();
+        let limits = Limits::default();
+        let views = || {
+            snapshot.execute("SELECT table_name FROM information_schema.views WHERE table_catalog='memory' AND table_schema='raw'", limits, &c).unwrap()
+        };
+        assert!(views().rows.is_empty());
+        let result = snapshot.execute(&format!("SELECT f_{integer},f_{list},_hs_source_sequence FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence"), limits, &c).unwrap();
+        assert_eq!(result.rows.len(), 4);
+        assert_eq!(
+            result.rows[0],
+            vec![json!("9007199254740993"), Json::Null, json!("0")]
+        );
+        assert_eq!(result.rows[1], vec![Json::Null, json!([]), json!("1")]);
+        assert_eq!(result.rows[2][0], result.rows[0][0]);
+        assert_eq!(result.rows[3][1], json!([1.25, 2.5]));
+        assert_eq!(views().rows, vec![vec![json!(format!("robot_{robot}"))]]);
+        assert!(!snapshot.raw_views.borrow().contains(&other));
+        let counts = snapshot
+            .execute(
+                &format!(
+                    "SELECT count(*),count(f_{integer}),count(f_{list}) FROM memory.raw.robot_{robot}"
+                ),
+                limits,
+                &c,
+            )
+            .unwrap();
+        assert_eq!(counts.rows[0], vec![json!("4"), json!("2"), json!("2")]);
+        let nulls = snapshot
+            .execute(
+                &format!("SELECT count(*) FROM memory.raw.robot_{robot} WHERE f_{integer} IS NULL"),
+                limits,
+                &c,
+            )
+            .unwrap();
+        assert_eq!(nulls.rows[0][0], "2");
+        let filtered = snapshot.execute(&format!("SELECT f_{integer},row_number() OVER (ORDER BY _hs_source_sequence) FROM memory.raw.robot_{robot} WHERE f_{integer} IS NOT NULL"), limits, &c).unwrap();
+        assert_eq!(filtered.rows.len(), 2);
+        let direct = snapshot
+            .observations(
+                &robot,
+                ObservationFilter {
+                    field_id: Some(&list),
+                    time_range: Some((7, 8)),
+                    ..Default::default()
+                },
+                limits,
+                &c,
+            )
+            .unwrap();
+        assert_eq!(direct.rows.len(), 1);
+        assert_eq!(direct.columns.len(), 15);
+        let fields = library.discover("fields", Some(&robot), &c).unwrap();
+        assert_eq!(fields.rows.len(), 2);
+        {
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch(&format!(
+                "DELETE FROM telemetry.robot_{robot} WHERE source_id='{source}'"
+            ))
+            .unwrap();
+        }
+        assert_eq!(
+            snapshot
+                .execute(
+                    &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                    limits,
+                    &c
+                )
+                .unwrap()
+                .rows[0][0],
+            "4"
+        );
+        assert_eq!(
+            library
+                .query(
+                    &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                    limits,
+                    &c
+                )
+                .unwrap()
+                .rows[0][0],
+            "0"
+        );
     }
 }

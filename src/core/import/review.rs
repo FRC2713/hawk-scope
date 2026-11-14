@@ -54,6 +54,14 @@ pub struct ImportBatchReview {
     pub groups: Vec<ImportGroupReview>,
 }
 
+/// Reusable evidence for preview only. Execution always uses a fresh cache.
+#[derive(Debug, Default)]
+pub struct PreviewInspection {
+    fingerprints: HashMap<PathBuf, Result<(String, i64)>>,
+    evidence: HashMap<PathBuf, serde_json::Value>,
+    stamps: HashMap<PathBuf, (u64, std::time::SystemTime)>,
+}
+
 fn stops(error: &Error) -> bool {
     matches!(
         error.code.as_str(),
@@ -113,17 +121,32 @@ impl Library {
         request: &ImportBatchRequest,
         c: &Control,
     ) -> Result<ImportBatchReview> {
+        self.review_batch_cached(request, c, &mut PreviewInspection::default())
+    }
+
+    /// Rechecks destinations and ownership using previously inspected file bytes.
+    /// Discard this cache when inputs change or the user requests a recheck.
+    pub fn review_batch_cached(
+        &self,
+        request: &ImportBatchRequest,
+        c: &Control,
+        inspection: &mut PreviewInspection,
+    ) -> Result<ImportBatchReview> {
         let (request, error) = expand_request(request, c);
         if let Some(error) = error {
             return Err(error);
         }
-        self.review_expanded_batch(&request, c)
+        let _life = self.lifecycle(c)?;
+        let conn = self.connect(true, c)?;
+        self.review_expanded_batch(&conn, &request, c, inspection)
     }
 
     fn review_expanded_batch(
         &self,
+        conn: &duckdb::Connection,
         request: &ImportBatchRequest,
         c: &Control,
+        inspection: &mut PreviewInspection,
     ) -> Result<ImportBatchReview> {
         if request.groups.is_empty()
             || request
@@ -136,12 +159,10 @@ impl Library {
                 "Every batch must contain nonempty input groups",
             ));
         }
-        let _life = self.lifecycle(c)?;
-        let conn = self.connect(true, c)?;
         let mut owner_query = conn.prepare("SELECT DISTINCT robot_id FROM catalog.sources WHERE sha256=? AND byte_length=? ORDER BY robot_id")?;
         // Cache fingerprints once and include pending destinations in ownership review.
         // Exclusions never open content, even when another entry is unreadable.
-        let mut fingerprints = HashMap::new();
+        let fingerprints = &mut inspection.fingerprints;
         for group in request.groups.iter().filter(|g| !g.excluded) {
             for path in &group.inputs {
                 if !is_hoot(path)
@@ -151,12 +172,26 @@ impl Library {
                 {
                     continue;
                 }
+                let stamp = std::fs::metadata(path)
+                    .ok()
+                    .and_then(|m| m.modified().ok().map(|modified| (m.len(), modified)));
+                if stamp.is_none() || inspection.stamps.get(path) != stamp.as_ref() {
+                    fingerprints.remove(path);
+                    inspection.evidence.remove(path);
+                }
+                if let Some(stamp) = stamp {
+                    inspection.stamps.insert(path.clone(), stamp);
+                }
                 let value = fingerprints
                     .entry(path.clone())
                     .or_insert_with(|| fingerprint(path, c));
                 match value {
                     Ok(_) => {}
-                    Err(error) if stops(error) => return Err(error.clone()),
+                    Err(error) if stops(error) => {
+                        let error = error.clone();
+                        fingerprints.remove(path);
+                        return Err(error);
+                    }
                     Err(_) => {}
                 }
             }
@@ -189,7 +224,7 @@ impl Library {
             if let Some(directory) = &request.run_directory {
                 if request.inputs.is_empty() {
                     unavailable = true;
-                    reasons.push("Selected run is unavailable or contains no Hoot files".into());
+                    reasons.push("This folder is unavailable or has no Hoot logs".into());
                 }
                 if let Ok(root) = std::fs::canonicalize(directory) {
                     if !root.is_dir()
@@ -199,10 +234,7 @@ impl Library {
                         })
                     {
                         unavailable = true;
-                        reasons.push(
-                            "Declared run inputs must be Hoot files inside the selected directory"
-                                .into(),
-                        );
+                        reasons.push("Choose Hoot logs inside this run folder".into());
                     }
                 } else {
                     unavailable = true;
@@ -219,7 +251,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             if robot_exists != 1 {
-                reasons.push("Choose a destination robot".into());
+                reasons.push("Choose a robot".into());
             }
             match &request.destination {
                 Some(ImportDestination::CreateSession { label }) if label.trim().is_empty() => {
@@ -232,11 +264,11 @@ impl Library {
                         |r| r.get(0),
                     )?;
                     if exists != 1 {
-                        reasons.push("Choose a session belonging to the destination robot".into());
+                        reasons.push("Choose a session for this robot".into());
                     }
                 }
                 None if request.inputs.iter().any(|p| is_hoot(p)) => {
-                    reasons.push("Choose create session or attach session for Hoot input".into())
+                    reasons.push("Choose a new or existing session".into())
                 }
                 _ => {}
             }
@@ -273,13 +305,19 @@ impl Library {
                     && !owners.is_empty()
                     && request.allow_additional_robot_for.as_ref() != Some(&request.robot_id)
                 {
-                    reasons.push(format!("{}: identical content belongs to another robot; explicitly allow this destination", path.display()));
+                    reasons.push(format!("{}: Already imported for another robot. Allow importing to this robot too.", path.display()));
                 }
                 files.push(ImportFileReview {
                     path: path.clone(),
                     owners,
                     duplicate,
-                    evidence: is_hoot(path).then(|| hoot_evidence(path)),
+                    evidence: is_hoot(path).then(|| {
+                        inspection
+                            .evidence
+                            .entry(path.clone())
+                            .or_insert_with(|| hoot_evidence(path))
+                            .clone()
+                    }),
                 });
             }
             if !unavailable
@@ -319,11 +357,13 @@ impl Library {
                             .map(std::fs::canonicalize)
                             .transpose()?,
                     };
-                    if let Err(error) = self.recover_run_assignment(
+                    if let Err(error) = self.recover_run_assignment_cached(
+                        conn,
                         &request.inputs,
                         &request.robot_id,
                         &mut assignment,
                         c,
+                        Some(fingerprints),
                     ) {
                         if stops(&error) {
                             return Err(error);
@@ -372,7 +412,10 @@ impl Library {
                     && group.request.allow_additional_robot_for.as_ref()
                         != Some(&group.request.robot_id)
                 {
-                    group.reasons.push(format!("{}: identical content has another pending robot destination; explicitly allow this destination", file.path.display()));
+                    group.reasons.push(format!(
+                        "{}: Also selected for another robot. Allow importing to both robots.",
+                        file.path.display()
+                    ));
                     group.state = ReviewState::Decision;
                 }
             }
@@ -388,14 +431,49 @@ impl Library {
         c: &Control,
         mut progress: impl FnMut(usize, ImportPhase) -> Result<()>,
     ) -> ImportBatchOutcome {
-        let (request, error) = expand_request(request, c);
+        let (request, mut error) = expand_request(request, c);
+        if error.is_none() {
+            let count = request
+                .groups
+                .iter()
+                .map(|g| g.inputs.len().max(usize::from(g.run_directory.is_some())))
+                .sum();
+            for index in 0..count {
+                if let Err(stopped) = progress(index, ImportPhase::Checking) {
+                    error = Some(stopped);
+                    break;
+                }
+            }
+        }
+        let attachment = self.lifecycle(c).and_then(|life| {
+            if !self.root.join("catalog.sqlite").exists() {
+                return Err(Error::new(
+                    "missing_library",
+                    "Create a robot before import",
+                ));
+            }
+            self.connect(false, c).map(|conn| (life, conn))
+        });
         let reviewed = match error {
             Some(error) => Err(error),
-            None => self.review_expanded_batch(&request, c),
+            None => attachment
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|(_, conn)| {
+                    self.review_expanded_batch(conn, &request, c, &mut PreviewInspection::default())
+                }),
         };
         let review = match reviewed {
             Ok(review) => review,
             Err(error) => {
+                let count = request
+                    .groups
+                    .iter()
+                    .map(|g| g.inputs.len().max(usize::from(g.run_directory.is_some())))
+                    .sum();
+                for index in 0..count {
+                    let _ = progress(index, ImportPhase::NotAttempted);
+                }
                 return ImportBatchOutcome {
                     complete: false,
                     files: request
@@ -412,11 +490,14 @@ impl Library {
                             };
                             paths
                                 .into_iter()
-                                .map(|path| ImportFileResult {
-                                    path,
-                                    outcome: ImportFileOutcome::NotAttempted {
-                                        error: error.clone(),
-                                    },
+                                .map(|path| {
+                                    crate::diagnostics::import_not_attempted(&path, &error);
+                                    ImportFileResult {
+                                        path,
+                                        outcome: ImportFileOutcome::NotAttempted {
+                                            error: error.clone(),
+                                        },
+                                    }
                                 })
                                 .collect::<Vec<_>>()
                         })
@@ -424,6 +505,7 @@ impl Library {
                 };
             }
         };
+        let (_life, conn) = attachment.unwrap();
         let mut files = Vec::new();
         let mut stopped: Option<Error> = None;
         for (group_index, group) in review.groups.into_iter().enumerate() {
@@ -449,11 +531,17 @@ impl Library {
             });
             if let Some(mut error) = skip {
                 add_group_details(&mut error, group_index, &group.request.robot_id);
-                files.extend(paths.into_iter().map(|path| ImportFileResult {
-                    path,
-                    outcome: ImportFileOutcome::NotAttempted {
-                        error: error.clone(),
-                    },
+                for index in files.len()..files.len() + paths.len() {
+                    let _ = progress(index, ImportPhase::NotAttempted);
+                }
+                files.extend(paths.into_iter().map(|path| {
+                    crate::diagnostics::import_not_attempted(&path, &error);
+                    ImportFileResult {
+                        path,
+                        outcome: ImportFileOutcome::NotAttempted {
+                            error: error.clone(),
+                        },
+                    }
                 }));
                 continue;
             }
@@ -463,7 +551,8 @@ impl Library {
                     == Some(&group.request.robot_id),
             };
             let batch = if let Some(destination) = group.request.destination {
-                self.import_selection_with_progress(
+                self.import_selection_on(
+                    &conn,
                     &paths,
                     &group.request.robot_id,
                     options,
@@ -475,7 +564,8 @@ impl Library {
                     |index, phase| progress(offset + index, phase),
                 )
             } else {
-                Ok(self.import_batch_with_progress(
+                Ok(self.import_batch_on(
+                    Some(&conn),
                     &paths,
                     &group.request.robot_id,
                     options,
@@ -510,6 +600,15 @@ impl Library {
                         stopped = Some(error.clone());
                     }
                 }
+            }
+            for (index, file) in batch.files.iter().enumerate() {
+                let phase = match file.outcome {
+                    ImportFileOutcome::Completed { .. } => ImportPhase::Completed,
+                    ImportFileOutcome::Failed { .. } => ImportPhase::Failed,
+                    ImportFileOutcome::NotAttempted { .. } => ImportPhase::NotAttempted,
+                };
+                // A notification cannot undo a committed result.
+                let _ = progress(offset + index, phase);
             }
             files.extend(batch.files);
         }

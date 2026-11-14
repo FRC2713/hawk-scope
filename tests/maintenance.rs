@@ -246,7 +246,12 @@ fn cli_rejects_unsupported_version_without_committed_changes() {
             .unwrap();
         let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(result["error"]["code"], "unsupported_schema", "{result}");
-        assert!(result["error"]["message"].as_str().unwrap().contains("99"));
+        assert!(
+            result["error"]["details"]["metadata_version"]
+                .as_str()
+                .unwrap()
+                .contains("99")
+        );
         assert_eq!(fs::read(dir.path().join("catalog.sqlite")).unwrap(), before);
         assert_eq!(
             fs::read(dir.path().join("catalog.sqlite-wal")).unwrap_or_default(),

@@ -1,0 +1,11 @@
+{
+  "exit_code": 1,
+  "result": {
+    "api_version": 1,
+    "error": {
+      "code": "unsupported_schema",
+      "message": "Library C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-migration-acceptance-df13ea33945c4d8ebaeea05164de5f1b\\q48-restored has unsupported or malformed schema version Ok([Some(\"2\")]); supported version: 1. Open with a matching application/runtime or restore a compatible backup into a new directory. Automatic migration is disabled; do not edit the catalog or remove originals."
+    },
+    "ok": false
+  }
+}

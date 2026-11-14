@@ -1,0 +1,134 @@
+{
+  "started_utc": "2026-11-13T14:30:20.6828031Z",
+  "revision": "8a4ddb339bc245472c6b4cdbca168a54604a19ce",
+  "case_set": "synthetic",
+  "benchmark_kind": "writer",
+  "executable": "C:\\Users\\wtoth\\Src\\hawk-scope\\target\\release\\examples\\import_benchmark.exe",
+  "skip_build": true,
+  "fingerprints": [
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\target\\release\\examples\\import_benchmark.exe",
+      "sha256": "1397087168c5a12e448f15f088952b3bcd5295d947b2972f92f4bf7aa32bb685"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\Cargo.lock",
+      "sha256": "9da9b8e25bea0217e23051c16f7d1a1ad34cae19bae59b4d0caa2d48a3206fcd"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\ducklake.duckdb_extension",
+      "sha256": "7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\manifest.json",
+      "sha256": "9a1895cfbf856644348d0537f1371e06945b5b99e4448468af5dcdb80d111ea4"
+    },
+    {
+      "path": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\sqlite_scanner.duckdb_extension",
+      "sha256": "21767701412cf4be828ddc8c2ae6c07f122024b4c31616d8ee79c19852748be9"
+    }
+  ],
+  "runtime_override": null,
+  "child_runtime_directory": "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64",
+  "fields": 24,
+  "rows": 512,
+  "sources": 1,
+  "runs": 5,
+  "warmups": 1,
+  "compatibility_probe": false,
+  "timeout_seconds": 120,
+  "total_timeout_seconds": 600,
+  "application_shutdown_grace_seconds": 10,
+  "test_machine": {
+    "os_description": "Microsoft Windows 10.0.26200",
+    "os_architecture": "X64",
+    "process_architecture": "X64",
+    "logical_processors_available_to_process": 12,
+    "cpu_models": [
+      "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz"
+    ],
+    "system_logical_processors": 12.0,
+    "physical_ram_bytes": 34291671040,
+    "hardware_inventory_status": "available: Windows CIM",
+    "benchmark_volume_available_bytes": 29475844096,
+    "disk_inventory_status": "available: System.IO.DriveInfo"
+  },
+  "contention_note": "No idle-state guarantee. Keep other builds/tests/imports closed during comparison; this runner does not stop other processes or collect process command lines.",
+  "cache_scope": "Warm/unspecified OS cache; no cold-cache claim. Input hashing precedes runs.",
+  "timing_scope": "Process wall includes setup/verification; use child phase fields for ingestion. Writer prototype does not measure desktop review; application review mode measures the review workflow, not rendered GUI latency.",
+  "peak_scope": "Maximum sampled OS PeakWorkingSet64 (50 ms polling); process lifetime includes verification; not a writer-only allocation bound.",
+  "corpus_scope": "Application corpus imports all three inputs into one library. Writer corpus uses a fresh library per input; it is not an accumulated three-source benchmark.",
+  "cases": [
+    {
+      "id": "synthetic",
+      "path": null
+    }
+  ],
+  "jobs": [
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": -1,
+      "warmup": true
+    },
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 0,
+      "warmup": false
+    },
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 1,
+      "warmup": false
+    },
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 2,
+      "warmup": false
+    },
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 3,
+      "warmup": false
+    },
+    {
+      "case": {
+        "id": "synthetic",
+        "path": null
+      },
+      "mode": "payload-arrow",
+      "batch_rows": 2048,
+      "batch_mib": 16,
+      "round": 4,
+      "warmup": false
+    }
+  ]
+}
