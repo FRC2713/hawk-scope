@@ -890,3 +890,90 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
         "2"
     );
 }
+#[test]
+fn cli_alignment_discovery_reference_and_stale_request() {
+    use common::{alignment_fixture as f, interpretation_fixture as b};
+    use hawk_scope::core::import::ImportDestination;
+    let (dir, lib, robot) = common::setup();
+    let a = dir.path().join("alignment-cli-reference.wpilog");
+    f::anchors(&a, 0, 0, true);
+    let reference = b::import(
+        &lib,
+        &a,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Clock".into(),
+        },
+    );
+    let session = lib.discover("sessions", None, &b::control()).unwrap().rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let a = dir.path().join("alignment-cli-target.wpilog");
+    f::anchors(&a, 100, 0, true);
+    let target = b::import(
+        &lib,
+        &a,
+        &robot,
+        ImportDestination::AttachSession {
+            session_id: session.clone(),
+        },
+    );
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["--timeout-seconds", "30"])
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    for case in f::adapter_cases(&lib, dir.path(), &robot, &session, &reference, &target) {
+        let result = run(&["query", "--sql", &case.sql]);
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(
+            result["data"]["rows"],
+            serde_json::json!(case.rows),
+            "{}",
+            case.status
+        );
+    }
+    let discovery = run(&["catalog", "alignments", "--robot", &robot]);
+    assert_eq!(discovery["ok"], true, "{discovery}");
+    let revision = discovery["data"]["snapshot_id"].as_str().unwrap();
+    let sql = format!(
+        "SELECT _hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
+    );
+    let before = run(&["query", "--sql", &sql]);
+    assert_eq!(
+        before["data"]["rows"][0],
+        serde_json::json!(["10", "-100", "clock_anchor", "0"])
+    );
+    assert_eq!(
+        run(&[
+            "alignment",
+            "--session",
+            &session,
+            "--reference",
+            &target,
+            "--expected-revision",
+            revision
+        ])["ok"],
+        true
+    );
+    assert_eq!(
+        run(&[
+            "alignment",
+            "--session",
+            &session,
+            "--expected-revision",
+            revision
+        ])["error"]["code"],
+        "stale_revision"
+    );
+    assert_eq!(
+        run(&["query", "--sql", &sql])["data"]["rows"][0],
+        serde_json::json!(["110", "0", "source_reference", null])
+    );
+}

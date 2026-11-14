@@ -22,6 +22,7 @@ pub const ANALYTICAL_COLUMNS: &[(&str, &str)] = &[
     ("_hs_offset_us", "BIGINT"),
     ("_hs_alignment_method", "VARCHAR"),
     ("_hs_uncertainty_us", "BIGINT"),
+    ("_hs_residual_us", "BIGINT"),
 ];
 pub const MAX_SQL_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Copy)]
@@ -402,69 +403,80 @@ impl Snapshot {
         let fields = self.conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?
             .query_map([robot], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
             .collect::<std::result::Result<Vec<_>,_>>()?;
-        let mut carried = String::new();
+        let mut joins = String::new();
         let mut projection = String::new();
-        for (field, alias, declared) in fields {
-            c.check()?;
-            if !generated_id(&field) || alias != format!("f_{field}") {
-                return Err(Error::new(
-                    "invalid_catalog",
-                    "Invalid generated field identifier",
-                ));
-            }
-            // Carry an observation, rather than a non-null payload: nested nulls remain data.
-            carried.push_str(&format!(",last_value(CASE WHEN field_id={} THEN struct_pack(value := {}, seq := source_sequence, time := source_time_us) END IGNORE NULLS) OVER continuity AS carried_{alias}", literal(&field), payload_column(&declared)));
-            projection.push_str(&format!(",carried_{alias}.value AS {alias},carried_{alias}.seq AS {alias}_origin_sequence,carried_{alias}.time AS {alias}_origin_time_us"));
-        }
+        let mut bindings: Vec<(Vec<String>, String, Vec<String>)> = fields
+            .into_iter()
+            .map(|(field, alias, declared)| (vec![field], declared, vec![alias]))
+            .collect();
         for signal in super::mappings::read_signals(&self.conn, Some(robot))? {
-            let declared: String = self.conn.query_row(
+            let declared = self.conn.query_row(
                 "SELECT declared_type FROM catalog.fields WHERE id=?",
                 [&signal.field_ids[0]],
                 |r| r.get(0),
             )?;
-            let fields = signal
-                .field_ids
+            let names = std::iter::once(signal.name).chain(signal.aliases).collect();
+            bindings.push((signal.field_ids, declared, names));
+        }
+        for (index, (fields, declared, names)) in bindings.into_iter().enumerate() {
+            c.check()?;
+            let ids = fields
                 .iter()
                 .map(|f| literal(f))
                 .collect::<Vec<_>>()
                 .join(",");
-            let carried_name = format!("carried_signal_{}", signal.id);
-            carried.push_str(&format!(",last_value(CASE WHEN field_id IN ({fields}) THEN struct_pack(value := {}, field := field_id, seq := source_sequence, time := source_time_us) END IGNORE NULLS) OVER continuity AS {carried_name}",payload_column(&declared)));
-            for name in std::iter::once(&signal.name).chain(signal.aliases.iter()) {
+            let payload = payload_column(&declared);
+            // A source's sequence resolves its own ties. Different sources at the
+            // latest external time remain competing observations, never UUID ordered.
+            joins.push_str(&format!(" LEFT JOIN LATERAL (
+                SELECT CASE WHEN count(*)=1 THEN first(observation) END AS observation FROM (
+                    SELECT struct_pack(value := p.{payload}, field := p.field_id, source := p.source_id, seq := p.source_sequence, time := p.source_time_us, aligned := p.session_time) AS observation,
+                        dense_rank() OVER (ORDER BY coalesce(p.session_time,p.source_time_us) DESC) AS latest
+                    FROM events p WHERE p.field_id IN ({ids}) AND p.session_id=e.session_id AND (
+                        (p.source_id=e.source_id AND p.segment_id=e.segment_id AND p.source_sequence<=e.source_sequence) OR
+                        (p.source_id<>e.source_id AND p.session_time IS NOT NULL AND e.session_time IS NOT NULL
+                         AND p.session_time<e.session_time
+                         AND e.session_time BETWEEN greatest(p.interval_start,e.interval_start) AND least(p.interval_end,e.interval_end)
+                         AND p.session_time>=greatest(p.interval_start,e.interval_start)))
+                    QUALIFY row_number() OVER (PARTITION BY p.source_id,p.segment_id ORDER BY p.source_sequence DESC)=1
+                ) candidates WHERE latest=1
+            ) carried_{index} ON true"));
+            for name in names {
                 for (member, suffix) in [
                     ("value", ""),
                     ("field", "_origin_field_id"),
+                    ("source", "_origin_source_id"),
                     ("seq", "_origin_sequence"),
                     ("time", "_origin_time_us"),
+                    ("aligned", "_origin_session_time_us"),
                 ] {
+                    // Retain the old generated field columns and add full provenance.
                     projection.push_str(&format!(
-                        ",{carried_name}.{member} AS {}",
+                        ",carried_{index}.observation.{member} AS {}",
                         super::mappings::quote_name(&format!("{name}{suffix}"))
                     ));
                 }
             }
         }
-        // All windows precede the user's outer predicates. Source order establishes
-        // local WPILog continuity; neither grouping nor a file start aligns clocks.
         self.conn.execute_batch(&format!("CREATE VIEW memory.analytical.robot_{robot} AS
             WITH ordered AS (
-                SELECT t.*,s.robot_id,r.session_id,s.recording_id,ref.source_id AS reference_source,
-                    CASE WHEN t.source_time_us < lag(t.source_time_us) OVER (PARTITION BY s.robot_id,r.session_id,s.recording_id,t.source_id ORDER BY t.source_sequence) THEN 1 ELSE 0 END AS reset
-                FROM lake.telemetry.robot_{robot} t
-                JOIN lake.catalog.sources s ON s.id=t.source_id
+                SELECT t.*,s.robot_id,r.session_id,s.recording_id,
+                    CASE WHEN t.source_time_us < lag(t.source_time_us) OVER (PARTITION BY t.source_id ORDER BY t.source_sequence) THEN 1 ELSE 0 END AS reset
+                FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id
                 JOIN lake.catalog.recordings r ON r.id=s.recording_id
-                LEFT JOIN lake.catalog.session_references ref ON ref.session_id=r.session_id
-                WHERE s.decoder={} AND s.format_version=256
+                WHERE (s.decoder={} AND s.format_version=256) OR (s.decoder={} AND s.format_version=19)
             ), segmented AS (
-                SELECT *,CAST(sum(reset) OVER (PARTITION BY robot_id,session_id,recording_id,source_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS BIGINT) AS segment_id FROM ordered
-            ), carried AS (
-                SELECT *{carried} FROM segmented WINDOW continuity AS (PARTITION BY robot_id,session_id,recording_id,source_id,segment_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-            ) SELECT robot_id AS _hs_robot_id,session_id AS _hs_session_id,recording_id AS _hs_recording_id,source_id AS _hs_source_id,source_sequence AS _hs_source_sequence,source_time_us AS _hs_source_time_us,
-                segment_id AS _hs_segment_id,
-                CASE WHEN source_id=reference_source AND segment_id=0 THEN source_time_us END AS _hs_session_time_us,
-                CASE WHEN source_id=reference_source AND segment_id=0 THEN 0::BIGINT END AS _hs_offset_us,
-                CASE WHEN source_id=reference_source AND segment_id=0 THEN 'source_reference' END AS _hs_alignment_method,
-                NULL::BIGINT AS _hs_uncertainty_us{projection} FROM carried", literal(super::import::DECODER)))?;
+                SELECT *,CAST(sum(reset) OVER (PARTITION BY source_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS BIGINT) AS segment_id FROM ordered
+            ), events AS (
+                SELECT t.*,a.offset_us,a.method,a.residual_us,a.uncertainty_us,
+                    t.source_time_us+a.offset_us AS session_time,
+                    g.start_time_us+a.offset_us AS interval_start,g.end_time_us+a.offset_us AS interval_end
+                FROM segmented t LEFT JOIN lake.catalog.source_segments g ON g.source_id=t.source_id AND g.segment_id=t.segment_id
+                LEFT JOIN lake.catalog.alignments a ON a.source_id=g.source_id AND a.segment_id=g.segment_id AND a.session_id=t.session_id AND a.start_time_us=g.start_time_us AND a.end_time_us=g.end_time_us
+            ) SELECT e.robot_id AS _hs_robot_id,e.session_id AS _hs_session_id,e.recording_id AS _hs_recording_id,e.source_id AS _hs_source_id,e.source_sequence AS _hs_source_sequence,e.source_time_us AS _hs_source_time_us,
+                e.segment_id AS _hs_segment_id,e.session_time AS _hs_session_time_us,e.offset_us AS _hs_offset_us,
+                e.method AS _hs_alignment_method,e.uncertainty_us AS _hs_uncertainty_us,e.residual_us AS _hs_residual_us{projection}
+                FROM events e {joins}",literal(super::import::DECODER),literal(super::import::HOOT_DECODER)))?;
         self.analytical_views.borrow_mut().insert(robot.to_owned());
         Ok(())
     }
@@ -651,12 +663,17 @@ mod tests {
         let array = id();
         let integer = id();
         let decoder = super::super::import::DECODER;
-        library.connect(false,&c).unwrap().execute_batch(&format!("BEGIN;
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute_batch(&format!("BEGIN;
+            INSERT INTO catalog.sessions VALUES ('session','{robot}','practice',NULL,NULL,NULL,'Nested',1);
             INSERT INTO catalog.recordings VALUES ('recording','session','source','unknown');
             INSERT INTO catalog.sources VALUES ('{source}','{robot}','recording','hash',0,'retained','original','{decoder}',256,1,1,'token',2);
             INSERT INTO catalog.fields VALUES ('{array}','{robot}','{source}',1,0,'array','double[]','f_{array}',''),('{integer}','{robot}','{source}',2,0,'integer','int64','f_{integer}','');
             INSERT INTO catalog.raw_columns VALUES ('{array}','{robot}',0),('{integer}','{robot}',1);
-            INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double_list,value_bigint) VALUES ('{source}','{array}',0,10,[NULL,2.5],NULL),('{source}','{integer}',1,20,NULL,7); COMMIT;")).unwrap();
+            INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double_list,value_bigint) VALUES ('{source}','{array}',0,10,[NULL,2.5],NULL),('{source}','{integer}',1,20,NULL,7);")).unwrap();
+        super::super::alignment::recompute(&conn, "session", &c).unwrap();
+        conn.execute_batch("COMMIT").unwrap();
+        drop(conn);
         let result=library.query(&format!("SELECT f_{array},f_{array}_origin_sequence,f_{array}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_sequence=1"),Limits::default(),&c).unwrap();
         assert_eq!(
             result.rows,

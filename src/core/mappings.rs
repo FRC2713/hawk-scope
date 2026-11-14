@@ -104,6 +104,8 @@ fn validate_input(
             for suffix in [
                 "",
                 "_origin_field_id",
+                "_origin_source_id",
+                "_origin_session_time_us",
                 "_origin_sequence",
                 "_origin_time_us",
             ] {
@@ -129,6 +131,8 @@ fn validate_input(
         for suffix in [
             "",
             "_origin_field_id",
+            "_origin_source_id",
+            "_origin_session_time_us",
             "_origin_sequence",
             "_origin_time_us",
         ] {
@@ -396,7 +400,7 @@ fn delete_rows(conn: &Connection, signal: &str) -> Result<()> {
 
 /// Exact SQL names and provenance names for every canonical name and alias.
 pub(crate) fn names_selection() -> &'static str {
-    "SELECT s.id AS signal_id,s.robot_id,s.revision,(SELECT f.declared_type FROM catalog.signal_fields sf JOIN catalog.fields f ON f.id=sf.field_id WHERE sf.signal_id=s.id LIMIT 1) AS declared_type,s.name AS canonical_name,n.name AS column_name,'memory.analytical.robot_' || s.robot_id AS relation,n.name || '_origin_field_id' AS origin_field_column,n.name || '_origin_sequence' AS origin_sequence_column,n.name || '_origin_time_us' AS origin_time_column FROM catalog.signals s JOIN (SELECT id AS signal_id,name FROM catalog.signals UNION ALL SELECT signal_id,name FROM catalog.signal_aliases) n ON n.signal_id=s.id"
+    "SELECT s.id AS signal_id,s.robot_id,s.revision,(SELECT f.declared_type FROM catalog.signal_fields sf JOIN catalog.fields f ON f.id=sf.field_id WHERE sf.signal_id=s.id LIMIT 1) AS declared_type,s.name AS canonical_name,n.name AS column_name,'memory.analytical.robot_' || s.robot_id AS relation,n.name || '_origin_field_id' AS origin_field_column,n.name || '_origin_sequence' AS origin_sequence_column,n.name || '_origin_time_us' AS origin_time_column,n.name || '_origin_source_id' AS origin_source_column,n.name || '_origin_session_time_us' AS origin_session_time_column FROM catalog.signals s JOIN (SELECT id AS signal_id,name FROM catalog.signals UNION ALL SELECT signal_id,name FROM catalog.signal_aliases) n ON n.signal_id=s.id"
 }
 
 #[cfg(test)]

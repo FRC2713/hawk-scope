@@ -14,3 +14,4 @@ pub fn setup() -> (tempfile::TempDir, hawk_scope::core::Library, String) {
 pub mod interpretation_fixture;
 
 pub use hawk_scope::core as interpretation_core;
+pub mod alignment_fixture;

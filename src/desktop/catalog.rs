@@ -390,8 +390,15 @@ impl Desktop {
                 } else {
                     "Practice"
                 });
-                ui.weak("Each log keeps its own timestamps. Other logs and reset segments have unknown alignment.");
+
                 for source in self.catalog.sources_for(&session.id) {
+                    if let Some((_, status)) = source
+                        .provenance
+                        .iter()
+                        .find(|(label, _)| label == "Alignment")
+                    {
+                        ui.label(format!("{}: {status}", source.filename()));
+                    }
                     egui::CollapsingHeader::new(format!(
                         "{} · {} · {} observations",
                         source.filename(),
@@ -586,6 +593,13 @@ impl Desktop {
                     copy_value(ui, "SQL type", &field.logical_type);
                     copy_value(ui, "Origin sequence (BIGINT)", &field.origin_sequence);
                     copy_value(ui, "Origin time (BIGINT)", &field.origin_time);
+                    copy_value(ui, "Origin field (VARCHAR)", &field.origin_field);
+                    copy_value(ui, "Origin source (VARCHAR)", &field.origin_source);
+                    copy_value(
+                        ui,
+                        "Origin session time (BIGINT)",
+                        &field.origin_session_time,
+                    );
                     copy_value(ui, "Source ID", &field.source);
                     egui::CollapsingHeader::new("Event columns").show(ui, |ui| {
                         for (name, kind) in crate::core::query::ANALYTICAL_COLUMNS {

@@ -245,3 +245,35 @@ Bounded synthetic acceptance lives in `tests/mappings.rs`, the CLI shared-name
 journey and the rendered desktop shared-name interaction test. These cover exact
 integers, ten alias origins, two sessions, competing bindings/reset, stale edits,
 confirmed removal and recovery. Human installed delivery remains story 3.7.
+
+## Story 3.3 compatibility policy (implementation)
+
+Schema 5 and archive format 4 add `source_segments`, `alignment_settings` and
+`alignments` as ordinary application tables. Older schemas and archives require original-log recovery;
+there is no implicit migration. Segment placements and their evidence are part of
+the telemetry publication transaction, and archives retain them with stable IDs.
+
+Alignment accepts at least two valid anchors with exactly zero spread in
+epoch-minus-source, or at least three genuine direction-matched transitions with
+one unique exact offset. Valid contradictory anchors prohibit transition fallback.
+Measured residual is separate from unknown absolute uncertainty. A reference is
+relative identity, not measured synchronization. The named synthetic fixtures in
+`tests/common/alignment_fixture.rs` and literal expectations in
+`tests/fixtures/alignment-expected.json` exercise these thresholds; they make no
+claim about nonzero real WPILog-to-Hoot accuracy.
+
+`catalog alignments` exposes per-segment evidence and warnings. The `alignment`
+command uses the discovery snapshot ID as `--expected-revision` and optionally
+selects `--reference SOURCE --segment N`. Both automatic import recomputation and
+explicit changes publish with telemetry through serialized transactions. Lazy
+analytical views use the reader's same snapshot. Aliases and generated columns
+now expose source, field, sequence, raw observation time and session observation
+time. External carry is strictly earlier and bounded by established overlap;
+competing latest external observations remain absent. Supported Hoot 19 sources
+now have source-local analytical rows and may be selected as relative references.
+
+Source continuity is independently retained in `catalog.source_segments` (source,
+segment, raw start/end), derived from source order during import/recompute.
+Placement must reference exactly these bounds. Startup and recovery validate these
+metadata relationships without scanning telemetry; regeneration and archive round
+trips preserve them.

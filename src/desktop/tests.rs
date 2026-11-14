@@ -215,6 +215,9 @@ fn catalog() -> Catalog {
         logical_type: String::new(),
         origin_sequence: String::new(),
         origin_time: String::new(),
+        origin_field: String::new(),
+        origin_source: String::new(),
+        origin_session_time: String::new(),
     };
     Catalog {
         robots: vec![robot("new_robot"), robot("old_robot")],
@@ -2180,13 +2183,14 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
         format!("{}_origin_time_us", field.column)
     );
     assert!(app.catalog.sources.iter().all(|source| {
-        source.provenance.iter().any(|(label, value)| {
-            label == "Alignment" && value == "Local reference (first segment)"
-        })
+        source
+            .provenance
+            .iter()
+            .any(|(label, value)| label == "Alignment" && value.contains("Local reference"))
     }));
     let context = egui::Context::default();
     let visible = frame(&context, vec![], |ui| app.catalog_view(ui));
-    assert!(output_text(&visible).contains("Local reference (first segment)"));
+    assert!(output_text(&visible).contains("Local reference"));
     app.query.selected_cell = Some((0, 8));
     let text = rendered_text(|ui| app.query_view(ui));
     assert!(text.contains("9007199254740993"));
@@ -2503,4 +2507,87 @@ fn rendered_shared_names_can_remove_but_not_readd_conflicting_field() {
     signal_click(&context, &mut app, &label);
     assert_eq!(app.signal_draft.as_ref().unwrap().fields, vec![retained]);
     assert_eq!(app.signal_draft.as_ref().unwrap().name, "Retained draft");
+}
+
+#[path = "../../tests/common/alignment_fixture.rs"]
+mod alignment_fixture;
+#[test]
+fn rendered_alignment_status_and_ordered_query() {
+    let (directory, mut app) = app();
+    let c = || interpretation_fixture::control();
+    let robot = app
+        .library
+        .create_robot("Clocks", 2026, None, &c())
+        .unwrap();
+    let a = directory.path().join("alignment-desktop-reference.wpilog");
+    alignment_fixture::anchors(&a, 0, 0, true);
+    let reference = interpretation_fixture::import(
+        &app.library,
+        &a,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Clocks".into(),
+        },
+    );
+    let session = app.library.discover("sessions", None, &c()).unwrap().rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b = directory.path().join("alignment-desktop-target.wpilog");
+    alignment_fixture::anchors(&b, 100, 0, true);
+    let target = interpretation_fixture::import(
+        &app.library,
+        &b,
+        &robot,
+        ImportDestination::AttachSession {
+            session_id: session.clone(),
+        },
+    );
+    let cases = alignment_fixture::adapter_cases(
+        &app.library,
+        directory.path(),
+        &robot,
+        &session,
+        &reference,
+        &target,
+    );
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    let context = egui::Context::default();
+    for case in cases {
+        app.select_session(case.session);
+        let visible = rendered_text(|ui| app.catalog_view(ui));
+        assert!(visible.contains(case.status), "{visible}");
+        app.query.sql = case.sql;
+        let output = frame(&context, vec![], |ui| app.query_view(ui));
+        click(&context, text_rect(&output, "Run").center(), |ui| {
+            app.query_view(ui)
+        });
+        poll_until(&mut app, |app| app.query.job.is_none());
+        assert_eq!(
+            app.query.result.as_ref().unwrap().rows,
+            case.rows,
+            "{}",
+            case.status
+        );
+    }
+    app.select_session(session.clone());
+    let revision = app
+        .library
+        .snapshot(&c())
+        .unwrap()
+        .snapshot_id
+        .parse()
+        .unwrap();
+    app.library
+        .establish_alignment(&session, Some((&target, 0)), revision, &c())
+        .unwrap();
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    let source = app.catalog.sources.iter().find(|s| s.id == target).unwrap();
+    assert!(
+        source
+            .provenance
+            .iter()
+            .any(|(label, value)| label == "Alignment" && value.contains("Local reference"))
+    );
+    assert!(rendered_text(|ui| app.catalog_view(ui)).contains("Local reference"));
 }

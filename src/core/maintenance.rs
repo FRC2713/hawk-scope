@@ -304,7 +304,7 @@ mod runtime_tests {
             ];
             for error in errors {
                 assert_eq!(error.code, "unsupported_schema", "{error}");
-                assert_eq!(error.details.as_ref().unwrap()["supported"], 4);
+                assert_eq!(error.details.as_ref().unwrap()["supported"], 5);
             }
             assert_eq!(
                 std::fs::read(dir.path().join("catalog.sqlite")).unwrap(),

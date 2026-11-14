@@ -274,13 +274,13 @@ storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Regeneration supports catalog schema 4, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports catalog schema 5, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
 
 ## Open or rebuild a library
 
-Current libraries use metadata schema 4 and telemetry layout `typed_payload` version 1.
+Current libraries use metadata schema 5 and telemetry layout `typed_payload` version 1.
 These versions are checked independently. Opening a library loads browsing metadata;
-it does not convert or scan telemetry. Schema 1–3 libraries require reimporting originals into a new library. Raw SQL views are built only for requested robots.
+it does not convert or scan telemetry. Schema 1–4 libraries require reimporting originals into a new library. Raw SQL views are built only for requested robots.
 Imports append fields and preserve existing raw-column order.
 
 Older libraries are rejected with instructions to create a new library and import
@@ -341,9 +341,9 @@ hawk-scope --library ./recovered-library restore --backup ./library-backup
 
 Both destinations must be new directories with existing parent directories. Backup destinations must be outside the source library. Existing directories, even empty ones, are never replaced. Commands return the standard JSON envelope with the library ID, recovery-point sequence, table/original counts and published path. Backup and restore default to a 30-minute timeout; `--timeout-seconds` overrides it, and Ctrl+C cancels. Failed or cancelled operations clean up their private staging directory and never publish an incomplete destination.
 
-Archive format 3 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
+Archive format 4 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 3 supports catalog schema 4 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 4 supports catalog schema 5 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
@@ -393,20 +393,24 @@ and each field's origin sequence/time columns. Query `memory.analytical.robot_ID
 using those names. Bindings remain source-specific; comparing sessions requires
 explicit projection/UNION/JOIN. SQL alone selects data, independently of Catalog selection.
 
-Each WPILog observation produces one event. Values carry in decoder sequence only
-within robot/session/recording/source/segment. Equal-time and identical observations
+Each supported WPILog or Hoot observation produces one event. Local values carry
+in decoder sequence within robot/session/recording/source/segment; established
+alignment additionally permits bounded cross-source carry. Equal-time and identical observations
 remain separate. A backwards timestamp starts a new empty segment. Filtering the
 analytical output preserves earlier predecessors; compute age as
-`_hs_source_time_us - f_ID_origin_time_us`. There is no implicit expiry.
+`_hs_source_time_us - f_ID_origin_time_us` for local observations, or
+`_hs_session_time_us - f_ID_origin_session_time_us` across aligned sources.
+There is no implicit expiry.
 
-The first successfully imported WPILog 1.0 in each session declares its local reference
-(schema 4, reference evidence version 1). In segment zero, `_hs_session_time_us`
+The first successfully imported WPILog 1.0 or supported Hoot 19 in each session declares its local reference
+(schema 5, reference evidence version 1). In segment zero, `_hs_session_time_us`
 is the original source time and `_hs_offset_us` is zero; file starts are never
 subtracted. `_hs_alignment_method` is `source_reference`; measured uncertainty stays
-null. Other sources and reset segments have null session time/offset/method.
-This convention does not synchronize files. Hoot remains available raw with unknown
-alignment and no claimed analytical continuity. Regeneration preserves the declaration.
-Archive format 3 preserves and validates it; older formats require original-log recovery.
+null. Other sources and reset segments have null session time/offset/method unless
+explicit clock evidence establishes placement as described below. Selecting another
+reference recomputes placement atomically. Relative identity alone does not
+synchronize files. Regeneration preserves the declaration and evidence.
+Archive format 4 preserves and validates it; older formats require original-log recovery.
 
 Analytical views use the same starting snapshot, exact value encodings, limits,
 cancellation and read-only query boundary as raw views. They add no hidden columns
@@ -466,7 +470,42 @@ lazily after another client saves an edit.
 A stale revision rejects saving/removal. Desktop retains the entire draft; refresh
 the catalog, review current names and choose **Use current revision** before
 saving again. Removal identifies the signal, robot and affected field/name counts
-and requires confirmation. Schema 4 and archive format 3 persist and validate
+and requires confirmation. Schema 5 and archive format 4 persist and validate
 signal identities, revisions, aliases and direct field associations through
 reopen, regeneration and backup/restore. Schema 1–3 and older archives require
 original-log recovery with a compatible application; there is no automatic migration.
+
+Clock alignment uses metadata schema 5 and archive format 4. Earlier libraries
+must be recovered by importing their originals; upgrades are not automatic.
+`catalog alignments --robot ID` reports each continuity segment's offset, method,
+measured residual, warning and evidence. `catalog sources` summarizes all segments.
+
+Only WPILog 1.0 `/SystemStats/EpochTimeMicros` int64 observations preceded by true
+`/SystemStats/SystemTimeValid` boolean are epoch anchors. At least two anchors
+must have exactly the same epoch-minus-source value. Conflicting valid anchors
+block alignment, including transition fallback. Otherwise three or more actual
+`/DriverStation/Enabled` edges, or supported Phoenix RobotEnable string edges,
+may establish a unique exact offset. Initial states are not transitions; repeated
+periodic matches remain ambiguous. Header dates, names and recording membership
+never establish alignment. Zero residual is an acceptance threshold, not measured
+absolute clock accuracy; absolute uncertainty remains unknown.
+
+Use the `snapshot_id` from discovery as the expected revision:
+
+```text
+hawk-scope --library PATH catalog alignments --robot ROBOT
+hawk-scope --library PATH alignment --session SESSION --reference SOURCE --segment 0 --expected-revision REVISION
+hawk-scope --library PATH alignment --session SESSION --expected-revision REVISION
+```
+
+The chosen reference segment has relative offset zero. Both operations recompute
+atomically and reject stale revisions. Discovery and desktop refresh show the
+committed interpretation; an existing query result does not silently refresh.
+
+Analytical rows compute session time as raw time plus offset. Fields and aliases
+expose `_origin_source_id`, `_origin_field_id`, `_origin_sequence`,
+`_origin_time_us` and `_origin_session_time_us`. Cross-source carry requires a
+strictly earlier observation inside overlapping established segment intervals.
+Equal-time updates within a source retain sequence order. Competing external
+origins at the same latest time are absent. Resets start empty; unsupported or
+unplaced segments retain independent local values. Raw telemetry is unchanged.

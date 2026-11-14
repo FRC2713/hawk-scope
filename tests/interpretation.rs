@@ -108,7 +108,7 @@ fn interpretation_oracle_snapshot_and_recovery() {
         .rows[0][0],
         "1"
     );
-    assert_eq!(old.columns.len(), 17);
+    assert_eq!(old.columns.len(), 24);
     let current = library
         .query(&sql, Limits::default(), &fixture::control())
         .unwrap();
@@ -296,7 +296,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
         .is_empty()
     );
     assert!(
-        rows(
+        !rows(
             &library,
             &format!("SELECT * FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{hoot}'")
         )

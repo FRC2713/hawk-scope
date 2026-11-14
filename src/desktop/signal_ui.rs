@@ -227,6 +227,8 @@ impl Desktop {
                             for suffix in [
                                 "",
                                 "_origin_field_id",
+                                "_origin_source_id",
+                                "_origin_session_time_us",
                                 "_origin_sequence",
                                 "_origin_time_us",
                             ] {

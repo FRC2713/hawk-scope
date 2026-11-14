@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
 };
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -167,10 +167,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 4 {
+    if result.1 != 5 {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 4 is supported",
+            "Only library schema 5 is supported",
         ));
     }
     Ok(result)
@@ -284,9 +284,10 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
             "Missing or incompatible telemetry field-column binding",
         ));
     }
-    if schema == 4 {
+    if schema == 5 {
         storage::validate_raw_columns(conn)?;
         storage::validate_session_references(conn)?;
+        super::alignment::validate(conn)?;
         let duplicates: i64 = conn.query_row(
             "SELECT count(*) FROM (SELECT id FROM catalog.fields GROUP BY id HAVING count(*)<>1)",
             [],
@@ -635,7 +636,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || manifest.schema_version != 4 {
+    if manifest.format_version != FORMAT || manifest.schema_version != 5 {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -848,16 +849,25 @@ mod tests {
         let archive = root.path().join("archive");
         library.backup(&archive, &c).unwrap();
         let manifest_path = archive.join("manifest.json");
-        let mut manifest: Manifest =
-            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-        manifest.tables.retain(|t| t.schema != "telemetry");
-        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let original_manifest = fs::read(&manifest_path).unwrap();
         let target = root.path().join("restored");
-        assert_eq!(
-            Library::restore(&archive, &target, &c).unwrap_err().code,
-            "invalid_backup"
-        );
-        assert!(!target.exists());
+        for missing in ["telemetry", "source_segments"] {
+            let mut manifest: Manifest = serde_json::from_slice(&original_manifest).unwrap();
+            manifest.tables.retain(|t| {
+                if missing == "telemetry" {
+                    t.schema != "telemetry"
+                } else {
+                    !(t.schema == "catalog" && t.name == missing)
+                }
+            });
+            fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            assert_eq!(
+                Library::restore(&archive, &target, &c).unwrap_err().code,
+                "invalid_backup",
+                "missing {missing}"
+            );
+            assert!(!target.exists());
+        }
 
         library
             .connect(false, &c)

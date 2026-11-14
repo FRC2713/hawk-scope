@@ -27,6 +27,18 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Establish alignment again, or select a reference segment in this session.
+    Alignment {
+        #[arg(long)]
+        session: String,
+        #[arg(long)]
+        reference: Option<String>,
+        #[arg(long, default_value_t = 0, requires = "reference")]
+        segment: i64,
+        /// Snapshot ID returned by catalog discovery.
+        #[arg(long)]
+        expected_revision: i64,
+    },
     /// Reclaim abandoned staging and obsolete engine-tracked derived files.
     Maintenance,
     /// Create a consistent logical archive in a new directory.
@@ -68,7 +80,7 @@ enum Command {
         command: RobotCommand,
     },
     Catalog {
-        #[arg(value_parser=["robots","sessions","recordings","sources","fields","signals","signal_names","source_provenance"])]
+        #[arg(value_parser=["robots","sessions","recordings","sources","fields","signals","signal_names","alignments","source_provenance"])]
         kind: String,
         #[arg(long)]
         robot: Option<String>,
@@ -469,6 +481,20 @@ pub fn run() -> i32 {
             },
             Command::Catalog { kind, robot } => {
                 value(library.discover(&kind, robot.as_deref(), &control)?)
+            }
+            Command::Alignment {
+                session,
+                reference,
+                segment,
+                expected_revision,
+            } => {
+                library.establish_alignment(
+                    &session,
+                    reference.as_deref().map(|s| (s, segment)),
+                    expected_revision,
+                    &control,
+                )?;
+                value(library.discover("alignments", None, &control)?)
             }
             Command::Schema { robot } => {
                 let r = library.discover("robots", Some(&robot), &control)?;

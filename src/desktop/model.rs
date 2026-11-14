@@ -89,6 +89,9 @@ pub struct Field {
     pub logical_type: String,
     pub origin_sequence: String,
     pub origin_time: String,
+    pub origin_field: String,
+    pub origin_source: String,
+    pub origin_session_time: String,
 }
 #[derive(Clone, Default)]
 pub struct Catalog {
@@ -167,7 +170,7 @@ impl Catalog {
             "SELECT s.id, r.session_id, s.recording_id, s.original_path,
                     s.retained_path, s.byte_length, s.observations, s.sha256, s.decoder,
                     s.format_version, s.revision, s.modified_sequence, s.publication_token,
-                    CASE WHEN ref.source_id=s.id THEN 'Local reference (first segment)' ELSE 'Unknown alignment' END,
+                    coalesce((SELECT string_agg('Segment ' || a.segment_id || ': ' || CASE a.method WHEN 'source_reference' THEN 'Local reference' WHEN 'clock_anchor' THEN 'Clock anchors' WHEN 'state_transitions' THEN 'Repeated transitions' ELSE 'Unknown alignment' END || CASE WHEN a.offset_us IS NOT NULL THEN ' (' || a.offset_us || ' us)' ELSE ': ' || a.warning END, '; ' ORDER BY a.segment_id) FROM catalog.alignments a WHERE a.source_id=s.id),'Unknown alignment'),
                     ref.method, ref.version
              FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id
              LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id",
@@ -256,6 +259,9 @@ impl Catalog {
                 analytical_relation: text(&row[11]),
                 origin_sequence: text(&row[12]),
                 origin_time: text(&row[13]),
+                origin_field: text(&row[15]),
+                origin_source: text(&row[16]),
+                origin_session_time: text(&row[17]),
             })
             .collect();
         Ok(Self {

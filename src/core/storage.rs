@@ -167,7 +167,7 @@ impl Library {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2] || v.as_slice()==[3])
+        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2] || v.as_slice()==[3] || v.as_slice()==[4])
         {
             let mut error = Error::new(
                 "legacy_library",
@@ -178,13 +178,13 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[4]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":4}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":5}),
             );
             return Err(error);
         }
@@ -205,6 +205,7 @@ impl Library {
             return Err(error);
         }
         validate_session_references(conn)?;
+        super::alignment::validate(conn)?;
         super::mappings::validate_mappings(conn)?;
         Ok(())
     }
@@ -251,6 +252,9 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.session_references (session_id VARCHAR, source_id VARCHAR, method VARCHAR, version INTEGER);
+ CREATE TABLE IF NOT EXISTS catalog.source_segments (source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT);
+ CREATE TABLE IF NOT EXISTS catalog.alignment_settings (session_id VARCHAR, segment_id BIGINT, revision BIGINT);
+ CREATE TABLE IF NOT EXISTS catalog.alignments (session_id VARCHAR, source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT, offset_us BIGINT, method VARCHAR, residual_us BIGINT, uncertainty_us BIGINT, anchor_count BIGINT, warning VARCHAR, evidence_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
@@ -267,7 +271,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,4,?)",
+                "INSERT INTO catalog.library VALUES (?,5,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch("COMMIT")?;
@@ -536,6 +540,7 @@ impl Library {
             "fields",
             "signals",
             "signal_names",
+            "alignments",
             "source_provenance",
         ]
         .contains(&kind)
@@ -575,11 +580,17 @@ impl Library {
                 c,
             );
         }
+        if kind == "alignments" {
+            let filter = robot
+                .map(|r| format!(" WHERE s.robot_id={}", literal(r)))
+                .unwrap_or_default();
+            return snapshot.execute(&format!("SELECT a.*,s.robot_id,ref.source_id AS reference_source_id,cfg.segment_id AS reference_segment_id FROM catalog.alignments a JOIN catalog.sources s ON s.id=a.source_id LEFT JOIN catalog.session_references ref ON ref.session_id=a.session_id LEFT JOIN catalog.alignment_settings cfg ON cfg.session_id=a.session_id{filter}"),query::Limits::default(),c);
+        }
         if kind == "sources" {
             let filter = robot
                 .map(|id| format!(" WHERE s.robot_id={}", literal(id)))
                 .unwrap_or_default();
-            return snapshot.execute(&format!("SELECT s.*, CASE WHEN ref.source_id=s.id THEN 'source_reference' ELSE 'unknown' END AS alignment,ref.method AS reference_method,ref.version AS reference_version FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id{filter}"), query::Limits::default(),c);
+            return snapshot.execute(&format!("SELECT s.*, coalesce((SELECT string_agg(coalesce(a.method,'unknown'), ', ' ORDER BY a.segment_id) FROM catalog.alignments a WHERE a.source_id=s.id),'unknown') AS alignment,ref.method AS reference_method,ref.version AS reference_version FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id{filter}"), query::Limits::default(),c);
         }
         let filter = if let Some(robot) = robot {
             if kind == "recordings" {
@@ -652,6 +663,10 @@ mod tests {
             ),
             (
                 "UPDATE catalog.library SET schema_version=3",
+                "legacy_library",
+            ),
+            (
+                "UPDATE catalog.library SET schema_version=4",
                 "legacy_library",
             ),
             (
@@ -854,9 +869,9 @@ pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
              JOIN catalog.recordings rec ON rec.id=src.recording_id
              JOIN catalog.sessions sess ON sess.id=rec.session_id AND sess.robot_id=src.robot_id
              WHERE src.id=ref.source_id AND sess.id=ref.session_id
-               AND src.decoder=? AND src.format_version=256)
+               AND ((src.decoder=? AND src.format_version=256) OR (src.decoder=? AND src.format_version=19)))
          OR (SELECT count(*) FROM catalog.session_references other WHERE other.session_id=ref.session_id)<>1",
-        [super::import::DECODER], |r| r.get(0),
+        [super::import::DECODER,super::import::HOOT_DECODER], |r| r.get(0),
     )?;
     if invalid != 0 {
         return Err(Error::new(
@@ -869,7 +884,7 @@ pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
 
 /// Shared snapshot-bound field discovery for CLI and desktop.
 pub(crate) fn fields_selection() -> &'static str {
-    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation, 'memory.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type FROM catalog.fields f"
+    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation, 'memory.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column FROM catalog.fields f"
 }
 
 #[cfg(test)]
