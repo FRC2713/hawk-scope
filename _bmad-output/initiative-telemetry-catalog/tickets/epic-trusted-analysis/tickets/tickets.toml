@@ -1,0 +1,81 @@
+# Approved delivery sequence, materialized 2026-11-13. Only 3.1 is pulled.
+next_id = 8
+
+[[entry]]
+id = 1
+type = "story"
+title = "Query two sessions through one interpretation contract"
+description = "Extend the accepted 2.11 raw-query handoff with discoverable, robot-scoped sample-driven analytical queries through desktop and CLI, using known source/reference continuity and preserving raw observations. Supplies the query contract consumed by mappings and alignment."
+verify = "Import the named small two-session fixtures; run the same explicitly ordered raw and analytical SQL in CLI and desktop and compare exact expected rows, attribution, value origins, reset boundaries and unknown alignment."
+covers = ["R1", "R2", "R4", "R5", "R6"]
+after = ["2.11"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Manage equivalent field renames"
+description = "Extend 3.1 query binding with persistent robot-scoped equivalent-field mappings and shared desktop/CLI create, edit and confirmed removal operations. Preserve source identities; reject incompatible meaning/unit/type, ambiguous targets, cycles and stale edits without losing working changes."
+verify = "Query sessions across a rename in both adapters; verify another robot and incompatible fields remain distinct, stale writes preserve committed mappings, removal preserves sources, and backup/restore retains mapping relationships."
+covers = ["R1", "R2", "R3", "R5", "R6"]
+after = [1]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Establish alignment from clock evidence"
+description = "Extend the shared mapped query contract with WPILog-or-other reference choice, clock-anchor then repeated-transition alignment, offset/method/uncertainty discovery and reset-safe cross-recording analytical views. Desktop exposes status and warnings."
+verify = "Paired staggered-start, repeated-enable and reset fixtures return expected offsets or explicit unknown; no values cross unestablished continuity, and restored alignment yields the same interpretation."
+covers = ["R1", "R4", "R5", "R6"]
+after = [2]
+hitl = false
+risk = "high"
+unknown = "Validate and record numerical confidence thresholds and continuity evidence against named paired fixtures before claiming established cross-recording alignment."
+
+[[entry]]
+id = 4
+type = "story"
+title = "Preview and apply alignment candidates"
+description = "Build correlation/manual candidates on 3.3 alignment through core/CLI, with self-contained offline before/after HTML and explicit application of the exact reviewed candidate. Bind candidate source membership and interpretation; reject stale or failed apply without changing prior alignment."
+verify = "Open a candidate report offline; prove preview changes no metadata, apply changes subsequent queries, stale apply fails safely and manual acceptance does not invent measured confidence or continuity."
+covers = ["R4", "R5", "R6"]
+after = [3]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Keep running queries consistent during changes"
+description = "Extend and stress-verify existing starting-view retention across import, mapping and alignment publication, using 3.2-3.4 mutation APIs. Preserve query identity, changed-input notices, explicit rerun, cancellation and resource cleanup across desktop/CLI."
+verify = "Hold desktop/CLI queries while import and interpretation changes commit; held results keep starting membership and interpretation, later runs see changes, failed mutations preserve prior state and cancelled readers release resources."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
+after = [4]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Refactor sweep"
+description = "Resolve cleanup from interpretation story plans and deferred reviews without adding omitted features or changing the shared contract."
+verify = "Account for the recorded cleanup list and rerun affected interpretation checks with unchanged exact results."
+covers = []
+after = [1, 2, 3, 4, 5]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Verify and deliver interpreted comparisons"
+description = "Package the integrated Windows mapping/alignment/query increment after cleanup and supply verified analytical discovery, interpretation and query APIs to Epic 4. A person verifies the installed desktop comparison journey. Maintain Linux/macOS delivery definitions for release preparation."
+verify = "On an installed Windows build, compare two sessions across a rename and offset in desktop and CLI, inspect uncertainty and reset boundaries, exercise stale apply and recovery, and record the native tester and evidence."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
+after = [6]
+hitl = true
+risk = "high"

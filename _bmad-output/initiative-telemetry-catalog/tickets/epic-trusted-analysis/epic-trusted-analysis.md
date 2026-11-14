@@ -4,9 +4,9 @@ title: "Compare recordings with trustworthy interpretation"
 parent: initiative-telemetry-catalog
 covers: ["R4", "R7", "R8", "R17", "R21", "R22"]
 sources: ["_bmad-output/initiative-telemetry-catalog/initiative-telemetry-catalog.md"]
-companions: ["_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md"]
+companions: ["_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "docs/catalog-handoff.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md"]
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -19,6 +19,26 @@ Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 eng
 ## Outcome
 
 An analyst can compare recordings with explicit signal identity, alignment and continuity.
+
+## Requirements
+
+- R1 (parent R4): Execute direct SQL against selected sessions, individual robots, and collections of sessions; results retain enough context to identify the contributing robot and session.
+
+- R2 (parent R7): Scope schema groups, field identities, descriptions, and query resolution to their robot; identical names on different robots must not silently identify the same signal.
+
+- R3 (parent R8): Support robot-scoped column renames through desktop and CLI/agents so queries address the same signal across sessions before and after a rename. A change in meaning, unit, or type is a distinct column, not a mapping. Verify shared mappings, incompatible-field rejection and conflict handling without overwriting concurrent edits; semantic conversion and generalized schema versioning are out of scope.
+
+- R4 (parent R17): Align recordings onto a shared session timeline while preserving raw timestamps. Prefer recorded clock anchors, then multiple shared state transitions; support shared-signal correlation and manual event/offset candidates through CLI/agents with offline before/after HTML overlay preview and explicit application of the reviewed candidate. Desktop shows alignment status/warnings only. Expose offset, method and measured uncertainty or unknown to users, SQL and agents. Verify stale-candidate rejection, staggered starts, repeated enable cycles and reset boundaries; do not present ambiguous clocks as synchronized or forward-fill across unestablished continuity.
+
+- R5 (parent R21): Local import and analysis work offline with the desktop and external agent CLI usable concurrently. Every running query retains its starting view of telemetry membership, schema/field identities, field mappings and alignment; completed imports and edits become visible to subsequent queries. Verify concurrent desktop/CLI work while those inputs change.
+
+- R6 (parent R22): Offer raw observations/source timestamps and robot-scoped, aligned analytical views with last-known-value carry-forward within established continuity. Default views are sample-driven without mandatory per-loop or uniform resampling; explicit sampling remains query logic. Verify both raw access and analytical results at recording/reset boundaries under R17.
+
+## Constraints
+
+- Inherit parent AD-1 through AD-6, AD-9 and AD-12 and local LC-1, LC-2 and LC-4: shared offline core, SQL-only selection, read-only analysis and one telemetry/interpretation snapshot. Preserve the implemented handoff in docs/catalog-handoff.md.
+- Inherit the parent constant-offset rule; drift correction remains deferred.
+- Inherit the 2026-11-11 platform policy: Windows development verification; Linux/macOS execution at release preparation.
 
 ## Done when
 
@@ -42,9 +62,18 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - companion - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md
 - plan - _bmad-output/initiative-telemetry-catalog/delivery-plan/implementation-plan.md, approved outcome/order and proposed story sequence.
 
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md, shared analytical contract and bounded verification fixtures.
+- handoff — docs/catalog-handoff.md, Contracts for epic 3 and recovery obligations.
+- design — _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md, mappings and alignment.
+- architecture — _bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md, LC-1, LC-2 and LC-4.
+
 ## Notes
 
-- Decision: 2026-11-10 - User approved the six-epic split and serial delivery order. This envelope is unrefined; no implementation has started.
+- Decision: 2026-11-10 - User approved the six-epic split and serial delivery order. At approval this envelope was unrefined and no implementation had started.
 - Decision: 2026-11-10 - Use the prior increment's shared contracts; retain a single ordered lane where stories touch common code.
-- Open question: Set analytical ordering, source selection, provenance/staleness and continuity details before dependent views; validate alignment confidence thresholds using paired recordings.
-- Planning: 7 story candidates are retained in the approved delivery plan; refine this epic before materializing executable entries. Cleanup-only sweep and integrated delivery checks remain in the sequence.
+- Decision: 2026-11-13 - User approved sample-driven analytical rows, source-order ties, boundary-limited carry-forward and observation-time provenance without a default expiry. Sessions remain separate; automatic alignment stays in 3.3. interpretation-contract.md records the shared contract.
+- Open question: Validate alignment confidence thresholds and cross-recording continuity using paired recordings in 3.3; its entry carries this gate.
+- Decision: 2026-11-13 - Materialize the approved seven-story sequence. Story 3.1 is the tracer through discovery, shared query core, CLI and current desktop SQL; 3.2-3.5 extend that same contract in one ordered lane. No parallel feature lane; 3.6 is cleanup only and 3.7 is installed delivery.
+- Decision: 2026-11-13 - Pin 3.1 to accepted handoff 2.11. Preserve prior ticket statuses; only 3.1 gets a leaf file. Cross-recording alignment, mappings, candidate editing and their concurrency verification stay with their approved stories.
+- Risk: high because incorrect identity, time or carry-forward can silently change telemetry conclusions. Independent exact-row oracle review supplements story criteria.
+- Refinement: Epic scope and six owned requirements are complete. Concrete relation/column names and fixture implementation belong to 3.1 planning under the settled observable contract; no unresolved product choice blocks 3.1. Later UX/architecture/research may deepen later stories without changing the approved split.
