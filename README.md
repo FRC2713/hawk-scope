@@ -509,3 +509,44 @@ strictly earlier observation inside overlapping established segment intervals.
 Equal-time updates within a source retain sequence order. Competing external
 origins at the same latest time are absent. Resets start empty; unsupported or
 unplaced segments retain independent local values. Raw telemetry is unchanged.
+
+### Preview and apply an alignment correction
+
+Discover source, segment and field IDs with `catalog alignments` and `catalog fields`.
+Save a request JSON outside the library (replace IDs with discovered values):
+
+```json
+{"session":"SESSION","source":"TARGET","segment":0,"field":"TARGET_FIELD","reference_source":"REFERENCE","reference_segment":0,"reference_field":"REFERENCE_FIELD","proposal":{"method":"manual_offset","offset_us":-100}}
+```
+
+```powershell
+hawk-scope --library LIB --json alignment-preview --request request.json --output review.html
+hawk-scope --library LIB --json alignment-apply --artifact review.html --digest DIGEST_FROM_PREVIEW
+```
+
+Open `review.html` offline and review its before/after plots, observation table,
+source/segment IDs, proposed offset and digest before applying. Output must be a
+new file outside the library. Preview never changes catalog metadata. Apply uses
+the exact reviewed report and explicit digest; changed reports or stale catalog
+inputs fail without changing alignment. The digest checks selection/integrity,
+not authorship. Existing query snapshots remain unchanged.
+
+For manual event matching use `{"method":"manual_event","reference_time_us":30,
+"target_time_us":130}`. Times must identify observations of the selected fields.
+For correlation use `{"method":"correlation","min_offset_us":-130,
+"max_offset_us":-70,"step_us":10}`. Both fields must already belong to one
+explicit equivalent-field mapping, with compatible numeric types and metadata.
+Correlation uses Pearson similarity on exact matching timestamps at each lag,
+without interpolation; at least four pairs and half the smaller signal are
+required. Each selected segment allows 4096 samples and the range allows 1001
+lags. Integer correlation values must fit exact double precision (absolute value
+at most 2^53). Duplicate times, flat/nonfinite inputs, arithmetic overflow, and best-score
+ties within 1e-9 are rejected. Similarity is not timing confidence. No drift or
+automatic application occurs.
+
+Manual/correlation placements keep measured uncertainty and residual unknown and
+allow only source-local carry. New imports preserve corrections when original
+segment bounds and reference placement are unchanged. Explicit `alignment`
+recomputation or reference selection clears corrections. Regeneration and backup
+preserve accepted placements. Older application versions reject the new methods;
+use this version when reopening or restoring corrected libraries.

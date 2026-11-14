@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub mod alignment;
+pub mod alignment_candidates;
 pub mod import;
 pub mod locking;
 pub mod maintenance;

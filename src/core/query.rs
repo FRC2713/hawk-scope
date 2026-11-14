@@ -174,7 +174,7 @@ fn float_json(x: f64) -> Json {
     }
 }
 pub struct Snapshot {
-    conn: Connection,
+    pub(crate) conn: Connection,
     _lifecycle: locking::Lock,
     pub snapshot_id: String,
     raw_views: RefCell<HashSet<String>>,
@@ -435,6 +435,7 @@ impl Snapshot {
                     FROM events p WHERE p.field_id IN ({ids}) AND p.session_id=e.session_id AND (
                         (p.source_id=e.source_id AND p.segment_id=e.segment_id AND p.source_sequence<=e.source_sequence) OR
                         (p.source_id<>e.source_id AND p.session_time IS NOT NULL AND e.session_time IS NOT NULL
+                         AND p.method IN ('source_reference','clock_anchor','state_transitions') AND e.method IN ('source_reference','clock_anchor','state_transitions')
                          AND p.session_time<e.session_time
                          AND e.session_time BETWEEN greatest(p.interval_start,e.interval_start) AND least(p.interval_end,e.interval_end)
                          AND p.session_time>=greatest(p.interval_start,e.interval_start)))

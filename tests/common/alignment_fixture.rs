@@ -350,3 +350,96 @@ pub fn adapter_cases(
     });
     cases
 }
+
+/// Tiny irregular numeric signal: its unique exact placement is -100 us.
+pub fn numeric(path: &Path, shift: u64) {
+    write(
+        path,
+        &[("speed", "double")],
+        &[
+            (10, 0.0f64),
+            (20, 3.0),
+            (30, -1.0),
+            (40, 7.0),
+            (50, 2.0),
+            (60, 5.0),
+        ]
+        .map(|(t, v)| (1, t + shift, v.to_le_bytes().to_vec())),
+    );
+}
+
+pub fn candidate_requests(
+    library: &super::interpretation_core::Library,
+    directory: &Path,
+    robot: &str,
+) -> Vec<super::interpretation_core::alignment_candidates::CandidateRequest> {
+    use super::interpretation_core::{
+        alignment_candidates::*, import::ImportDestination, mappings::SignalInput,
+    };
+    use super::interpretation_fixture as b;
+    let path = directory.join("candidate-reference.wpilog");
+    numeric(&path, 0);
+    let reference = b::import(
+        library,
+        &path,
+        robot,
+        ImportDestination::CreateSession {
+            label: "Corrections".into(),
+        },
+    );
+    let session=library.query(&format!("SELECT r.session_id FROM catalog.recordings r JOIN catalog.sources s ON s.recording_id=r.id WHERE s.id='{reference}'"),Default::default(),&b::control()).unwrap().rows[0][0].as_str().unwrap().to_owned();
+    let reference_field = b::field(library, &reference, "speed")[2..].to_owned();
+    let mut requests = Vec::new();
+    for (index, proposal) in [
+        Proposal::ManualOffset { offset_us: -100 },
+        Proposal::ManualEvent {
+            reference_time_us: 30,
+            target_time_us: 230,
+        },
+        Proposal::Correlation {
+            min_offset_us: -330,
+            max_offset_us: -270,
+            step_us: 10,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = directory.join(format!("candidate-target-{index}.wpilog"));
+        numeric(&path, 100 * (index as u64 + 1));
+        let source = b::import(
+            library,
+            &path,
+            robot,
+            ImportDestination::AttachSession {
+                session_id: session.clone(),
+            },
+        );
+        let field = b::field(library, &source, "speed")[2..].to_owned();
+        requests.push(CandidateRequest {
+            session: session.clone(),
+            source,
+            segment: 0,
+            field,
+            reference_source: reference.clone(),
+            reference_segment: 0,
+            reference_field: reference_field.clone(),
+            proposal,
+        });
+    }
+    library
+        .create_signal(
+            robot,
+            &SignalInput {
+                name: "candidate_speed".into(),
+                field_ids: std::iter::once(reference_field)
+                    .chain(requests.iter().map(|r| r.field.clone()))
+                    .collect(),
+                assert_equivalent: true,
+                ..Default::default()
+            },
+            &b::control(),
+        )
+        .unwrap();
+    requests
+}

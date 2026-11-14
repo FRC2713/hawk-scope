@@ -936,7 +936,7 @@ impl Library {
             )?;
             c.check()?;
             storage::validate_robot_raw_columns(&conn, robot)?;
-            super::alignment::recompute(&conn, &session, c)?;
+            super::alignment_candidates::recompute_preserving(&conn, &session, c)?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())

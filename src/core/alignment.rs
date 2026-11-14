@@ -367,13 +367,14 @@ pub(crate) fn validate(conn: &Connection) -> Result<()> {
             "Clock reference does not match its segment",
         ));
     }
-    let invalid:i64=conn.query_row("SELECT (SELECT count(*) FROM catalog.alignments a WHERE a.segment_id IS NULL OR a.segment_id<0 OR a.start_time_us>a.end_time_us OR a.start_time_us IS NULL OR a.end_time_us IS NULL OR NOT EXISTS(SELECT 1 FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id WHERE s.id=a.source_id AND r.session_id=a.session_id) OR (a.offset_us IS NULL)<>(a.method IS NULL) OR a.method NOT IN ('source_reference','clock_anchor','state_transitions') OR a.uncertainty_us IS NOT NULL OR (a.method='source_reference' AND (a.offset_us<>0 OR a.residual_us IS NOT NULL)) OR (a.method IN ('clock_anchor','state_transitions') AND a.residual_us IS DISTINCT FROM 0)) + (SELECT count(*) FROM (SELECT source_id,segment_id FROM catalog.alignments GROUP BY source_id,segment_id HAVING count(*)<>1)) + (SELECT count(*) FROM catalog.alignment_settings a WHERE a.segment_id IS NULL OR a.segment_id<0 OR a.revision IS NULL OR a.revision<1 OR NOT EXISTS(SELECT 1 FROM catalog.sessions s WHERE s.id=a.session_id)) + (SELECT count(*) FROM (SELECT session_id FROM catalog.alignment_settings GROUP BY session_id HAVING count(*)<>1))",[],|r|r.get(0))?;
+    let invalid:i64=conn.query_row("SELECT (SELECT count(*) FROM catalog.alignments a WHERE a.segment_id IS NULL OR a.segment_id<0 OR a.start_time_us>a.end_time_us OR a.start_time_us IS NULL OR a.end_time_us IS NULL OR NOT EXISTS(SELECT 1 FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id WHERE s.id=a.source_id AND r.session_id=a.session_id) OR (a.offset_us IS NULL)<>(a.method IS NULL) OR a.method NOT IN ('source_reference','clock_anchor','state_transitions','manual_offset','manual_event','correlation') OR (a.method IN ('manual_offset','manual_event','correlation') AND a.residual_us IS NOT NULL) OR a.uncertainty_us IS NOT NULL OR (a.method='source_reference' AND (a.offset_us<>0 OR a.residual_us IS NOT NULL)) OR (a.method IN ('clock_anchor','state_transitions') AND a.residual_us IS DISTINCT FROM 0)) + (SELECT count(*) FROM (SELECT source_id,segment_id FROM catalog.alignments GROUP BY source_id,segment_id HAVING count(*)<>1)) + (SELECT count(*) FROM catalog.alignment_settings a WHERE a.segment_id IS NULL OR a.segment_id<0 OR a.revision IS NULL OR a.revision<1 OR NOT EXISTS(SELECT 1 FROM catalog.sessions s WHERE s.id=a.session_id)) + (SELECT count(*) FROM (SELECT session_id FROM catalog.alignment_settings GROUP BY session_id HAVING count(*)<>1))",[],|r|r.get(0))?;
     if invalid != 0 {
         return Err(Error::new(
             "invalid_catalog",
             "Invalid clock alignment relationships",
         ));
     }
+    super::alignment_candidates::validate_accepted(conn)?;
     Ok(())
 }
 #[cfg(test)]

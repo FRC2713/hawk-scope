@@ -27,6 +27,20 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Write an offline report from an explicit candidate request JSON file.
+    AlignmentPreview {
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Apply the exact reviewed report, identified by its explicit digest.
+    AlignmentApply {
+        #[arg(long)]
+        artifact: PathBuf,
+        #[arg(long)]
+        digest: String,
+    },
     /// Establish alignment again, or select a reference segment in this session.
     Alignment {
         #[arg(long)]
@@ -421,6 +435,16 @@ pub fn run() -> i32 {
         if let Command::Restore { backup } = &command {
             return value(Library::restore(backup, &library_path, &control)?);
         }
+        if matches!(
+            command,
+            Command::AlignmentPreview { .. } | Command::AlignmentApply { .. }
+        ) && !library_path.join("catalog.sqlite").is_file()
+        {
+            return Err(Error::new(
+                "missing_library",
+                "Choose an existing telemetry library",
+            ));
+        }
         let library = Library::open(library_path)?;
         match command {
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
@@ -481,6 +505,46 @@ pub fn run() -> i32 {
             },
             Command::Catalog { kind, robot } => {
                 value(library.discover(&kind, robot.as_deref(), &control)?)
+            }
+            Command::AlignmentPreview { request, output } => {
+                let text = read_text(
+                    Some(request),
+                    &control,
+                    "Candidate request",
+                    "invalid_arguments",
+                )?;
+                let request =
+                    serde_json::from_str(&text).map_err(|e| Error::new("invalid_arguments", e))?;
+                let report = library.preview_alignment_candidate(&request, &control)?;
+                let root = std::fs::canonicalize(&library.root)?;
+                let parent = std::fs::canonicalize(
+                    output
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or(std::path::Path::new(".")),
+                )?;
+                if parent.starts_with(&root) {
+                    return Err(Error::new(
+                        "invalid_arguments",
+                        "Save the report outside the library",
+                    ));
+                }
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&output)?;
+                file.write_all(report.html.as_bytes())?;
+                Ok(json!({"artifact":output,"digest":report.digest,"offset_us":report.offset_us}))
+            }
+            Command::AlignmentApply { artifact, digest } => {
+                let html = read_text(
+                    Some(artifact),
+                    &control,
+                    "Alignment report",
+                    "invalid_arguments",
+                )?;
+                library.apply_alignment_candidate(&html, &digest, &control)?;
+                Ok(json!({"status":"applied","digest":digest}))
             }
             Command::Alignment {
                 session,

@@ -2591,3 +2591,56 @@ fn rendered_alignment_status_and_ordered_query() {
     );
     assert!(rendered_text(|ui| app.catalog_view(ui)).contains("Local reference"));
 }
+
+#[test]
+fn rendered_accepted_alignment_methods_and_warnings() {
+    let (directory, mut app) = app();
+    let c = interpretation_fixture::control;
+    let robot = app
+        .library
+        .create_robot("Corrections", 2026, None, &c())
+        .unwrap();
+    let requests = alignment_fixture::candidate_requests(&app.library, directory.path(), &robot);
+    for (index, request) in requests.into_iter().enumerate() {
+        let report = app
+            .library
+            .preview_alignment_candidate(&request, &c())
+            .unwrap();
+        app.library
+            .apply_alignment_candidate(&report.html, &report.digest, &c())
+            .unwrap();
+        app.catalog = Catalog::load(&app.library, &c()).unwrap();
+        app.select_session(request.session);
+        let visible = rendered_text(|ui| app.catalog_view(ui));
+        assert!(
+            visible.contains(["Manual offset", "Manual event", "Correlation"][index]),
+            "{visible}"
+        );
+        assert!(
+            visible.contains("Timing uncertainty unknown; source-local carry only"),
+            "{visible}"
+        );
+        app.query.sql = format!(
+            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
+            request.source
+        );
+        let context = egui::Context::default();
+        let output = frame(&context, vec![], |ui| app.query_view(ui));
+        click(&context, text_rect(&output, "Run").center(), |ui| {
+            app.query_view(ui)
+        });
+        poll_until(&mut app, |app| app.query.job.is_none());
+        let method = ["manual_offset", "manual_event", "correlation"][index];
+        assert_eq!(
+            serde_json::json!(app.query.result.as_ref().unwrap().rows),
+            serde_json::json!([
+                ["10", method, null],
+                ["20", method, null],
+                ["30", method, null],
+                ["40", method, null],
+                ["50", method, null],
+                ["60", method, null]
+            ])
+        );
+    }
+}

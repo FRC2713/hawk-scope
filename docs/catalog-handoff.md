@@ -277,3 +277,20 @@ segment, raw start/end), derived from source order during import/recompute.
 Placement must reference exactly these bounds. Startup and recovery validate these
 metadata relationships without scanning telemetry; regeneration and archive round
 trips preserve them.
+
+## Alignment candidate compatibility and review (story 3.4)
+
+Schema 5/archive 4 retain their table layout. Alignment methods additionally accept
+`manual_offset`, `manual_event` and `correlation`, with version-1 candidate evidence
+in `evidence_json`. Older applications reject these methods rather than silently
+interpreting them; use this application version for recovery of corrected libraries.
+Raw timestamps and source segment boundaries never change. Accepted corrections
+have unknown timing residual and uncertainty, and cannot grant external carry.
+Ordinary imports preserve corrections only while target bounds and reference
+placement remain unchanged. Explicit alignment recomputation/reference selection
+clears them. Regeneration and backup retain and validate their associations.
+
+The report digest selects exact canonical candidate data, not an authenticated
+signer. Apply also requires the exact generated HTML, library identity, revision,
+metadata fingerprint and verified inputs. Any intervening catalog mutation requires
+a new preview. Reports contain no scripts, external resources or network requests.

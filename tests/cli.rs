@@ -977,3 +977,72 @@ fn cli_alignment_discovery_reference_and_stale_request() {
         serde_json::json!(["110", "0", "source_reference", null])
     );
 }
+
+#[test]
+fn cli_candidate_preview_apply_and_exact_rows() {
+    use common::{alignment_fixture as f, interpretation_fixture as b};
+    let (dir, lib, robot) = common::setup();
+    let reports = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["--timeout-seconds", "30"])
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    for (index, request) in f::candidate_requests(&lib, dir.path(), &robot)
+        .into_iter()
+        .enumerate()
+    {
+        let input = reports.path().join(format!("request-{index}.json"));
+        let output = reports.path().join(format!("review-{index}.html"));
+        std::fs::write(&input, serde_json::to_vec(&request).unwrap()).unwrap();
+        let preview = run(&[
+            "alignment-preview",
+            "--request",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ]);
+        assert_eq!(preview["ok"], true, "{preview}");
+        let digest = preview["data"]["digest"].as_str().unwrap();
+        assert_eq!(
+            run(&[
+                "alignment-apply",
+                "--artifact",
+                output.to_str().unwrap(),
+                "--digest",
+                digest
+            ])["ok"],
+            true
+        );
+        let method = ["manual_offset", "manual_event", "correlation"][index];
+        let sql = format!(
+            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
+            request.source
+        );
+        let expected = serde_json::json!([
+            ["10", method, null],
+            ["20", method, null],
+            ["30", method, null],
+            ["40", method, null],
+            ["50", method, null],
+            ["60", method, null]
+        ]);
+        assert_eq!(run(&["query", "--sql", &sql])["data"]["rows"], expected);
+        assert_eq!(
+            run(&[
+                "alignment-apply",
+                "--artifact",
+                output.to_str().unwrap(),
+                "--digest",
+                digest
+            ])["error"]["code"],
+            "stale_candidate"
+        );
+        assert!(lib.snapshot(&b::control()).is_ok());
+    }
+}
