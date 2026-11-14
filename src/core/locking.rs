@@ -31,6 +31,10 @@ impl Lock {
                         || e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {}
                 Err(e) => return Err(e.into()),
             }
+            #[cfg(test)]
+            if name == "lifecycle.lock" {
+                test_wait::notify(root);
+            }
             if Instant::now() >= until {
                 return Err(Error::new(
                     "busy",
@@ -48,5 +52,35 @@ impl Lock {
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = FileExt::unlock(&self.0);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_wait {
+    use super::*;
+    use std::sync::{Mutex, OnceLock, mpsc};
+    static WAITERS: OnceLock<Mutex<std::collections::HashMap<PathBuf, mpsc::Sender<()>>>> =
+        OnceLock::new();
+    pub fn observe(root: &Path) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        assert!(
+            WAITERS
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .insert(root.to_owned(), tx)
+                .is_none()
+        );
+        rx
+    }
+    pub fn notify(root: &Path) {
+        if let Some(tx) = WAITERS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .remove(root)
+        {
+            let _ = tx.send(());
+        }
     }
 }

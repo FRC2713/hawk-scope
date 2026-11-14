@@ -2644,3 +2644,100 @@ fn rendered_accepted_alignment_methods_and_warnings() {
         );
     }
 }
+#[path = "../../tests/common/query_consistency_fixture.rs"]
+mod query_consistency_fixture;
+
+#[test]
+fn rendered_query_retains_snapshot_across_combined_changes_and_cancellation() {
+    use crate::core::query::test_gate::Gate;
+    use query_consistency_fixture::Fixture;
+    let (directory, mut app) = app();
+    let c = interpretation_fixture::control;
+    let robot = app
+        .library
+        .create_robot("Consistency", 2026, None, &c())
+        .unwrap();
+    let mut fixture = Fixture::new(&app.library, directory.path(), &robot);
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    app.query.sql = fixture.sql();
+    let context = egui::Context::default();
+    let gate = Gate::install(&app.library.root);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    let snapshot = gate.pinned();
+    fixture.publish(&app.library);
+    gate.release();
+    poll_until(&mut app, |a| a.query.job.is_none());
+    let old = app.query.result.as_ref().unwrap().clone();
+    assert_eq!(old.rows, fixture.expected(false));
+    assert_eq!(old.snapshot_id, snapshot);
+    // Refresh is the existing external-publication detection path.
+    let catalog_context = egui::Context::default();
+    let output = frame(&catalog_context, vec![], |ui| app.catalog_view(ui));
+    click(
+        &catalog_context,
+        text_rect(&output, "Refresh").center(),
+        |ui| app.catalog_view(ui),
+    );
+    poll_until(&mut app, |a| a.catalog_job.is_none());
+    let visible = rendered_text(|ui| app.query_view(ui));
+    assert!(
+        visible.contains("Catalog changed. Run again to use current data."),
+        "{visible}"
+    );
+    assert_eq!(app.query.result.as_ref().unwrap().rows, old.rows);
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, old.run_id);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    let new = app.query.result.as_ref().unwrap().clone();
+    assert_eq!(new.rows, fixture.expected(true));
+    assert_ne!(new.snapshot_id, old.snapshot_id);
+    assert_ne!(new.run_id, old.run_id);
+    assert!(!app.query.stale);
+    let gate = Gate::install(&app.library.root);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    gate.pinned();
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    assert!(output_text(&output).contains("Previous result"));
+    let started = Instant::now();
+    click(&context, text_rect(&output, "Cancel").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(app.query.error.as_ref().unwrap().code, "cancelled");
+    assert_eq!(app.query.result.as_ref().unwrap().rows, new.rows);
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, new.run_id);
+    assert!(rendered_text(|ui| app.query_view(ui)).contains("Previous result"));
+    let exclusive =
+        crate::core::locking::Lock::acquire(directory.path(), "lifecycle.lock", true, &c())
+            .unwrap();
+    // Run and Cancel only after the worker reports actual lock contention.
+    let waiting = crate::core::locking::test_wait::observe(directory.path());
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    waiting.recv_timeout(Duration::from_secs(30)).unwrap();
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    let started = Instant::now();
+    click(&context, text_rect(&output, "Cancel").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(app.query.error.as_ref().unwrap().code, "cancelled");
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, new.run_id);
+    drop(exclusive);
+    let _exclusive =
+        crate::core::locking::Lock::acquire(directory.path(), "lifecycle.lock", true, &c())
+            .unwrap();
+}

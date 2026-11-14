@@ -390,6 +390,21 @@ pub fn run() -> i32 {
             return 2;
         }
     };
+    let (envelope, code) = dispatch(args, None, |library, sql, limits, control| {
+        library.query(sql, limits, control)
+    });
+    let mut stdout = std::io::stdout().lock();
+    if writeln!(stdout, "{envelope}").is_err() {
+        return 1;
+    }
+    code
+}
+
+fn dispatch(
+    args: Args,
+    injected_control: Option<Control>,
+    query: impl FnOnce(&Library, &str, Limits, &Control) -> Result<hawk_scope::core::query::QueryResult>,
+) -> (Value, i32) {
     hawk_scope::diagnostics::init(if args.command.is_some() {
         "cli"
     } else {
@@ -429,9 +444,14 @@ pub fn run() -> i32 {
             #[cfg(not(feature = "desktop"))]
             unreachable!("headless builds require a command");
         };
-        let control = Control::try_new(Duration::from_secs(timeout))?;
-        let cancel = control.clone();
-        let _ = ctrlc::set_handler(move || cancel.cancel());
+        let control = if let Some(control) = injected_control {
+            control
+        } else {
+            let control = Control::try_new(Duration::from_secs(timeout))?;
+            let cancel = control.clone();
+            let _ = ctrlc::set_handler(move || cancel.cancel());
+            control
+        };
         if let Command::Restore { backup } = &command {
             return value(Library::restore(backup, &library_path, &control)?);
         }
@@ -648,7 +668,8 @@ pub fn run() -> i32 {
                 } else {
                     read_sql(file, &control)?
                 };
-                value(library.query(
+                value(query(
+                    &library,
                     &sql,
                     Limits {
                         rows: max_rows,
@@ -671,9 +692,20 @@ pub fn run() -> i32 {
             (json!({"api_version":1,"ok":false,"error":error}), code)
         }
     };
-    let mut stdout = std::io::stdout().lock();
-    if writeln!(stdout, "{envelope}").is_err() {
-        return 1;
-    }
-    code
+    (envelope, code)
+}
+
+// Integration tests include this module; the executable has no injection switch.
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn dispatch_for_test(
+    arguments: Vec<String>,
+    control: Control,
+    query: impl FnOnce(&Library, &str, Limits, &Control) -> Result<hawk_scope::core::query::QueryResult>,
+) -> (Value, i32) {
+    dispatch(
+        Args::try_parse_from(arguments).unwrap(),
+        Some(control),
+        query,
+    )
 }

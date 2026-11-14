@@ -240,8 +240,8 @@ fn generated_id(value: &str) -> bool {
 impl Library {
     pub fn snapshot(&self, c: &Control) -> Result<Snapshot> {
         c.check()?;
-        let conn = self.connect(true, c)?;
         let lifecycle = self.lifecycle(c)?;
+        let conn = self.connect(true, c)?;
         let watchdog = InterruptGuard::start(&conn, c)?;
         let result = (|| -> Result<String> {
             conn.execute_batch("BEGIN")?;
@@ -271,7 +271,10 @@ impl Library {
         let started = std::time::Instant::now();
         let result = (|| {
             validate(sql)?;
-            self.snapshot(c)?.execute(sql, limits, c)
+            let snapshot = self.snapshot(c)?;
+            #[cfg(all(test, feature = "desktop"))]
+            test_gate::pause(&self.root, &snapshot.snapshot_id, c)?;
+            snapshot.execute(sql, limits, c)
         })();
         crate::diagnostics::log(
             if result.is_ok() { "DEBUG" } else { "ERROR" },
@@ -855,4 +858,101 @@ mod tests {
             "0"
         );
     }
+}
+
+// A one-shot, library-scoped rendezvous. Compiled only into unit-test builds;
+// no environment switches, process-global query behavior, or production delays.
+#[cfg(all(test, feature = "desktop"))]
+pub(crate) mod test_gate {
+    use super::*;
+    use std::sync::{Mutex, OnceLock, mpsc};
+    type Entry = (mpsc::Sender<String>, mpsc::Receiver<()>);
+    static GATES: OnceLock<Mutex<std::collections::HashMap<PathBuf, Entry>>> = OnceLock::new();
+    pub struct Gate {
+        pinned: mpsc::Receiver<String>,
+        release: mpsc::Sender<()>,
+    }
+    impl Gate {
+        pub fn install(root: &Path) -> Self {
+            let (tx, pinned) = mpsc::channel();
+            let (release, rx) = mpsc::channel();
+            assert!(
+                GATES
+                    .get_or_init(Default::default)
+                    .lock()
+                    .unwrap()
+                    .insert(root.to_owned(), (tx, rx))
+                    .is_none()
+            );
+            Self { pinned, release }
+        }
+        pub fn pinned(&self) -> String {
+            self.pinned
+                .recv_timeout(Duration::from_secs(30))
+                .expect("query did not pin")
+        }
+        pub fn release(&self) {
+            let _ = self.release.send(());
+        }
+    }
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+    pub fn pause(root: &Path, snapshot: &str, c: &Control) -> Result<()> {
+        let entry = GATES
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .remove(root);
+        if let Some((pinned, release)) = entry {
+            pinned.send(snapshot.into()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                c.check()?;
+                assert!(
+                    Instant::now() < deadline,
+                    "query test gate exceeded 30 seconds"
+                );
+                match release.recv_timeout(Duration::from_millis(10)) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        }
+        c.check()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn lifecycle_blocked_reader_cancels_and_releases_handles() {
+    let directory = tempfile::tempdir().unwrap();
+    let lib = Library::open(directory.path()).unwrap();
+    let control = || Control::new(Duration::from_secs(30));
+    let lock =
+        locking::Lock::acquire(directory.path(), "lifecycle.lock", true, &control()).unwrap();
+    let waiting = locking::test_wait::observe(directory.path());
+    let c = control();
+    let worker_control = c.clone();
+    let (done, result) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        done.send(lib.query("SELECT 1", Limits::default(), &worker_control))
+            .unwrap();
+    });
+    waiting.recv_timeout(Duration::from_secs(30)).unwrap();
+    c.cancel();
+    assert_eq!(
+        result
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap_err()
+            .code,
+        "cancelled"
+    );
+    worker.join().unwrap();
+    drop(lock);
+    let _exclusive =
+        locking::Lock::acquire(directory.path(), "lifecycle.lock", true, &control()).unwrap();
 }

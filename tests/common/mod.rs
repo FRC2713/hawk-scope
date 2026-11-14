@@ -15,3 +15,4 @@ pub mod interpretation_fixture;
 
 pub use hawk_scope::core as interpretation_core;
 pub mod alignment_fixture;
+pub mod query_consistency_fixture;

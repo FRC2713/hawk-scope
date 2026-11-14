@@ -294,3 +294,48 @@ The report digest selects exact canonical candidate data, not an authenticated
 signer. Apply also requires the exact generated HTML, library identity, revision,
 metadata fingerprint and verified inputs. Any intervening catalog mutation requires
 a new preview. Reports contain no scripts, external resources or network requests.
+
+## Running queries during publication (story 3.5)
+
+Reader setup acquires shared lifecycle protection before opening or validating its
+connection. The existing DuckLake transaction and publication sequence pin telemetry,
+field discovery, signal names/bindings and alignment together. Both eager and lazy
+analytical views use that connection. Dropping a reader rolls back its transaction
+and releases lifecycle protection; cancellation remains effective while waiting for
+that protection. No new snapshot store, schema or archive version is introduced.
+
+The independent `tests/common/query_consistency_fixture.rs` oracle uses two
+observations per source. A third normal import, replacement of the `speed` binding
+from x to y and `old_speed` alias with `new_speed`, and an accepted -100 us manual
+correction commit while readers are held. Ordered assertions include robot, session,
+recording and source attribution, source sequence, original and session times,
+unknown uncertainty, and every selected value's source/field/time origin. Old readers
+retain four rows and four source fields; explicit reruns see six rows and seven
+fields. Removed aliases fail explicitly with the existing execution error identities.
+Stale mapping/alignment/candidate requests and cancelled mutations leave the current
+publication sequence and rows unchanged.
+
+Evidence is deliberately separated by adapter:
+
+- `combined_publication_preserves_eager_and_lazy_interpretation` uses held core
+  snapshots and an actual CLI executable import, followed by normal mapping and
+  candidate APIs. It checks literal results before and after publication, names,
+  identities, rejected writes and exclusive lifecycle acquisition after reader drop.
+- `dispatched_cli_query_retains_starting_interpretation_and_cancel_identity` uses
+  the real argument parser, query dispatch and JSON envelope in process, with a
+  test-only executor pausing a real pinned snapshot. Its subsequent query uses the
+  executable. It checks old/new literal rows and run/snapshot IDs, and pinned
+  cancellation's exit 130 envelope and lifecycle release. This does not claim a
+  paused executable process or operating-system Ctrl+C test.
+- `rendered_query_retains_snapshot_across_combined_changes_and_cancellation` drives
+  rendered Run, Catalog Refresh and Cancel actions with real desktop workers. It
+  checks retained literal rows, the changed-catalog notice before explicit rerun,
+  new execution identity, Previous result after cancellation, and lifecycle release.
+  Test-only rendezvous signals after pinning or actual lifecycle lock contention;
+  cancellation must finish within two seconds. There is no production environment
+  hook or timing-dependent large query.
+
+These are constructed Windows development tests, not native installed human
+acceptance, real-capture alignment accuracy, or Linux/macOS runtime evidence.
+Human installed acceptance remains story 3.7. Existing tests continue to cover
+query limits, exact encodings, truncation and individual mutation/recovery cases.

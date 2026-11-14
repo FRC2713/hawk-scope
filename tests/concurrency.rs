@@ -339,3 +339,132 @@ fn simultaneous_distinct_and_additional_robot_publications_preserve_snapshot() {
         }
     }
 }
+#[test]
+fn combined_publication_preserves_eager_and_lazy_interpretation() {
+    use common::{interpretation_fixture::control, query_consistency_fixture::Fixture};
+    let (dir, lib, robot) = common::setup();
+    let mut fixture = Fixture::new(&lib, dir.path(), &robot);
+    let sql = fixture.sql();
+    let eager = lib.snapshot(&control()).unwrap();
+    let lazy = lib.snapshot(&control()).unwrap();
+    let old = eager.execute(&sql, Limits::default(), &control()).unwrap();
+    assert_eq!(old.rows, fixture.expected(false));
+    let stale = lib
+        .preview_alignment_candidate(&fixture.request(), &control())
+        .unwrap();
+    // Real executable writer, bounded independently from fixture setup.
+    let started = Instant::now();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(dir.path())
+        .args([
+            "--timeout-seconds",
+            "30",
+            "import",
+            "--robot",
+            &robot,
+            "--session",
+            &fixture.session,
+        ])
+        .arg(&fixture.extra)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(30) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("CLI import exceeded 30 seconds");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let source = envelope["data"]["files"][0]["data"]["source_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture.finish_publication(&lib, source);
+    let published = lib.query(&sql, Limits::default(), &control()).unwrap();
+    assert_eq!(
+        lib.apply_alignment_candidate(&stale.html, &stale.digest, &control())
+            .unwrap_err()
+            .code,
+        "stale_candidate"
+    );
+    let after_rejection = lib.query(&sql, Limits::default(), &control()).unwrap();
+    assert_eq!(published.rows, after_rejection.rows);
+    assert_eq!(published.snapshot_id, after_rejection.snapshot_id);
+    for held in [&eager, &lazy] {
+        let result = held.execute(&sql, Limits::default(), &control()).unwrap();
+        assert_eq!(result.rows, fixture.expected(false));
+        assert_eq!(result.snapshot_id, old.snapshot_id);
+        assert_ne!(result.run_id, old.run_id);
+        held.execute(
+            &format!("SELECT old_speed FROM memory.analytical.robot_{robot}"),
+            Limits::default(),
+            &control(),
+        )
+        .unwrap();
+        assert_eq!(
+            held.execute(
+                "SELECT count(*) FROM catalog.fields",
+                Limits::default(),
+                &control()
+            )
+            .unwrap()
+            .rows[0][0],
+            "4"
+        );
+        let error = held
+            .execute(
+                &format!("SELECT new_speed FROM memory.analytical.robot_{robot}"),
+                Limits::default(),
+                &control(),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, "invalid_sql");
+        let details = error.details.unwrap();
+        assert_eq!(details["snapshot_id"], old.snapshot_id);
+        assert!(details["run_id"].as_str().is_some_and(|id| !id.is_empty()));
+    }
+    let new = lib.query(&sql, Limits::default(), &control()).unwrap();
+    assert_eq!(new.rows, fixture.expected(true));
+    assert_ne!(new.snapshot_id, old.snapshot_id);
+    assert_ne!(new.run_id, old.run_id);
+    assert!(
+        lib.query(
+            &format!("SELECT old_speed FROM memory.analytical.robot_{robot}"),
+            Limits::default(),
+            &control()
+        )
+        .is_err()
+    );
+    lib.query(
+        &format!("SELECT new_speed FROM memory.analytical.robot_{robot}"),
+        Limits::default(),
+        &control(),
+    )
+    .unwrap();
+    assert_eq!(
+        lib.query(
+            "SELECT count(*) FROM catalog.fields",
+            Limits::default(),
+            &control()
+        )
+        .unwrap()
+        .rows[0][0],
+        "7"
+    );
+    fixture.assert_rejected_writes(&lib);
+    drop(eager);
+    drop(lazy);
+    let _exclusive =
+        hawk_scope::core::locking::Lock::acquire(dir.path(), "lifecycle.lock", true, &control())
+            .unwrap();
+}

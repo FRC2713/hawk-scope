@@ -1046,3 +1046,122 @@ fn cli_candidate_preview_apply_and_exact_rows() {
         assert!(lib.snapshot(&b::control()).is_ok());
     }
 }
+#[path = "../src/cli.rs"]
+#[allow(dead_code)]
+mod cli_dispatch;
+
+#[test]
+fn dispatched_cli_query_retains_starting_interpretation_and_cancel_identity() {
+    use common::{interpretation_fixture::control, query_consistency_fixture::Fixture};
+    use std::{sync::mpsc, thread, time::Duration};
+    let (dir, lib, robot) = common::setup();
+    let mut fixture = Fixture::new(&lib, dir.path(), &robot);
+    let args = || {
+        vec![
+            "hawk-scope".into(),
+            "--library".into(),
+            dir.path().to_string_lossy().into_owned(),
+            "query".into(),
+            "--sql".into(),
+            fixture.sql(),
+        ]
+    };
+    let arguments = args();
+    let (pinned, ready) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        cli_dispatch::dispatch_for_test(arguments, control(), move |library, sql, limits, c| {
+            let snapshot = library.snapshot(c)?;
+            pinned.send(snapshot.snapshot_id.clone()).unwrap();
+            loop {
+                c.check()?;
+                match resume.recv_timeout(Duration::from_millis(10)) {
+                    Ok(()) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            snapshot.execute(sql, limits, c)
+        })
+    });
+    let snapshot = ready.recv_timeout(Duration::from_secs(30)).unwrap();
+    fixture.publish(&lib);
+    release.send(()).unwrap();
+    let (old, code) = worker.join().unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(old["api_version"], 1);
+    assert_eq!(old["ok"], true);
+    assert_eq!(old["data"]["snapshot_id"], snapshot);
+    assert_eq!(
+        old["data"]["rows"],
+        serde_json::json!(fixture.expected(false))
+    );
+    // Subsequent query uses the actual executable, with a process deadline too.
+    let started = std::time::Instant::now();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(dir.path())
+        .args(["--timeout-seconds", "30", "query", "--sql", &fixture.sql()])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(30) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("CLI query exceeded 30 seconds");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let new: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        new["data"]["rows"],
+        serde_json::json!(fixture.expected(true))
+    );
+    assert_ne!(old["data"]["snapshot_id"], new["data"]["snapshot_id"]);
+    assert_ne!(old["data"]["run_id"], new["data"]["run_id"]);
+    let arguments = vec![
+        "hawk-scope".into(),
+        "--library".into(),
+        dir.path().to_string_lossy().into_owned(),
+        "query".into(),
+        "--sql".into(),
+        fixture.sql(),
+    ];
+    let cancelled = control();
+    let worker_control = cancelled.clone();
+    let (pinned, ready) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        done.send(cli_dispatch::dispatch_for_test(
+            arguments,
+            worker_control,
+            move |library, _, _, c| {
+                let _snapshot = library.snapshot(c)?;
+                pinned.send(()).unwrap();
+                loop {
+                    c.check()?;
+                    thread::sleep(Duration::from_millis(10));
+                }
+            },
+        ))
+        .unwrap();
+    });
+    ready.recv_timeout(Duration::from_secs(30)).unwrap();
+    cancelled.cancel();
+    let (error, code) = result.recv_timeout(Duration::from_secs(2)).unwrap();
+    worker.join().unwrap();
+    assert_eq!(code, 130);
+    assert_eq!(error["api_version"], 1);
+    assert_eq!(error["ok"], false);
+    assert_eq!(error["error"]["code"], "cancelled");
+    let _exclusive =
+        hawk_scope::core::locking::Lock::acquire(dir.path(), "lifecycle.lock", true, &control())
+            .unwrap();
+}
