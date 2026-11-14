@@ -388,7 +388,7 @@ pub fn run() -> i32 {
                     return Err(Error::new("missing_entity", "Robot does not exist"));
                 }
                 Ok(
-                    json!({"relation":format!("memory.raw.robot_{robot}"),"fields":library.discover("fields",Some(&robot),&control)?}),
+                    json!({"relation":format!("memory.raw.robot_{robot}"),"analytical_relation":format!("memory.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?}),
                 )
             }
             Command::Import {

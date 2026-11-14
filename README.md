@@ -274,14 +274,13 @@ storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Regeneration supports catalog schema 2, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports catalog schema 3, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
 
 ## Open or rebuild a library
 
-Current libraries use metadata schema 2 and telemetry layout `typed_payload` version 1.
+Current libraries use metadata schema 3 and telemetry layout `typed_payload` version 1.
 These versions are checked independently. Opening a library loads browsing metadata;
-it does not convert or scan telemetry. Existing schema-2/typed-payload-1 libraries
-remain compatible without rewriting. Raw SQL views are built only for requested robots.
+it does not convert or scan telemetry. Schema 1 and 2 libraries require reimporting originals into a new library. Raw SQL views are built only for requested robots.
 Imports append fields and preserve existing raw-column order.
 
 Older libraries are rejected with instructions to create a new library and import
@@ -342,9 +341,9 @@ hawk-scope --library ./recovered-library restore --backup ./library-backup
 
 Both destinations must be new directories with existing parent directories. Backup destinations must be outside the source library. Existing directories, even empty ones, are never replaced. Commands return the standard JSON envelope with the library ID, recovery-point sequence, table/original counts and published path. Backup and restore default to a 30-minute timeout; `--timeout-seconds` overrides it, and Ctrl+C cancels. Failed or cancelled operations clean up their private staging directory and never publish an incomplete destination.
 
-Archive format 1 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
+Archive format 2 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 1 supports catalog schema 2 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 2 supports catalog schema 3 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
@@ -386,3 +385,35 @@ Keep backups with their matching runtime. Maintenance is not a corruption-repair
 ## Integrated catalog delivery
 
 See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
+
+## Sample-driven analytical queries
+
+`schema --robot ID` lists exact raw/analytical relation names, typed field columns,
+and each field's origin sequence/time columns. Query `memory.analytical.robot_ID`
+using those names. Bindings remain source-specific; comparing sessions requires
+explicit projection/UNION/JOIN. SQL alone selects data, independently of Catalog selection.
+
+Each WPILog observation produces one event. Values carry in decoder sequence only
+within robot/session/recording/source/segment. Equal-time and identical observations
+remain separate. A backwards timestamp starts a new empty segment. Filtering the
+analytical output preserves earlier predecessors; compute age as
+`_hs_source_time_us - f_ID_origin_time_us`. There is no implicit expiry.
+
+The first successfully imported WPILog 1.0 in each session declares its local reference
+(schema 3, reference evidence version 1). In segment zero, `_hs_session_time_us`
+is the original source time and `_hs_offset_us` is zero; file starts are never
+subtracted. `_hs_alignment_method` is `source_reference`; measured uncertainty stays
+null. Other sources and reset segments have null session time/offset/method.
+This convention does not synchronize files. Hoot remains available raw with unknown
+alignment and no claimed analytical continuity. Regeneration preserves the declaration.
+Archive format 2 preserves and validates it; older formats require original-log recovery.
+
+Analytical views use the same starting snapshot, exact value encodings, limits,
+cancellation and read-only query boundary as raw views. They add no hidden columns
+to user projections and are built only when referenced.
+
+Run `powershell -NoProfile -File scripts/verify-interpretation.ps1` after building
+the desktop executable. The verifier writes a disposable two-session library,
+`comparison.sql`, exact oracle comparison and measured command logs under `target`.
+Each CLI process has a 30-second wall-clock deadline. It is agent-operated CLI
+evidence, separate from native desktop and human installed acceptance.

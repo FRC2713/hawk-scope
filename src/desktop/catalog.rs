@@ -121,6 +121,15 @@ impl Desktop {
                     if session.kind == "practice" {
                         self.practice_editor(ui, &session);
                     }
+                    for source in self.catalog.sources_for(&session.id) {
+                        if let Some((_, status)) = source
+                            .provenance
+                            .iter()
+                            .find(|(label, _)| label == "Alignment")
+                        {
+                            ui.weak(format!("{}: {status}", source.filename()));
+                        }
+                    }
                     self.session_details(ui, &session);
                     ui.separator();
                     self.fields(ui, &session);
@@ -381,7 +390,7 @@ impl Desktop {
                 } else {
                     "Practice"
                 });
-                ui.weak("Each log uses its own timestamps. Logs are not time-aligned.");
+                ui.weak("Each log keeps its own timestamps. Other logs and reset segments have unknown alignment.");
                 for source in self.catalog.sources_for(&session.id) {
                     egui::CollapsingHeader::new(format!(
                         "{} · {} · {} observations",
@@ -570,13 +579,18 @@ impl Desktop {
             egui::CollapsingHeader::new("Technical details")
                 .id_salt(field.key())
                 .show(ui, |ui| {
-                    copy_value(
-                        ui,
-                        "Raw relation",
-                        &format!("memory.raw.robot_{}", field.robot),
-                    );
+                    copy_value(ui, "Raw relation", &field.raw_relation);
+                    copy_value(ui, "Analytical relation", &field.analytical_relation);
                     copy_value(ui, "SQL column", &field.column);
+                    copy_value(ui, "SQL type", &field.logical_type);
+                    copy_value(ui, "Origin sequence (BIGINT)", &field.origin_sequence);
+                    copy_value(ui, "Origin time (BIGINT)", &field.origin_time);
                     copy_value(ui, "Source ID", &field.source);
+                    egui::CollapsingHeader::new("Event columns").show(ui, |ui| {
+                        for (name, kind) in crate::core::query::ANALYTICAL_COLUMNS {
+                            copy_value(ui, kind, name);
+                        }
+                    });
                     if !field.metadata.is_empty() {
                         copy_value(ui, "Recorded metadata", &field.metadata);
                     }

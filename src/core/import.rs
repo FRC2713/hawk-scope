@@ -847,6 +847,9 @@ impl Library {
                 .map(|r| r.header().compliancy as i64)
                 .unwrap_or(reader.get_version() as i64);
             conn.execute("INSERT INTO catalog.sources SELECT ?,?,?,?,?,?,?,?,?,1,modified_sequence,?,? FROM catalog.library",params![source,robot,recording,digest,length,relative,original_path.to_string_lossy().as_ref(),decoder,version,id(),observations])?;
+            if !hoot && version == 256 {
+                conn.execute("INSERT INTO catalog.session_references SELECT ?,?,'source_reference',1 WHERE NOT EXISTS (SELECT 1 FROM catalog.session_references WHERE session_id=?)", params![session,source,session])?;
+            }
             conn.execute_batch("CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR)")?;
             let run = assignment.and_then(|a| a.run_directory.as_ref());
             let relative_input = run

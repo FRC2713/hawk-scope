@@ -1,0 +1,23 @@
+{
+  "columns": ["session", "sequence", "time", "segment", "session_time", "offset", "method", "uncertainty", "x", "y", "x_origin_sequence", "x_origin_time", "y_origin_sequence", "y_origin_time"],
+  "rows": [
+    ["S1", "0", "10", "0", "10", "0", "source_reference", null, "9007199254740993", null, "0", "10", null, null],
+    ["S1", "1", "10", "0", "10", "0", "source_reference", null, "42", null, "1", "10", null, null],
+    ["S1", "2", "15", "0", "15", "0", "source_reference", null, "42", "7", "1", "10", "2", "15"],
+    ["S1", "3", "20", "0", "20", "0", "source_reference", null, "42", "8", "1", "10", "3", "20"],
+    ["S1", "4", "2", "1", null, null, null, null, null, "9", null, null, "4", "2"],
+    ["S1", "5", "3", "1", null, null, null, null, "5", "9", "5", "3", "4", "2"],
+    ["S2", "0", "10", "0", "10", "0", "source_reference", null, null, "11", null, null, "0", "10"],
+    ["S2", "1", "12", "0", "12", "0", "source_reference", null, "6", "11", "1", "12", "0", "10"]
+  ],
+  "raw_rows": [
+    ["S1", "0", "10", "9007199254740993", null],
+    ["S1", "1", "10", "42", null],
+    ["S1", "2", "15", null, "7"],
+    ["S1", "3", "20", null, "8"],
+    ["S1", "4", "2", null, "9"],
+    ["S1", "5", "3", "5", null],
+    ["S2", "0", "10", null, "11"],
+    ["S2", "1", "12", "6", null]
+  ]
+}

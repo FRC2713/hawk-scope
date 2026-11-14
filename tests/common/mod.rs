@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 pub mod fixture;
+#[allow(unused_imports)]
 pub use fixture::fixture;
 pub fn setup() -> (tempfile::TempDir, hawk_scope::core::Library, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -9,3 +10,7 @@ pub fn setup() -> (tempfile::TempDir, hawk_scope::core::Library, String) {
         .unwrap();
     (dir, library, robot)
 }
+
+pub mod interpretation_fixture;
+
+pub use hawk_scope::core as interpretation_core;

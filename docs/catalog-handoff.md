@@ -179,3 +179,39 @@ Before release, dispatch the full Windows/Linux x64/Apple Silicon matrix, verify
 actual runtimes and installed desktop journeys on each supported platform, and
 record offline/relocated-host results separately. Windows development checks do
 not imply those release checks have passed.
+
+## Story 3.1 interpretation extension (2026-11-13)
+
+The preceding Epic 2 versions and acceptance results are historical evidence.
+Current writes use metadata schema 3, typed-payload layout 1 and archive format 2.
+Schema 1/2 libraries and older archives require original-log recovery; there is no
+silent interpretation migration. Session references are application-table records,
+validated and preserved by regeneration and backup/restore.
+
+Shared discovery now supplies `memory.analytical.robot_ID`, typed columns and
+`f_ID_origin_sequence` / `f_ID_origin_time_us` alongside unchanged raw names.
+Every supported WPILog observation remains an event; decoder sequence orders equal
+times. Carry partitions include robot/session/recording/source/segment; timestamp
+regression starts an empty segment before the regressing observation. Outer SQL
+filters preserve predecessors. Origins identify the contributing observation;
+there is no expiry, resampling, name-based mapping or inferred file synchronization.
+
+The first committed WPILog 1.0 in a session declares its local reference. Segment zero
+retains original source time as session time with offset zero and method
+`source_reference`; measured uncertainty stays null. Other sources/reset segments
+have unknown shared placement. Hoot retains raw access and unknown alignment.
+Query views and reference metadata are read from the same pinned snapshot.
+
+The independent expected manifest is `tests/fixtures/interpretation-expected.json`.
+`verify-interpretation.ps1` writes named fixtures, comparison SQL and per-command
+measurements under `target`, enforcing 30-second process deadlines. Native Windows
+agent-operated smoke and automated results are recorded in the story plan; neither
+substitutes for the later human installed acceptance gate.
+
+Story 3.1 development verification completed on 2026-11-13: native Windows smoke
+using `target/interpretation-20261113-205413/library` passed discovery, two-session
+raw/analytical results, exact integer inspection and Catalog/SQL navigation.
+Formal Quick review found one unsupported-reference-version publication defect;
+the WPILog 1.0 guard and regression resolved it, with no remaining findings or
+deferrals. Post-fix verification passed 109 tests, the desktop build and bounded
+CLI verifier. Screenshots and measurements are recorded in the story plan.

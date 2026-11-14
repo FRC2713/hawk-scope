@@ -163,21 +163,23 @@ impl Library {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if matches!(&versions,Ok(v) if v.as_slice()==[1]) {
+        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2]) {
             let mut error = Error::new(
                 "legacy_library",
                 "This library uses an older format. Create a new library and import its original logs.",
             );
-            error.details = Some(serde_json::json!({"path":self.root,"schema_version":1}));
+            error.details = Some(
+                serde_json::json!({"path":self.root,"schema_version":versions.as_ref().ok().and_then(|v|v.first()).copied()}),
+            );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[2]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[3]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":2}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":3}),
             );
             return Err(error);
         }
@@ -197,6 +199,7 @@ impl Library {
             );
             return Err(error);
         }
+        validate_session_references(conn)?;
         Ok(())
     }
     pub fn initialize(&self, c: &Control) -> Result<()> {
@@ -241,6 +244,7 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.robots (id VARCHAR, name VARCHAR, season INTEGER, team INTEGER, created_sequence BIGINT, revision BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.session_references (session_id VARCHAR, source_id VARCHAR, method VARCHAR, version INTEGER);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
@@ -254,7 +258,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,2,?)",
+                "INSERT INTO catalog.library VALUES (?,3,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch("COMMIT")?;
@@ -547,6 +551,12 @@ impl Library {
                 ));
             }
         }
+        if kind == "sources" {
+            let filter = robot
+                .map(|id| format!(" WHERE s.robot_id={}", literal(id)))
+                .unwrap_or_default();
+            return snapshot.execute(&format!("SELECT s.*, CASE WHEN ref.source_id=s.id THEN 'source_reference' ELSE 'unknown' END AS alignment,ref.method AS reference_method,ref.version AS reference_version FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id{filter}"), query::Limits::default(),c);
+        }
         let filter = if let Some(robot) = robot {
             if kind == "recordings" {
                 return snapshot.execute(&format!("SELECT r.* FROM catalog.recordings r JOIN catalog.sessions s ON r.session_id=s.id WHERE s.robot_id={}", literal(robot)), query::Limits::default(), c);
@@ -560,7 +570,7 @@ impl Library {
             String::new()
         };
         let selection = if kind == "fields" {
-            let selection = "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation FROM catalog.fields f";
+            let selection = fields_selection();
             return snapshot.execute(&format!("{selection}{filter}"), query::Limits::default(), c);
         } else if kind == "sessions" {
             let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", query::Limits::default(), c)?;
@@ -610,6 +620,10 @@ mod tests {
         for (mutation, code) in [
             (
                 "UPDATE catalog.library SET schema_version=1",
+                "legacy_library",
+            ),
+            (
+                "UPDATE catalog.library SET schema_version=2",
                 "legacy_library",
             ),
             (
@@ -800,4 +814,62 @@ pub fn session_matches(
     )
     .to_lowercase()
     .contains(&search.trim().to_lowercase())
+}
+
+/// References are explicit local conventions, never inferred from publication order.
+pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
+    let invalid: i64 = conn.query_row(
+        "SELECT count(*) FROM catalog.session_references ref
+         WHERE ref.session_id IS NULL OR ref.source_id IS NULL
+         OR ref.method IS DISTINCT FROM 'source_reference' OR ref.version IS DISTINCT FROM 1
+         OR NOT EXISTS (SELECT 1 FROM catalog.sources src
+             JOIN catalog.recordings rec ON rec.id=src.recording_id
+             JOIN catalog.sessions sess ON sess.id=rec.session_id AND sess.robot_id=src.robot_id
+             WHERE src.id=ref.source_id AND sess.id=ref.session_id
+               AND src.decoder=? AND src.format_version=256)
+         OR (SELECT count(*) FROM catalog.session_references other WHERE other.session_id=ref.session_id)<>1",
+        [super::import::DECODER], |r| r.get(0),
+    )?;
+    if invalid != 0 {
+        return Err(Error::new(
+            "invalid_catalog",
+            "Invalid session reference or unsupported reference evidence version. Create a new library and import its original logs.",
+        ));
+    }
+    Ok(())
+}
+
+/// Shared snapshot-bound field discovery for CLI and desktop.
+pub(crate) fn fields_selection() -> &'static str {
+    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation, 'memory.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type FROM catalog.fields f"
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    #[test]
+    fn rejects_duplicate_dangling_and_unsupported_reference_evidence() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.session_references(session_id VARCHAR,source_id VARCHAR,method VARCHAR,version INTEGER); CREATE TABLE catalog.sources(id VARCHAR,recording_id VARCHAR,robot_id VARCHAR,decoder VARCHAR,format_version INTEGER); CREATE TABLE catalog.sessions(id VARCHAR,robot_id VARCHAR); CREATE TABLE catalog.recordings(id VARCHAR,session_id VARCHAR); INSERT INTO catalog.sessions VALUES ('session','robot'); INSERT INTO catalog.recordings VALUES ('recording','session'); INSERT INTO catalog.session_references VALUES ('session','source','source_reference',1)").unwrap();
+        conn.execute(
+            "INSERT INTO catalog.sources VALUES ('source','recording','robot',?,256)",
+            [super::super::import::DECODER],
+        )
+        .unwrap();
+        validate_session_references(&conn).unwrap();
+        for mutation in [
+            "UPDATE catalog.session_references SET version=2",
+            "UPDATE catalog.session_references SET method='guessed'",
+            "UPDATE catalog.session_references SET source_id='missing'",
+            "UPDATE catalog.session_references SET session_id='missing'",
+            "INSERT INTO catalog.session_references SELECT * FROM catalog.session_references",
+            "UPDATE catalog.sources SET decoder='unknown'",
+            "UPDATE catalog.sources SET format_version=999",
+        ] {
+            conn.execute_batch("BEGIN").unwrap();
+            conn.execute_batch(mutation).unwrap();
+            assert!(validate_session_references(&conn).is_err(), "{mutation}");
+            conn.execute_batch("ROLLBACK").unwrap();
+        }
+    }
 }

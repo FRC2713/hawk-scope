@@ -9,6 +9,20 @@ use sqlparser::{
     parser::Parser,
 };
 use std::{cell::RefCell, collections::HashSet, ops::ControlFlow};
+/// Stable attribution and interpretation columns shared by discovery adapters.
+pub const ANALYTICAL_COLUMNS: &[(&str, &str)] = &[
+    ("_hs_robot_id", "VARCHAR"),
+    ("_hs_session_id", "VARCHAR"),
+    ("_hs_recording_id", "VARCHAR"),
+    ("_hs_source_id", "VARCHAR"),
+    ("_hs_source_sequence", "BIGINT"),
+    ("_hs_source_time_us", "BIGINT"),
+    ("_hs_segment_id", "BIGINT"),
+    ("_hs_session_time_us", "BIGINT"),
+    ("_hs_offset_us", "BIGINT"),
+    ("_hs_alignment_method", "VARCHAR"),
+    ("_hs_uncertainty_us", "BIGINT"),
+];
 pub const MAX_SQL_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -163,6 +177,7 @@ pub struct Snapshot {
     _lifecycle: locking::Lock,
     pub snapshot_id: String,
     raw_views: RefCell<HashSet<String>>,
+    analytical_views: RefCell<HashSet<String>>,
 }
 
 /// Direct observation scans avoid constructing the wide compatibility view.
@@ -175,7 +190,7 @@ pub struct ObservationFilter<'a> {
 }
 
 #[derive(Default)]
-struct RawRelations(HashSet<String>);
+struct RawRelations(HashSet<String>, HashSet<String>);
 impl Visitor for RawRelations {
     type Break = ();
     fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
@@ -193,14 +208,24 @@ impl Visitor for RawRelations {
                 .collect();
             if let Some(parts) = parts {
                 let relation = match parts.as_slice() {
-                    [schema, relation] if schema == "raw" => Some(relation),
-                    [catalog, schema, relation] if catalog == "memory" && schema == "raw" => {
-                        Some(relation)
+                    [schema, relation] if schema == "raw" || schema == "analytical" => {
+                        Some((schema, relation))
+                    }
+                    [catalog, schema, relation]
+                        if catalog == "memory" && (schema == "raw" || schema == "analytical") =>
+                    {
+                        Some((schema, relation))
                     }
                     _ => None,
                 };
-                if let Some(robot) = relation.and_then(|relation| relation.strip_prefix("robot_")) {
-                    self.0.insert(robot.to_owned());
+                if let Some((schema, relation)) = relation {
+                    if let Some(robot) = relation.strip_prefix("robot_") {
+                        if schema == "analytical" {
+                            self.1.insert(robot.to_owned());
+                        } else {
+                            self.0.insert(robot.to_owned());
+                        }
+                    }
                 }
             }
         }
@@ -226,7 +251,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             c.check()?;
-            conn.execute_batch("CREATE SCHEMA memory.raw")?;
+            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical")?;
             c.check()?;
             conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
             Ok(snapshot_id)
@@ -235,6 +260,7 @@ impl Library {
         let snapshot_id = c.check().and(result)?;
         Ok(Snapshot {
             raw_views: RefCell::new(HashSet::new()),
+            analytical_views: RefCell::new(HashSet::new()),
             conn,
             _lifecycle: lifecycle,
             snapshot_id,
@@ -299,6 +325,9 @@ impl Snapshot {
         for statement in statements {
             let _ = statement.visit(&mut requested);
         }
+        for robot in requested.1 {
+            self.prepare_analytical_view(&robot, c)?;
+        }
         for robot in requested.0 {
             c.check()?;
             if self.raw_views.borrow().contains(&robot) {
@@ -348,6 +377,67 @@ impl Snapshot {
             self.raw_views.borrow_mut().insert(robot.clone());
             crate::diagnostics::log("DEBUG", json!({"event":"raw_view_created","robot_id":robot,"elapsed_seconds":started.elapsed().as_secs_f64()}).to_string());
         }
+        Ok(())
+    }
+
+    fn prepare_analytical_view(&self, robot: &str, c: &Control) -> Result<()> {
+        if self.analytical_views.borrow().contains(robot) {
+            return Ok(());
+        }
+        if !generated_id(robot) {
+            return Err(Error::new(
+                "invalid_sql",
+                "Invalid analytical robot relation",
+            ));
+        }
+        let exists: i64 = self.conn.query_row(
+            "SELECT count(*) FROM catalog.robots WHERE id=?",
+            [robot],
+            |r| r.get(0),
+        )?;
+        if exists != 1 {
+            return Err(Error::new("missing_entity", "Robot does not exist"));
+        }
+        super::storage::validate_robot_raw_columns(&self.conn, robot)?;
+        let fields = self.conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?
+            .query_map([robot], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
+            .collect::<std::result::Result<Vec<_>,_>>()?;
+        let mut carried = String::new();
+        let mut projection = String::new();
+        for (field, alias, declared) in fields {
+            c.check()?;
+            if !generated_id(&field) || alias != format!("f_{field}") {
+                return Err(Error::new(
+                    "invalid_catalog",
+                    "Invalid generated field identifier",
+                ));
+            }
+            // Carry an observation, rather than a non-null payload: nested nulls remain data.
+            carried.push_str(&format!(",last_value(CASE WHEN field_id={} THEN struct_pack(value := {}, seq := source_sequence, time := source_time_us) END IGNORE NULLS) OVER continuity AS carried_{alias}", literal(&field), payload_column(&declared)));
+            projection.push_str(&format!(",carried_{alias}.value AS {alias},carried_{alias}.seq AS {alias}_origin_sequence,carried_{alias}.time AS {alias}_origin_time_us"));
+        }
+        // All windows precede the user's outer predicates. Source order establishes
+        // local WPILog continuity; neither grouping nor a file start aligns clocks.
+        self.conn.execute_batch(&format!("CREATE VIEW memory.analytical.robot_{robot} AS
+            WITH ordered AS (
+                SELECT t.*,s.robot_id,r.session_id,s.recording_id,ref.source_id AS reference_source,
+                    CASE WHEN t.source_time_us < lag(t.source_time_us) OVER (PARTITION BY s.robot_id,r.session_id,s.recording_id,t.source_id ORDER BY t.source_sequence) THEN 1 ELSE 0 END AS reset
+                FROM lake.telemetry.robot_{robot} t
+                JOIN lake.catalog.sources s ON s.id=t.source_id
+                JOIN lake.catalog.recordings r ON r.id=s.recording_id
+                LEFT JOIN lake.catalog.session_references ref ON ref.session_id=r.session_id
+                WHERE s.decoder={} AND s.format_version=256
+            ), segmented AS (
+                SELECT *,CAST(sum(reset) OVER (PARTITION BY robot_id,session_id,recording_id,source_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS BIGINT) AS segment_id FROM ordered
+            ), carried AS (
+                SELECT *{carried} FROM segmented WINDOW continuity AS (PARTITION BY robot_id,session_id,recording_id,source_id,segment_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+            ) SELECT robot_id AS _hs_robot_id,session_id AS _hs_session_id,recording_id AS _hs_recording_id,source_id AS _hs_source_id,source_sequence AS _hs_source_sequence,source_time_us AS _hs_source_time_us,
+                segment_id AS _hs_segment_id,
+                CASE WHEN source_id=reference_source AND segment_id=0 THEN source_time_us END AS _hs_session_time_us,
+                CASE WHEN source_id=reference_source AND segment_id=0 THEN 0::BIGINT END AS _hs_offset_us,
+                CASE WHEN source_id=reference_source AND segment_id=0 THEN 'source_reference' END AS _hs_alignment_method,
+                NULL::BIGINT AS _hs_uncertainty_us{projection} FROM carried", literal(super::import::DECODER)))?;
+        self.analytical_views.borrow_mut().insert(robot.to_owned());
         Ok(())
     }
 
@@ -498,6 +588,29 @@ mod tests {
         let statements = validated_statements("WITH x AS (SELECT * FROM \"memory\".\"raw\".\"robot_abc\") SELECT 'raw.robot_fake' FROM x JOIN raw.robot_def d ON true").unwrap();
         let _ = statements.visit(&mut relations);
         assert_eq!(relations.0, HashSet::from(["abc".into(), "def".into()]));
+    }
+
+    #[test]
+    fn analytical_carry_preserves_nested_null_payloads() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path()).unwrap();
+        let c = Control::new(Duration::from_secs(30));
+        let robot = library.create_robot("Nested", 2026, None, &c).unwrap();
+        let source = id();
+        let array = id();
+        let integer = id();
+        let decoder = super::super::import::DECODER;
+        library.connect(false,&c).unwrap().execute_batch(&format!("BEGIN;
+            INSERT INTO catalog.recordings VALUES ('recording','session','source','unknown');
+            INSERT INTO catalog.sources VALUES ('{source}','{robot}','recording','hash',0,'retained','original','{decoder}',256,1,1,'token',2);
+            INSERT INTO catalog.fields VALUES ('{array}','{robot}','{source}',1,0,'array','double[]','f_{array}',''),('{integer}','{robot}','{source}',2,0,'integer','int64','f_{integer}','');
+            INSERT INTO catalog.raw_columns VALUES ('{array}','{robot}',0),('{integer}','{robot}',1);
+            INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double_list,value_bigint) VALUES ('{source}','{array}',0,10,[NULL,2.5],NULL),('{source}','{integer}',1,20,NULL,7); COMMIT;")).unwrap();
+        let result=library.query(&format!("SELECT f_{array},f_{array}_origin_sequence,f_{array}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_sequence=1"),Limits::default(),&c).unwrap();
+        assert_eq!(
+            result.rows,
+            vec![vec![json!([null, 2.5]), json!("0"), json!("10")]]
+        );
     }
 
     #[test]

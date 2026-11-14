@@ -689,3 +689,50 @@ fn cli_practice_discovery_and_storage() {
             > std::fs::metadata(input).unwrap().len() + 100
     );
 }
+
+#[test]
+fn cli_matches_independent_two_session_raw_and_analytical_oracles() {
+    use common::interpretation_fixture as f;
+    use hawk_scope::core::import::ImportDestination;
+    let (dir, library, robot) = common::setup();
+    let a = dir.path().join("interpretation-session-a.wpilog");
+    let b = dir.path().join("interpretation-session-b.wpilog");
+    f::session_a(&a);
+    f::session_b(&b);
+    let sources = [
+        f::import(
+            &library,
+            &a,
+            &robot,
+            ImportDestination::CreateSession { label: "S1".into() },
+        ),
+        f::import(
+            &library,
+            &b,
+            &robot,
+            ImportDestination::CreateSession { label: "S2".into() },
+        ),
+    ];
+    for (sql, expected) in [
+        (
+            f::raw_comparison(&library, &robot, &sources),
+            f::raw_expected(),
+        ),
+        (f::comparison(&library, &robot, &sources), f::expected()),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["--timeout-seconds", "30", "query", "--sql", &sql])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["data"]["rows"], serde_json::json!(expected));
+        assert_eq!(result["data"]["complete"], true);
+    }
+}

@@ -83,6 +83,11 @@ pub struct Field {
     pub declared: String,
     pub column: String,
     pub metadata: String,
+    pub raw_relation: String,
+    pub analytical_relation: String,
+    pub logical_type: String,
+    pub origin_sequence: String,
+    pub origin_time: String,
 }
 #[derive(Clone, Default)]
 pub struct Catalog {
@@ -159,8 +164,11 @@ impl Catalog {
         let source_rows = read(
             "SELECT s.id, r.session_id, s.recording_id, s.original_path,
                     s.retained_path, s.byte_length, s.observations, s.sha256, s.decoder,
-                    s.format_version, s.revision, s.modified_sequence, s.publication_token
-             FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id",
+                    s.format_version, s.revision, s.modified_sequence, s.publication_token,
+                    CASE WHEN ref.source_id=s.id THEN 'Local reference (first segment)' ELSE 'Unknown alignment' END,
+                    ref.method, ref.version
+             FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id
+             LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id",
         )?;
         let provenance = if metadata
             .rows
@@ -209,6 +217,9 @@ impl Catalog {
                     "Source revision",
                     "Modified sequence",
                     "Publication token",
+                    "Alignment",
+                    "Reference method",
+                    "Reference version",
                 ]
                 .into_iter()
                 .zip(row.iter().skip(9))
@@ -223,20 +234,25 @@ impl Catalog {
                 .collect(),
             })
             .collect();
-        let field_rows = read(
-            "SELECT robot_id, source_id, name, declared_type, column_name, metadata
-             FROM catalog.fields ORDER BY name, source_id",
-        )?;
+        let field_rows = read(&format!(
+            "{} ORDER BY name, source_id",
+            crate::core::storage::fields_selection()
+        ))?;
         let fields = field_rows
             .rows
             .into_iter()
             .map(|row| Field {
-                robot: text(&row[0]),
-                source: text(&row[1]),
-                name: text(&row[2]),
-                declared: text(&row[3]),
-                column: text(&row[4]),
-                metadata: text(&row[5]),
+                robot: text(&row[1]),
+                source: text(&row[2]),
+                name: text(&row[5]),
+                declared: text(&row[6]),
+                column: text(&row[7]),
+                metadata: text(&row[8]),
+                logical_type: text(&row[9]),
+                raw_relation: text(&row[10]),
+                analytical_relation: text(&row[11]),
+                origin_sequence: text(&row[12]),
+                origin_time: text(&row[13]),
             })
             .collect();
         Ok(Self {
@@ -353,10 +369,10 @@ pub fn quoted(value: &str) -> String {
 }
 pub fn field_sql(field: &Field) -> String {
     format!(
-        "SELECT _hs_source_time_us, {} AS \"{}\"\nFROM memory.raw.robot_{}\nWHERE _hs_source_id = {}\n  AND {} IS NOT NULL\nORDER BY _hs_source_sequence\nLIMIT 1000;",
+        "SELECT _hs_source_time_us, {} AS \"{}\"\nFROM {}\nWHERE _hs_source_id = {}\n  AND {} IS NOT NULL\nORDER BY _hs_source_sequence\nLIMIT 1000;",
         field.column,
         field.name.replace('"', "\"\""),
-        field.robot,
+        field.raw_relation,
         quoted(&field.source),
         field.column
     )
