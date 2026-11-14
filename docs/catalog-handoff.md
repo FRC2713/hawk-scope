@@ -215,3 +215,33 @@ Formal Quick review found one unsupported-reference-version publication defect;
 the WPILog 1.0 guard and regression resolved it, with no remaining findings or
 deferrals. Post-fix verification passed 109 tests, the desktop build and bounded
 CLI verifier. Screenshots and measurements are recorded in the story plan.
+
+## Story 3.2 equivalent field names (2026-11-13)
+
+The preceding versions and acceptance results remain historical. Current writes
+use metadata schema 4, typed-payload layout 1 and archive format 3. The direct
+application tables `signals`, `signal_fields` and `signal_aliases` preserve stable
+signal IDs, revisions and original source bindings. Older schemas/archives are
+rejected; recover their original logs with a compatible application.
+
+Desktop field details and `robot signal --robot ID create|edit|list|remove` share
+transactional operations. Edits replace all associations and require the expected
+revision; removal additionally requires the identified signal ID as confirmation.
+Missing explicit unit/meaning evidence requires asserted equivalence for multiple
+bindings; declared types and known `unit`/`units`/`meaning` strings must agree.
+No name matching, unit conversion, alias chains or cross-robot associations occur.
+
+`schema` and `catalog signal_names` expose all analytical names and exact
+`_origin_field_id`, `_origin_sequence`, `_origin_time_us` columns. All names share
+one carried observation selected before the existing continuity windows. Source
+sequence resolves competing bindings and equal times; reset/session/source
+boundaries remain intact. Raw relations and telemetry are unchanged. Views read
+mapping metadata from the query's pinned transaction, including lazy preparation.
+Regeneration preserves bindings; backup and restore validate relationships and
+semantic/namespace compatibility. Desktop retains failed/conflicting drafts and
+requires explicit reruns; it does not refresh existing query results automatically.
+
+Bounded synthetic acceptance lives in `tests/mappings.rs`, the CLI shared-name
+journey and the rendered desktop shared-name interaction test. These cover exact
+integers, ten alias origins, two sessions, competing bindings/reset, stale edits,
+confirmed removal and recovery. Human installed delivery remains story 3.7.

@@ -544,6 +544,7 @@ impl Desktop {
             .find(|field| self.selected_field.as_ref() == Some(&field.key()))
         {
             ui.separator();
+            self.signal_actions(ui, field);
             ui.add(
                 egui::Label::new(RichText::new(&field.name).monospace().strong())
                     .wrap()

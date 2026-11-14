@@ -10,6 +10,7 @@ use std::{
 pub mod import;
 pub mod locking;
 pub mod maintenance;
+pub mod mappings;
 pub mod query;
 pub mod storage;
 pub use storage::Library;

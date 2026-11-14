@@ -68,7 +68,7 @@ enum Command {
         command: RobotCommand,
     },
     Catalog {
-        #[arg(value_parser=["robots","sessions","recordings","sources","fields","source_provenance"])]
+        #[arg(value_parser=["robots","sessions","recordings","sources","fields","signals","signal_names","source_provenance"])]
         kind: String,
         #[arg(long)]
         robot: Option<String>,
@@ -115,6 +115,13 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum RobotCommand {
+    /// Manage names for equivalent source fields on one robot.
+    Signal {
+        #[arg(long)]
+        robot: String,
+        #[command(subcommand)]
+        command: SignalCommand,
+    },
     Create {
         #[arg(long)]
         name: String,
@@ -122,6 +129,54 @@ enum RobotCommand {
         season: i32,
         #[arg(long)]
         team: Option<i32>,
+    },
+}
+
+#[derive(clap::Args)]
+struct SignalFields {
+    #[arg(long)]
+    name: String,
+    #[arg(long = "alias")]
+    aliases: Vec<String>,
+    #[arg(long = "field", required = true)]
+    field_ids: Vec<String>,
+    /// Confirm equivalence where unit or meaning evidence is missing.
+    #[arg(long)]
+    assert_equivalent: bool,
+}
+impl From<SignalFields> for hawk_scope::core::mappings::SignalInput {
+    fn from(f: SignalFields) -> Self {
+        Self {
+            name: f.name,
+            aliases: f.aliases,
+            field_ids: f.field_ids,
+            assert_equivalent: f.assert_equivalent,
+        }
+    }
+}
+#[derive(Subcommand)]
+enum SignalCommand {
+    List,
+    Create {
+        #[command(flatten)]
+        fields: SignalFields,
+    },
+    Edit {
+        #[arg(long)]
+        signal: String,
+        #[arg(long)]
+        expected_revision: i64,
+        #[command(flatten)]
+        fields: SignalFields,
+    },
+    Remove {
+        #[arg(long)]
+        signal: String,
+        #[arg(long)]
+        expected_revision: i64,
+        /// Repeat the signal ID to confirm removal of all its names and associations.
+        #[arg(long)]
+        confirm: Option<String>,
     },
 }
 
@@ -379,6 +434,39 @@ pub fn run() -> i32 {
             Command::Robot {
                 command: RobotCommand::Create { name, season, team },
             } => Ok(json!({"robot_id":library.create_robot(&name,season,team,&control)?})),
+            Command::Robot {
+                command: RobotCommand::Signal { robot, command },
+            } => match command {
+                SignalCommand::List => value(library.signals(&robot, &control)?),
+                SignalCommand::Create { fields } => {
+                    value(library.create_signal(&robot, &fields.into(), &control)?)
+                }
+                SignalCommand::Edit {
+                    signal,
+                    expected_revision,
+                    fields,
+                } => value(library.update_signal(
+                    &robot,
+                    &signal,
+                    expected_revision,
+                    &fields.into(),
+                    &control,
+                )?),
+                SignalCommand::Remove {
+                    signal,
+                    expected_revision,
+                    confirm,
+                } => {
+                    library.remove_signal(
+                        &robot,
+                        &signal,
+                        expected_revision,
+                        confirm.as_deref(),
+                        &control,
+                    )?;
+                    Ok(json!({"signal_id":signal,"status":"removed"}))
+                }
+            },
             Command::Catalog { kind, robot } => {
                 value(library.discover(&kind, robot.as_deref(), &control)?)
             }
@@ -388,7 +476,7 @@ pub fn run() -> i32 {
                     return Err(Error::new("missing_entity", "Robot does not exist"));
                 }
                 Ok(
-                    json!({"relation":format!("memory.raw.robot_{robot}"),"analytical_relation":format!("memory.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?}),
+                    json!({"relation":format!("memory.raw.robot_{robot}"),"analytical_relation":format!("memory.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?,"signal_names":library.discover("signal_names",Some(&robot),&control)?}),
                 )
             }
             Command::Import {

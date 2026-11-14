@@ -77,6 +77,7 @@ impl Source {
 }
 #[derive(Clone, Debug)]
 pub struct Field {
+    pub id: String,
     pub robot: String,
     pub source: String,
     pub name: String,
@@ -95,6 +96,7 @@ pub struct Catalog {
     pub sessions: Vec<Session>,
     pub sources: Vec<Source>,
     pub fields: Vec<Field>,
+    pub signals: Vec<crate::core::mappings::Signal>,
     pub snapshot: String,
 }
 impl Catalog {
@@ -242,6 +244,7 @@ impl Catalog {
             .rows
             .into_iter()
             .map(|row| Field {
+                id: text(&row[0]),
                 robot: text(&row[1]),
                 source: text(&row[2]),
                 name: text(&row[5]),
@@ -260,6 +263,7 @@ impl Catalog {
             sessions,
             sources,
             fields,
+            signals: snapshot.signals(None, control)?,
             snapshot: snapshot.snapshot_id.clone(),
         })
     }
@@ -349,12 +353,9 @@ impl Field {
         (self.source.clone(), self.column.clone())
     }
     pub fn unit(&self) -> Option<String> {
-        let metadata: Value = serde_json::from_str(&self.metadata).ok()?;
-        metadata
-            .get("unit")
-            .or_else(|| metadata.get("units"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+        crate::core::mappings::field_evidence(&self.metadata)
+            .ok()?
+            .unit
     }
 }
 pub fn text(v: &Value) -> String {

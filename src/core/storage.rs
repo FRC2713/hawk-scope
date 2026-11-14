@@ -148,7 +148,11 @@ impl Library {
                 ));
             }
             if validate {
+                // Relationship validation reads several metadata tables. Keep its
+                // preflight consistent while another client publishes an edit.
+                conn.execute_batch("BEGIN")?;
                 self.validate_schema(&conn)?;
+                conn.execute_batch("COMMIT")?;
             }
             Ok(())
         })();
@@ -163,7 +167,8 @@ impl Library {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2]) {
+        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2] || v.as_slice()==[3])
+        {
             let mut error = Error::new(
                 "legacy_library",
                 "This library uses an older format. Create a new library and import its original logs.",
@@ -173,13 +178,13 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[3]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[4]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":3}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":4}),
             );
             return Err(error);
         }
@@ -200,6 +205,7 @@ impl Library {
             return Err(error);
         }
         validate_session_references(conn)?;
+        super::mappings::validate_mappings(conn)?;
         Ok(())
     }
     pub fn initialize(&self, c: &Control) -> Result<()> {
@@ -248,6 +254,9 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.signals (id VARCHAR, robot_id VARCHAR, name VARCHAR, revision BIGINT, assert_equivalent BOOLEAN);
+ CREATE TABLE IF NOT EXISTS catalog.signal_fields (signal_id VARCHAR, field_id VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.signal_aliases (signal_id VARCHAR, name VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.raw_columns (field_id VARCHAR, robot_id VARCHAR, ordinal BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.controls (source_id VARCHAR, record_sequence BIGINT, source_time_us BIGINT, payload BLOB);
@@ -258,7 +267,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,3,?)",
+                "INSERT INTO catalog.library VALUES (?,4,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch("COMMIT")?;
@@ -525,6 +534,8 @@ impl Library {
             "recordings",
             "sources",
             "fields",
+            "signals",
+            "signal_names",
             "source_provenance",
         ]
         .contains(&kind)
@@ -550,6 +561,19 @@ impl Library {
                     "Robot does not exist; list catalog robots",
                 ));
             }
+        }
+        if kind == "signal_names" {
+            let filter = robot
+                .map(|id| format!(" WHERE robot_id={}", literal(id)))
+                .unwrap_or_default();
+            return snapshot.execute(
+                &format!(
+                    "SELECT * FROM ({}) names{filter}",
+                    super::mappings::names_selection()
+                ),
+                query::Limits::default(),
+                c,
+            );
         }
         if kind == "sources" {
             let filter = robot
@@ -624,6 +648,10 @@ mod tests {
             ),
             (
                 "UPDATE catalog.library SET schema_version=2",
+                "legacy_library",
+            ),
+            (
+                "UPDATE catalog.library SET schema_version=3",
                 "legacy_library",
             ),
             (

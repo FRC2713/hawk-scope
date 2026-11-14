@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
 };
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -167,15 +167,16 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 3 {
+    if result.1 != 4 {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 3 is supported",
+            "Only library schema 4 is supported",
         ));
     }
     Ok(result)
 }
 pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
+    super::mappings::validate_mappings(conn)?;
     let descriptor = conn
         .prepare("SELECT layout,version FROM catalog.storage_layout")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
@@ -283,7 +284,7 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
             "Missing or incompatible telemetry field-column binding",
         ));
     }
-    if schema == 3 {
+    if schema == 4 {
         storage::validate_raw_columns(conn)?;
         storage::validate_session_references(conn)?;
         let duplicates: i64 = conn.query_row(
@@ -634,7 +635,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || manifest.schema_version != 3 {
+    if manifest.format_version != FORMAT || manifest.schema_version != 4 {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",

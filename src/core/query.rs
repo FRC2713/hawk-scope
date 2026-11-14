@@ -416,6 +416,34 @@ impl Snapshot {
             carried.push_str(&format!(",last_value(CASE WHEN field_id={} THEN struct_pack(value := {}, seq := source_sequence, time := source_time_us) END IGNORE NULLS) OVER continuity AS carried_{alias}", literal(&field), payload_column(&declared)));
             projection.push_str(&format!(",carried_{alias}.value AS {alias},carried_{alias}.seq AS {alias}_origin_sequence,carried_{alias}.time AS {alias}_origin_time_us"));
         }
+        for signal in super::mappings::read_signals(&self.conn, Some(robot))? {
+            let declared: String = self.conn.query_row(
+                "SELECT declared_type FROM catalog.fields WHERE id=?",
+                [&signal.field_ids[0]],
+                |r| r.get(0),
+            )?;
+            let fields = signal
+                .field_ids
+                .iter()
+                .map(|f| literal(f))
+                .collect::<Vec<_>>()
+                .join(",");
+            let carried_name = format!("carried_signal_{}", signal.id);
+            carried.push_str(&format!(",last_value(CASE WHEN field_id IN ({fields}) THEN struct_pack(value := {}, field := field_id, seq := source_sequence, time := source_time_us) END IGNORE NULLS) OVER continuity AS {carried_name}",payload_column(&declared)));
+            for name in std::iter::once(&signal.name).chain(signal.aliases.iter()) {
+                for (member, suffix) in [
+                    ("value", ""),
+                    ("field", "_origin_field_id"),
+                    ("seq", "_origin_sequence"),
+                    ("time", "_origin_time_us"),
+                ] {
+                    projection.push_str(&format!(
+                        ",{carried_name}.{member} AS {}",
+                        super::mappings::quote_name(&format!("{name}{suffix}"))
+                    ));
+                }
+            }
+        }
         // All windows precede the user's outer predicates. Source order establishes
         // local WPILog continuity; neither grouping nor a file start aligns clocks.
         self.conn.execute_batch(&format!("CREATE VIEW memory.analytical.robot_{robot} AS
@@ -439,6 +467,29 @@ impl Snapshot {
                 NULL::BIGINT AS _hs_uncertainty_us{projection} FROM carried", literal(super::import::DECODER)))?;
         self.analytical_views.borrow_mut().insert(robot.to_owned());
         Ok(())
+    }
+
+    pub fn signals(
+        &self,
+        robot: Option<&str>,
+        c: &Control,
+    ) -> Result<Vec<super::mappings::Signal>> {
+        let interrupt = InterruptGuard::start(&self.conn, c)?;
+        let result = (|| {
+            if let Some(robot) = robot {
+                let count: i64 = self.conn.query_row(
+                    "SELECT count(*) FROM catalog.robots WHERE id=?",
+                    [robot],
+                    |r| r.get(0),
+                )?;
+                if count != 1 {
+                    return Err(Error::new("missing_entity", "Robot does not exist"));
+                }
+            }
+            super::mappings::read_signals(&self.conn, robot)
+        })();
+        drop(interrupt);
+        c.check().and(result)
     }
 
     pub fn execute(&self, sql: &str, limits: Limits, c: &Control) -> Result<QueryResult> {

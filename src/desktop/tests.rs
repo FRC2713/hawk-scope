@@ -203,6 +203,7 @@ fn catalog() -> Catalog {
         provenance: Vec::new(),
     };
     let field = |source: &str, robot: &str| model::Field {
+        id: format!("field_{source}"),
         robot: robot.into(),
         source: source.into(),
         name: "Drive \"velocity\"".into(),
@@ -232,6 +233,7 @@ fn catalog() -> Catalog {
             field("source_two", "new_robot"),
             field("source_other", "old_robot"),
         ],
+        signals: vec![],
         snapshot: "2".into(),
     }
 }
@@ -2203,4 +2205,302 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
         app.query.sql,
         "SELECT missing FROM memory.analytical.robot_missing"
     );
+}
+
+fn signal_frame(
+    context: &egui::Context,
+    app: &mut Desktop,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    context.global_style_mut(|s| s.animation_time = 0.0);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 1000.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| app.signal_editor(ui),
+    );
+    output.textures_delta.clear();
+    output
+}
+fn signal_click(context: &egui::Context, app: &mut Desktop, label: &str) {
+    let output = signal_frame(context, app, vec![]);
+    let pos = text_rect(&output, label).center();
+    signal_frame(
+        context,
+        app,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    signal_frame(
+        context,
+        app,
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+}
+fn signal_text(context: &egui::Context, app: &mut Desktop, id: &str, text: &str) {
+    context.memory_mut(|m| m.request_focus(egui::Id::unique(id)));
+    signal_frame(
+        context,
+        app,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers {
+                    ctrl: true,
+                    command: true,
+                    ..Default::default()
+                },
+            },
+            egui::Event::Text(text.into()),
+        ],
+    );
+}
+#[test]
+fn rendered_shared_names_create_query_conflict_and_remove() {
+    let (directory, mut app) = app();
+    let c = || interpretation_fixture::control();
+    let robot = app
+        .library
+        .create_robot("Renames", 2026, None, &c())
+        .unwrap();
+    let mut fields = vec![];
+    let mut sources = vec![];
+    for (name, value) in [("old", 9007199254740993i64), ("new", 42)] {
+        let path = directory.path().join(format!("{name}.wpilog"));
+        interpretation_fixture::write(
+            &path,
+            &[(name, "int64")],
+            &[(1, 10, value.to_le_bytes().to_vec())],
+        );
+        let source = interpretation_fixture::import(
+            &app.library,
+            &path,
+            &robot,
+            ImportDestination::CreateSession { label: name.into() },
+        );
+        fields.push(interpretation_fixture::field(&app.library, &source, name)[2..].to_string());
+        sources.push(source);
+    }
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    let first = app
+        .catalog
+        .fields
+        .iter()
+        .find(|f| f.id == fields[0])
+        .unwrap()
+        .clone();
+    let context = egui::Context::default();
+    let output = frame(&context, vec![], |ui| app.signal_actions(ui, &first));
+    click(
+        &context,
+        text_rect(&output, "Add shared name").center(),
+        |ui| app.signal_actions(ui, &first),
+    );
+    signal_frame(&context, &mut app, vec![]);
+    signal_text(&context, &mut app, "signal_name", "speed");
+    signal_text(
+        &context,
+        &mut app,
+        "signal_aliases",
+        &(0..10)
+            .map(|i| format!("alias{i}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    let second = app
+        .catalog
+        .fields
+        .iter()
+        .find(|f| f.id == fields[1])
+        .unwrap();
+    let label = format!("{} · int64 · new.wpilog · new", second.name);
+    signal_click(&context, &mut app, &label);
+    signal_click(&context, &mut app, "Save shared names");
+    poll_until(&mut app, |a| a.signal_job.is_none());
+    assert_eq!(
+        app.signal_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .as_ref()
+            .unwrap()
+            .code,
+        "equivalence_required"
+    );
+    signal_click(
+        &context,
+        &mut app,
+        "These source fields represent the same signal",
+    );
+    signal_click(&context, &mut app, "Save shared names");
+    poll_until(&mut app, |a| {
+        a.signal_job.is_none() && a.catalog_job.is_none()
+    });
+    assert!(app.signal_draft.is_none());
+    assert_eq!(app.catalog.signals.len(), 1);
+    let signal = app.catalog.signals[0].clone();
+    assert_eq!(signal.aliases.len(), 10);
+    let cols = (0..10)
+        .flat_map(|i| {
+            [
+                format!("alias{i}"),
+                format!("alias{i}_origin_field_id"),
+                format!("alias{i}_origin_sequence"),
+                format!("alias{i}_origin_time_us"),
+            ]
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    app.query.sql = format!(
+        "SELECT {cols} FROM memory.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
+        sources[0]
+    );
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    let result = app.query.result.as_ref().unwrap();
+    assert_eq!(result.rows.len(), 2);
+    for (row, value) in ["9007199254740993", "42"].iter().enumerate() {
+        for alias in 0..10 {
+            assert_eq!(&result.rows[row][alias * 4], value);
+            assert_eq!(result.rows[row][alias * 4 + 1], fields[row]);
+            assert_eq!(result.rows[row][alias * 4 + 2], "0");
+            assert_eq!(result.rows[row][alias * 4 + 3], "10");
+        }
+    }
+    let run_id = result.run_id.clone();
+    let output = frame(&context, vec![], |ui| app.signal_actions(ui, &first));
+    click(
+        &context,
+        text_rect(&output, "Edit shared names").center(),
+        |ui| app.signal_actions(ui, &first),
+    );
+    signal_frame(&context, &mut app, vec![]);
+    signal_text(&context, &mut app, "signal_name", "retained draft");
+    let concurrent = crate::core::mappings::SignalInput {
+        name: "other client".into(),
+        aliases: signal.aliases.clone(),
+        field_ids: fields.clone(),
+        assert_equivalent: true,
+    };
+    app.library
+        .update_signal(&robot, &signal.id, 1, &concurrent, &c())
+        .unwrap();
+    signal_click(&context, &mut app, "Save shared names");
+    poll_until(&mut app, |a| a.signal_job.is_none());
+    assert_eq!(app.signal_draft.as_ref().unwrap().name, "retained draft");
+    assert_eq!(
+        app.signal_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .as_ref()
+            .unwrap()
+            .code,
+        "stale_revision"
+    );
+    signal_click(&context, &mut app, "Refresh catalog");
+    poll_until(&mut app, |a| a.catalog_job.is_none());
+    assert_eq!(app.signal_draft.as_ref().unwrap().name, "retained draft");
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, run_id);
+    assert!(app.query.stale);
+    signal_click(&context, &mut app, "Use current revision");
+    signal_click(&context, &mut app, "Save shared names");
+    poll_until(&mut app, |a| {
+        a.signal_job.is_none() && a.catalog_job.is_none()
+    });
+    let output = frame(&context, vec![], |ui| app.signal_actions(ui, &first));
+    click(
+        &context,
+        text_rect(&output, "Edit shared names").center(),
+        |ui| app.signal_actions(ui, &first),
+    );
+    signal_frame(&context, &mut app, vec![]);
+    signal_text(&context, &mut app, "signal_name", "unsaved removal name");
+    signal_click(&context, &mut app, "Remove shared names…");
+    let output = signal_frame(&context, &mut app, vec![]);
+    assert!(output_text(&output).contains("2 source fields on Renames"));
+    assert!(output_text(&output).contains("Remove 'retained draft'"));
+    signal_click(&context, &mut app, "Remove shared names");
+    assert!(app.signal_job.is_none());
+    signal_click(&context, &mut app, "Confirm removal of this shared signal");
+    signal_click(&context, &mut app, "Remove shared names");
+    poll_until(&mut app, |a| {
+        a.signal_job.is_none() && a.catalog_job.is_none()
+    });
+    assert!(app.catalog.signals.is_empty());
+    assert_eq!(app.catalog.fields.len(), 2);
+    assert_eq!(
+        app.library
+            .query(
+                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                Limits::default(),
+                &c()
+            )
+            .unwrap()
+            .rows[0][0],
+        "2"
+    );
+}
+
+#[test]
+fn rendered_shared_names_can_remove_but_not_readd_conflicting_field() {
+    let (_directory, mut app) = app();
+    app.catalog = catalog();
+    let moved = app.catalog.fields[0].clone();
+    let retained = app.catalog.fields[1].id.clone();
+    app.catalog.signals.push(crate::core::mappings::Signal {
+        id: "other_signal".into(),
+        robot_id: moved.robot.clone(),
+        name: "Other signal".into(),
+        revision: 1,
+        assert_equivalent: false,
+        aliases: vec![],
+        field_ids: vec![moved.id.clone()],
+    });
+    app.signal_draft = Some(SignalDraft {
+        robot: moved.robot.clone(),
+        signal: Some("edited_signal".into()),
+        revision: 1,
+        name: "Retained draft".into(),
+        fields: vec![moved.id.clone(), retained.clone()],
+        ..Default::default()
+    });
+    let context = egui::Context::default();
+    let label = format!(
+        "{} \u{00b7} double \u{00b7} source_one.wpilog \u{00b7} Practice one",
+        moved.name
+    );
+    let output = signal_frame(&context, &mut app, vec![]);
+    assert!(output_text(&output).contains("Already mapped"));
+    signal_click(&context, &mut app, &label);
+    assert_eq!(
+        app.signal_draft.as_ref().unwrap().fields,
+        vec![retained.clone()]
+    );
+    signal_click(&context, &mut app, &label);
+    assert_eq!(app.signal_draft.as_ref().unwrap().fields, vec![retained]);
+    assert_eq!(app.signal_draft.as_ref().unwrap().name, "Retained draft");
 }

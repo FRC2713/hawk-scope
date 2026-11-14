@@ -6,6 +6,7 @@ mod library_ui;
 mod log_ui;
 mod model;
 mod query_ui;
+mod signal_ui;
 
 use crate::core::{
     Control, Error, Library, Result,
@@ -179,6 +180,20 @@ struct PracticeDraft {
     error: Option<Error>,
 }
 
+#[derive(Default)]
+struct SignalDraft {
+    robot: String,
+    signal: Option<String>,
+    revision: i64,
+    name: String,
+    aliases: String,
+    fields: Vec<String>,
+    equivalent: bool,
+    error: Option<Error>,
+    removing: bool,
+    confirm: bool,
+}
+
 struct Desktop {
     library: Library,
     catalog: Catalog,
@@ -203,6 +218,8 @@ struct Desktop {
     library_details: bool,
     practice_drafts: std::collections::HashMap<String, PracticeDraft>,
     practice_job: Option<Job<String>>,
+    signal_draft: Option<SignalDraft>,
+    signal_job: Option<Job<()>>,
     practice_saving: Option<String>,
     practice_saved: Option<String>,
     storage_job: Option<Job<crate::core::storage::ManagedStorage>>,
@@ -243,6 +260,8 @@ impl Desktop {
             library_details: false,
             practice_drafts: Default::default(),
             practice_job: None,
+            signal_draft: None,
+            signal_job: None,
             practice_saving: None,
             practice_saved: None,
             storage_job: None,
@@ -476,6 +495,7 @@ impl Desktop {
     fn any_busy(&self) -> bool {
         self.catalog_job.is_some()
             || self.practice_job.is_some()
+            || self.signal_job.is_some()
             || self.storage_job.is_some()
             || self.folder_job.is_some()
             || self.mutation.is_some()
@@ -485,9 +505,15 @@ impl Desktop {
             || !self.retired_reviews.is_empty()
     }
     fn user_work_running(&self) -> bool {
-        self.practice_job.is_some() || self.mutation.is_some() || self.query.job.is_some()
+        self.signal_job.is_some()
+            || self.practice_job.is_some()
+            || self.mutation.is_some()
+            || self.query.job.is_some()
     }
     fn cancel_all(&self) {
+        if let Some(job) = &self.signal_job {
+            job.cancel();
+        }
         if let Some(job) = &self.practice_job {
             job.cancel();
         }
@@ -511,6 +537,21 @@ impl Desktop {
         }
     }
     fn poll(&mut self) {
+        if let Some(result) = self.signal_job.as_mut().and_then(Job::poll) {
+            self.signal_job = None;
+            match result {
+                Ok(()) => {
+                    self.signal_draft = None;
+                    self.reload();
+                }
+                Err(error) => {
+                    if let Some(draft) = &mut self.signal_draft {
+                        draft.error = Some(error);
+                    }
+                }
+            }
+        }
+
         if let Some(result) = self.storage_job.as_mut().and_then(Job::poll) {
             self.storage_job = None;
             self.storage_result = Some(result);
@@ -910,6 +951,7 @@ impl Desktop {
             View::Log => self.log_view(ui),
         }
         self.import_window(&ctx);
+        self.signal_window(&ctx);
         self.dialogs(&ctx);
         if self.any_busy() || self.closing {
             ctx.request_repaint_after(Duration::from_millis(50));

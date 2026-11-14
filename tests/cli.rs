@@ -736,3 +736,157 @@ fn cli_matches_independent_two_session_raw_and_analytical_oracles() {
         assert_eq!(result["data"]["complete"], true);
     }
 }
+
+#[test]
+fn cli_shared_names_across_sessions_and_confirmed_removal() {
+    use hawk_scope::core::{mappings::SignalInput, query::Limits};
+    let (dir, library, robot) = common::setup();
+    let mut fields = vec![];
+    let mut sources = vec![];
+    for (name, value) in [("old", 9007199254740993i64), ("new", 42)] {
+        let path = dir.path().join(format!("{name}.wpilog"));
+        common::interpretation_fixture::write(
+            &path,
+            &[(name, "int64")],
+            &[(1, 10, value.to_le_bytes().to_vec())],
+        );
+        let source = common::interpretation_fixture::import(
+            &library,
+            &path,
+            &robot,
+            hawk_scope::core::import::ImportDestination::CreateSession { label: name.into() },
+        );
+        fields.push(common::interpretation_fixture::field(&library, &source, name)[2..].to_owned());
+        sources.push(source);
+    }
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["--timeout-seconds", "30"])
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)))
+    };
+    let mut args = vec![
+        "robot", "signal", "--robot", &robot, "create", "--name", "speed", "--field", &fields[0],
+        "--field", &fields[1],
+    ];
+    assert_eq!(run(&args)["error"]["code"], "equivalence_required");
+    args.push("--assert-equivalent");
+    let aliases = (0..10).map(|i| format!("alias{i}")).collect::<Vec<_>>();
+    for alias in &aliases {
+        args.extend(["--alias", alias]);
+    }
+    let created = run(&args);
+    assert_eq!(created["ok"], true, "{created}");
+    let signal = created["data"]["id"].as_str().unwrap();
+    let columns = aliases
+        .iter()
+        .flat_map(|a| {
+            [
+                a.clone(),
+                format!("{a}_origin_field_id"),
+                format!("{a}_origin_sequence"),
+                format!("{a}_origin_time_us"),
+            ]
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!(
+        "SELECT {columns} FROM memory.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
+        sources[0]
+    );
+    let result = run(&["query", "--sql", &sql]);
+    assert_eq!(result["ok"], true, "{result}");
+    for (i, value) in ["9007199254740993", "42"].into_iter().enumerate() {
+        for alias in 0..10 {
+            let offset = alias * 4;
+            assert_eq!(result["data"]["rows"][i][offset], value);
+            assert_eq!(result["data"]["rows"][i][offset + 1], fields[i]);
+            assert_eq!(result["data"]["rows"][i][offset + 2], "0");
+            assert_eq!(result["data"]["rows"][i][offset + 3], "10");
+        }
+    }
+    assert_eq!(
+        run(&["schema", "--robot", &robot])["data"]["signal_names"]["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        11
+    );
+    assert_eq!(
+        run(&[
+            "robot",
+            "signal",
+            "--robot",
+            &robot,
+            "remove",
+            "--signal",
+            signal,
+            "--expected-revision",
+            "1"
+        ])["error"]["code"],
+        "confirmation_required"
+    );
+    let update = SignalInput {
+        name: "speed".into(),
+        aliases: vec![],
+        field_ids: fields,
+        assert_equivalent: true,
+    };
+    library
+        .update_signal(
+            &robot,
+            signal,
+            1,
+            &update,
+            &common::interpretation_fixture::control(),
+        )
+        .unwrap();
+    assert_eq!(
+        run(&[
+            "robot",
+            "signal",
+            "--robot",
+            &robot,
+            "remove",
+            "--signal",
+            signal,
+            "--expected-revision",
+            "1",
+            "--confirm",
+            signal
+        ])["error"]["code"],
+        "stale_revision"
+    );
+    assert_eq!(
+        run(&[
+            "robot",
+            "signal",
+            "--robot",
+            &robot,
+            "remove",
+            "--signal",
+            signal,
+            "--expected-revision",
+            "2",
+            "--confirm",
+            signal
+        ])["ok"],
+        true
+    );
+    assert_eq!(
+        library
+            .query(
+                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                Limits::default(),
+                &common::interpretation_fixture::control()
+            )
+            .unwrap()
+            .rows[0][0],
+        "2"
+    );
+}
