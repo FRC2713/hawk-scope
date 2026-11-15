@@ -1,4 +1,4 @@
-# Approved 2026-11-10. Stable IDs start at 2; historical standalone spike used ID 1.
+# Replanned 2026-11-14. Stable IDs retained; active order 2,3,5,6,7. Epic 4 is deferred with no scheduled slot.
 next_id = 8
 
 [[epic]]
@@ -12,25 +12,17 @@ covers = ["R1", "R2", "R3", "R5", "R9", "R10", "R11", "R15", "R18", "R20", "R25"
 id = 3
 slug = "epic-trusted-analysis"
 title = "Compare recordings with trustworthy interpretation"
-description = "Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic-analysis-workspace."
+description = "Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic-agent-knowledge and the deferred epic-analysis-workspace."
 covers = ["R4", "R7", "R8", "R17", "R21", "R22"]
 after = [{ epic = 2, needs = "Verified robot/catalog/import publication and minimal raw-query/CLI contracts" }]
 
 [[epic]]
-id = 4
-slug = "epic-analysis-workspace"
-title = "Save and reuse local analyses"
-description = "Consumes epic-trusted-analysis interpretation/query APIs; owns R4/R10 workspace portion, saved-analysis/execution APIs, charts/history and full R29 workspace recovery for epic-agent-knowledge."
-covers = ["R4", "R10", "R13", "R14", "R26", "R29"]
-after = [{ epic = 3, needs = "Shared robot interpretation, mapping/alignment and analytical query APIs" }]
-
-[[epic]]
 id = 5
 slug = "epic-agent-knowledge"
-title = "Answer questions with reusable sourced knowledge"
-description = "Consumes epic-analysis-workspace saved-analysis/execution APIs and all earlier CLI contracts; completes R5 for agent consumers and owns skills, scoped knowledge and read-only viewer. Delivers the integrated offline release."
-covers = ["R5", "R6", "R12", "R19", "R27"]
-after = [{ epic = 4, needs = "Saved-analysis/execution APIs plus stable offline CLI and query contracts" }]
+title = "Answer questions with agent queries and local reports"
+description = "Consumes verified Epic 3 query/discovery/interpretation/snapshot contracts directly; owns both skills, HTML files, searchable history, active recovery, sourced knowledge and integrated offline delivery. No Epic 4 dependency."
+covers = ["R4", "R5", "R6", "R10", "R12", "R14", "R19", "R27", "R29", "R31"]
+after = [{ epic = 3, needs = "3.1 discovery/query and 3.5 snapshot/cancellation contracts, including transitive mappings/alignment; 3.7 installed acceptance for final delivery" }]
 
 [[epic]]
 id = 6
@@ -47,3 +39,10 @@ title = "Share browser analyses with context and continuation"
 description = "Consumes shared-data access and agreed provenance/hosting contracts; provides required browser-link context, interaction, copy and extension without adopting a notebook runtime."
 covers = ["R24"]
 after = [{ epic = 6, needs = "Verified shared-data discovery/access" }]
+[[epic]]
+id = 4
+slug = "epic-analysis-workspace"
+title = "Save and reuse local analyses"
+description = "Deferred native chart editor and saved SQL/chart workspace; R4/R10 future composition and R29 future save controls only. R14 history and active safety transfer to Epic 5; no active epic waits on 4."
+covers = ["R4", "R10", "R13", "R26", "R29"]
+after = [{ epic = 5, needs = "On reactivation, consume shared execution history and recovery contracts without duplicating them" }]

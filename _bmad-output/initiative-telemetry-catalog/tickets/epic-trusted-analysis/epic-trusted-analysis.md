@@ -14,7 +14,7 @@ risk: high
 
 ## Description
 
-Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic-analysis-workspace.
+Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic-agent-knowledge and the deferred epic-analysis-workspace.
 
 ## Outcome
 
@@ -79,3 +79,5 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - Decision: 2026-11-13 - Follow-up guidance favors existing SQL/DuckLake mechanisms: multiple queryable names through views in 3.2, metadata offsets and computed session time in 3.3, and integration verification of existing snapshot transactions in 3.5. See interpretation-contract.md, Implementation guidance for subsequent stories. Story 3.1 scope and readiness are unchanged.
 - Review: 2026-11-13 - Claude's independent read-only review found no blocker. Carry its compatibility concern into 3.2: validate available type/unit evidence and require explicit equivalence where meaning is unknown, without inventing a taxonomy or inference engine.
 - Refinement: Epic scope and six owned requirements are complete. Concrete relation/column names and fixture implementation belong to 3.1 planning under the settled observable contract; no unresolved product choice blocks 3.1. Later UX/architecture/research may deepen later stories without changing the approved split.
+
+- Decision: 2026-11-14 - Agent-first replan changes consumers only: Epic 5 directly consumes 3.1/3.5 contracts (including 3.2/3.3 transitively), with 3.7 native acceptance retained for integrated delivery. Epic 4 is deferred. Existing built/review states, requirements, plans and evidence are unchanged.

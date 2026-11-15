@@ -46,3 +46,11 @@ RobotTimestamp clarification: CTRE records Timer.getTimestamp() in seconds paire
 ## Approved desktop framework — 2026-11-06
 
 After the GPUI prototype, Kit chart tests, and comparison, the user decided: "okay lets keep egui for now". Use egui/eframe with egui_plot for this iteration, prioritizing existing telemetry chart interactions and less application-owned plotting work. Redesign the UI deliberately. Preserve the GPUI findings; the framework decision does not claim a performance advantage or completed cross-platform verification.
+
+## Approved agent-first analysis replan - 2026-11-14
+
+Defer Epic 4 native chart editor and saved SQL/chart workspace, preserving their requirements. Epic 5 depends on the necessary verified Epic 3 query contracts, not Epic 4 completion. Prioritize skills for both Claude Code and Codex to discover local telemetry, inspect schemas, execute queries and answer with source context.
+
+Add agent-generated, self-contained HTML reports containing embedded data/assets, explanations, charts, executed SQL, creation time and robot/session context. Reports are ordinary user-managed files in a consistent output folder, opened in the browser. New runs create new files; opening never reruns queries. No report database, report browser UI, embedded webview, notebook runtime or cloud sync in this increment.
+
+Move searchable execution history to Epic 5, preserving execution identity, outcomes, context and explicit rerun semantics. Preserve existing desktop SQL, cancellation, previous-result labels and failure/conflict protections; safety is not deferred with the workspace. Reusable sourced knowledge follows the first working agent-query/report path. Cloud data access and browser sharing remain required follow-on Epics 6 and 7. This supersedes earlier first-release native-chart/workspace scope and serial 3 -> 4 -> 5 order; it does not cancel deferred requirements or weaken query/mutation safety.
