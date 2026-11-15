@@ -107,7 +107,7 @@ DESIGN_RATIONALE_AND_EXAMPLES
 ## Verification
 
 <!-- If no build, test, or lint commands apply, delete this section. Do not write "N/A" or "None". -->
-<!-- How the agent confirms its own work. Prefer CLI commands. When no CLI check applies, state what to inspect manually. -->
+<!-- Separate focused development checks from required broader checks to complete after review fixes settle. Record evidence here: exact command/features/environment, source revision or baseline plus content fingerprint including untracked inputs, executed count, outcome and supporting output/log path. Reuse applicable parent/subagent evidence; record pending checks and why changes invalidate earlier evidence. No new evidence framework is required. When no CLI check applies, state what to inspect manually. -->
 
 **Commands:**
 - `COMMAND` -- expected: SUCCESS_CRITERIA

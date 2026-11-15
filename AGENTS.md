@@ -4,7 +4,15 @@ Prefer performant idiomatic Rust that is easy to read and maintain.
 
 When building UI elements, prefer using pre-existing elements instead of trying to invent new ones by joining others that don't necessarily belong.
 
-When testing, prefer smaller shorter tests, especially when running data analysis, or reading in huge data log files.
+## Testing
+
+Prefer small fixtures and focused tests, especially for data analysis and log files. Run affected checks during development; complete required broader checks after review fixes settle.
+
+Reuse successful test evidence from the current work, including subagent runs, when the relevant code, dependencies, features and environment are unchanged. Record the exact command, tested source state, executed test count and result. A summary without supporting output, or a zero-match run, is not passing evidence.
+
+After a fix, rerun checks affected by the changed behavior and its callers. Repeat broader suites only when shared behavior changed, evidence is stale, or coverage is uncertain; state the reason. Do not weaken assertions or omit required acceptance checks to save time.
+
+Use one build/test coordinator per shared Cargo target directory. Avoid overlapping Cargo invocations and rebuilding executables still in use. Use bounded test parallelism for independent fixtures; run timing-sensitive cancellation tests alone.
 
 # UI Writing
 

@@ -118,7 +118,7 @@ Write `lenses_ran` — the ids launched, in launch order — to `{plan_file}` fr
      ```text
      Review of your implementation found problems. Fix each one below with the smallest change that does the job.
 
-     Run only the tests that cover the files you edit — nothing wider. Full verification runs on my side after you return. Reply with what you changed.
+     Run focused tests covering the changed behavior and its affected callers. Follow the verification evidence policy in step-03: record the exact command, tested source state, executed count, result and supporting output in the plan. Reuse still-valid evidence; explain any broader run. Reply with what you changed and which checks remain pending.
 
      - <file> — <what is wrong> — <what the smallest fix must do>
      ```
@@ -129,7 +129,7 @@ Write `lenses_ran` — the ids launched, in launch order — to `{plan_file}` fr
      On oneshot, or if the full-route subagent cannot be continued, apply the patches yourself.
   {% endif %}
 {% endif %}
-     Then re-run the commands in `{plan_file}`'s `## Verification` section (or perform its manual checks); if verification fails and the failure cannot be fixed, HALT with status `blocked` and blocking condition `patch verification failed`. Rewrite `{diff_file}` so it reflects the patched tree. Append the triage-log entry for this pass, recording in each patched row the fix applied.
+     Inspect the patch and its verification evidence using step-03's policy. Reuse applicable successful runs, including the implementer's focused regressions; run only missing or invalidated affected checks now. Leave any remaining broad checks for Final Verification below. If verification fails and the failure cannot be fixed, HALT with status `blocked` and blocking condition `patch verification failed`. Rewrite `{diff_file}` so it reflects the patched tree. Append the triage-log entry for this pass, recording in each patched row the fix applied.
    - **defer** — Update the single `deferred` list in `{plan_file}` frontmatter. If the field is absent (including on plans created before this field existed), add it once as an empty list. If it is `deferred: []`, replace that empty value when adding the first item; otherwise append to the existing list. Preserve every existing item, do not look for duplicates, and never add a second `deferred:` key. Serialize free-form values as YAML block scalars so characters such as `:`, `#`, quotes, and line breaks remain data. Each item uses this shape:
      ```yaml
      deferred:
@@ -143,6 +143,12 @@ Write `lenses_ran` — the ids launched, in launch order — to `{plan_file}` fr
      ```
      After all appends, parse the complete frontmatter as YAML and verify that `deferred` is one list containing every prior item plus the new items with their intended text. Repair serialization errors before continuing.
 {% endif %}
+
+## Final Verification
+
+This gate applies even when review is skipped or produces no findings. Reconcile every required check in the plan with the evidence ledger from step-03. Reuse successful runs that still apply to the final code; execute pending or invalidated checks, including required broader suites, and record the results. Do not rerun unchanged checks just because another agent ran them or the workflow entered a new step. If the impact of a change is uncertain, run the broader relevant suite and record why.
+
+Verify every I/O matrix row and required acceptance check has executed passing evidence; filtered-out, skipped and zero-match checks do not count. Keep the existing assertions and acceptance boundaries. If a required check fails and cannot be fixed, HALT with status `blocked`, blocking condition `final verification failed`, identifying the command/check and reason. After a fix, reassess only the evidence it invalidates. Record which evidence was reused, what was rerun and why; then refresh `{diff_file}` if changes occurred.
 
 ## Finalize
 
