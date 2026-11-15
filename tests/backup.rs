@@ -316,3 +316,71 @@ fn publication_race_never_replaces_a_new_destination() {
     );
     assert_eq!(fs::read(restored.join("sentinel")).unwrap(), b"keep");
 }
+
+#[test]
+fn backup_history_roundtrip_preserves_links_context_and_retry_and_rejects_corruption() {
+    use hawk_scope::core::history::{Search, Submission};
+    let dir = tempfile::tempdir().unwrap();
+    let c = Control::default();
+    let library = Library::open(dir.path().join("source")).unwrap();
+    let robot = library
+        .create_robot("Captured robot", 2026, None, &c)
+        .unwrap();
+    let mut request = Submission::new(
+        "SELECT 9007199254740993::BIGINT".into(),
+        "cli",
+        Limits::default(),
+    );
+    request.name = Some("Exact value".into());
+    request.requested_context.robot_id = Some(robot.clone());
+    let first = library.submit_query(request.clone(), &c).unwrap();
+    request.origin = "desktop".into();
+    request.source_history_id = Some(first.run_id.clone());
+    let second = library.submit_query(request, &c).unwrap();
+    let before = library.history_get(&second.run_id, &c).unwrap();
+    assert_eq!(
+        before.requested_context.robot_label.as_deref(),
+        Some("Captured robot")
+    );
+    let archive = dir.path().join("archive");
+    library.backup(&archive, &c).unwrap();
+    let destination = dir.path().join("restored");
+    Library::restore(&archive, &destination, &c).unwrap();
+    let restored = Library::open(&destination).unwrap();
+    let after = restored.history_get(&second.run_id, &c).unwrap();
+    assert_eq!(
+        serde_json::to_value(&before).unwrap(),
+        serde_json::to_value(&after).unwrap()
+    );
+    let operation = second.history_save.unwrap().operation_id;
+    assert_eq!(
+        restored.history_retry(&operation, &c).unwrap().id,
+        second.run_id
+    );
+    assert_eq!(
+        restored
+            .history_search(
+                &Search {
+                    robot_id: Some(robot),
+                    limit: 10,
+                    ..Default::default()
+                },
+                &c
+            )
+            .unwrap()
+            .records
+            .len(),
+        2
+    );
+    let recovery = archive
+        .join("history-recovery")
+        .join(format!("{operation}.json"));
+    fs::write(&recovery, "corrupt").unwrap();
+    let rejected = dir.path().join("must-not-publish");
+    assert!(Library::restore(&archive, &rejected, &c).is_err());
+    assert!(!rejected.exists());
+    assert_eq!(
+        library.history_get(&first.run_id, &c).unwrap().outcome,
+        "success"
+    );
+}

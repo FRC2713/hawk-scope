@@ -57,6 +57,10 @@ impl Desktop {
                     if ui.add_enabled(!self.closing, egui::Button::new("Delete library")).clicked() {
                         self.confirm_delete_library = false;
                         self.deleting_library = true;
+                        self.query.source_history_id = None;
+                        self.pending_history_id = None;
+                        self.pending_sql = None;
+                        self.history = Default::default();
                         self.catalog_error = None;
                         let library = self.library.clone();
                         self.catalog_job = Some(Job::start(120, move |control| {

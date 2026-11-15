@@ -26,6 +26,11 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Search, inspect and explicitly reuse query history.
+    History {
+        #[command(subcommand)]
+        command: HistoryCommand,
+    },
     Runtime,
     /// Save and recall sourced knowledge in an explicitly selected library.
     Knowledge {
@@ -134,6 +139,14 @@ enum Command {
         manifest: PathBuf,
     },
     Query {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        robot: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        source: Option<String>,
         #[arg(long, conflicts_with = "file")]
         sql: Option<String>,
         #[arg(long)]
@@ -143,6 +156,45 @@ enum Command {
         #[arg(long, default_value_t = 16777216)]
         max_bytes: usize,
     },
+}
+#[derive(Subcommand)]
+enum HistoryCommand {
+    Search {
+        #[arg(long, default_value = "")]
+        text: String,
+        #[arg(long)]
+        outcome: Option<String>,
+        /// Filter requested robot context, not proven contribution.
+        #[arg(long)]
+        robot: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        source: Option<String>,
+        #[arg(long)]
+        before: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    Get {
+        #[arg(long)]
+        id: String,
+    },
+    ExportSql {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    Rerun {
+        #[arg(long)]
+        id: String,
+    },
+    Retry {
+        #[arg(long)]
+        operation_id: String,
+    },
+    Recover,
 }
 #[derive(Subcommand)]
 enum KnowledgeCommand {
@@ -426,8 +478,8 @@ pub fn run() -> i32 {
             return 2;
         }
     };
-    let (envelope, code) = dispatch(args, None, |library, sql, limits, control| {
-        library.query(sql, limits, control)
+    let (envelope, code) = dispatch(args, None, |library, request, control| {
+        library.submit_query(request, control)
     });
     let mut stdout = std::io::stdout().lock();
     if writeln!(stdout, "{envelope}").is_err() {
@@ -439,7 +491,11 @@ pub fn run() -> i32 {
 fn dispatch(
     args: Args,
     injected_control: Option<Control>,
-    query: impl FnOnce(&Library, &str, Limits, &Control) -> Result<hawk_scope::core::query::QueryResult>,
+    query: impl FnOnce(
+        &Library,
+        hawk_scope::core::history::Submission,
+        &Control,
+    ) -> Result<hawk_scope::core::query::QueryResult>,
 ) -> (Value, i32) {
     hawk_scope::diagnostics::init(if args.command.is_some() {
         "cli"
@@ -464,6 +520,7 @@ fn dispatch(
             120
         },
     );
+    let mut history_save = None;
     let result = (|| -> Result<Value> {
         let library_path = args.library.ok_or_else(|| {
             Error::new(
@@ -501,16 +558,23 @@ fn dispatch(
                 "Choose an existing telemetry library",
             ));
         }
-        if matches!(command, Command::Knowledge { .. }) {
+        if matches!(command, Command::Knowledge { .. } | Command::History { .. }) {
             let explicit = std::env::args_os()
                 .any(|a| a == "--library" || a.to_string_lossy().starts_with("--library="));
             if !explicit {
                 return Err(Error::new(
                     "invalid_arguments",
-                    "Knowledge requires explicit --library PATH",
+                    "Knowledge and history require explicit --library PATH",
                 ));
             }
-            if !library_path.join("catalog.sqlite").is_file() {
+            if !library_path.join("catalog.sqlite").is_file()
+                && !(matches!(
+                    &command,
+                    Command::History {
+                        command: HistoryCommand::Retry { .. }
+                    }
+                ) && library_path.join("history-recovery").is_dir())
+            {
                 return Err(Error::new(
                     "missing_library",
                     "Choose an existing telemetry library",
@@ -752,7 +816,63 @@ fn dispatch(
                     |_, _| Ok(()),
                 ))
             }
+            Command::History { command } => {
+                use hawk_scope::core::history::{Search, Submission};
+                match command {
+                    HistoryCommand::Search {
+                        text,
+                        outcome,
+                        robot,
+                        session,
+                        source,
+                        before,
+                        limit,
+                    } => value(library.history_search(
+                        &Search {
+                            text,
+                            outcome,
+                            robot_id: robot,
+                            session_id: session,
+                            source_id: source,
+                            before,
+                            limit,
+                        },
+                        &control,
+                    )?),
+                    HistoryCommand::Get { id } => value(library.history_get(&id, &control)?),
+                    HistoryCommand::ExportSql { id, output } => {
+                        let record = library.history_get(&id, &control)?;
+                        let mut file = std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&output)?;
+                        file.write_all(record.sql.as_bytes())?;
+                        file.sync_all()?;
+                        Ok(json!({"status":"exported","path":output,"run_id":id}))
+                    }
+                    HistoryCommand::Rerun { id } => {
+                        let record = library.history_get(&id, &control)?;
+                        let mut request = Submission::new(record.sql, "cli", record.limits);
+                        request.name = record.name;
+                        request.source_history_id = Some(id);
+                        request.requested_context = record.requested_context;
+                        let result = library.submit_query(request, &control)?;
+                        history_save = result.history_save.clone();
+                        value(result)
+                    }
+                    HistoryCommand::Retry { operation_id } => {
+                        value(library.history_retry(&operation_id, &control)?)
+                    }
+                    HistoryCommand::Recover => {
+                        Ok(json!({"interrupted":library.history_recover(&control)?}))
+                    }
+                }
+            }
             Command::Query {
+                name,
+                robot,
+                session,
+                source,
                 sql,
                 file,
                 max_rows,
@@ -763,20 +883,33 @@ fn dispatch(
                 } else {
                     read_sql(file, &control)?
                 };
-                value(query(
-                    &library,
-                    &sql,
+                let mut request = hawk_scope::core::history::Submission::new(
+                    sql,
+                    "cli",
                     Limits {
                         rows: max_rows,
                         bytes: max_bytes,
                     },
-                    &control,
-                )?)
+                );
+                request.name = name;
+                request.requested_context.robot_id = robot;
+                request.requested_context.session_id = session;
+                request.requested_context.source_id = source;
+                let result = query(&library, request, &control)?;
+                history_save = result.history_save.clone();
+                value(result)
             }
         }
     })();
     let (envelope, code) = match result {
-        Ok(data) => (json!({"api_version":1,"ok":true,"data":data}), 0),
+        Ok(data) => {
+            let mut envelope = json!({"api_version":1,"ok":true,"data":data});
+            if let Some(status) = history_save {
+                envelope["history_save"] =
+                    serde_json::to_value(status).expect("history status serializes");
+            }
+            (envelope, 0)
+        }
         Err(error) => {
             hawk_scope::diagnostics::log("ERROR", format!("command_failed {error}"));
             let code = match error.code.as_str() {
@@ -801,6 +934,6 @@ pub fn dispatch_for_test(
     dispatch(
         Args::try_parse_from(arguments).unwrap(),
         Some(control),
-        query,
+        |library, request, c| query(library, &request.sql, request.limits, c),
     )
 }

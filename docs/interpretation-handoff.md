@@ -2,8 +2,8 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. Current compatibility is **metadata schema 6 (schema 5 readable), typed-payload
-layout 1, archive format 4**. Schema 5 upgrades atomically when knowledge is first written; read-only opening never
+historical evidence. Current compatibility is **metadata schema 7 (schemas 5 and 6 readable), typed-payload
+layout 1, archive format 4**. Schemas 5/6 upgrade atomically when history is first written; read-only opening never
 migrates it. Schemas 1-4 require original-log recovery with a compatible application.
 See [knowledge handoff](knowledge-handoff.md) for upgrade and archive compatibility.
 
@@ -101,7 +101,7 @@ Regeneration uses hash/length-verified managed originals, retaining source/field
 identities, mappings, placement, provenance and raw timestamps. Archive 4 includes
 all application tables and referenced originals with logical types/counts/hashes.
 Restore validates into a new library using matching DuckDB/DuckLake/SQLite runtime
-versions. Preserve schema 6/layout 1/archive 4 and extend round-trip tests when
+versions. Preserve schema 7/layout 1/archive 4 and extend round-trip tests when
 adding durable data. Future durable objects/files need explicit archive coverage.
 Do not delete original or lock files manually. Maintenance is not corruption repair.
 
@@ -165,3 +165,7 @@ separately as exercised or not exercised, never inferred from relocation.
    report review. Report any failure without replacing literal expectations.
    Human acceptance remains pending until this record is supplied and accepted.
 
+
+Explicit desktop/CLI queries now retain execution history; internal reads do not.
+See [history handoff](history-handoff.md) for independent save outcomes, bounded
+search, safe draft reuse, owner-lock recovery, and retry-input backup coverage.

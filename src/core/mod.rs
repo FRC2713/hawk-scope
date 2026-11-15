@@ -9,6 +9,7 @@ use std::{
 };
 pub mod alignment;
 pub mod alignment_candidates;
+pub mod history;
 pub mod import;
 pub mod knowledge;
 pub mod locking;
@@ -76,6 +77,7 @@ impl From<wpilog_polars::error::WpilogError> for Error {
 pub struct Control {
     pub cancelled: Arc<AtomicBool>,
     pub deadline: Instant,
+    pub timeout: Duration,
 }
 impl Default for Control {
     fn default() -> Self {
@@ -89,6 +91,7 @@ impl Control {
     pub fn try_new(timeout: Duration) -> Result<Self> {
         Ok(Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            timeout,
             deadline: Instant::now().checked_add(timeout).ok_or_else(|| {
                 Error::new(
                     "invalid_arguments",

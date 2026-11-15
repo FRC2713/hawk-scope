@@ -36,6 +36,8 @@ struct Manifest {
     modified_sequence: i64,
     tables: Vec<Table>,
     originals: Vec<FileEntry>,
+    #[serde(default)]
+    history_recovery: Vec<FileEntry>,
 }
 #[derive(Debug, Serialize)]
 pub struct ArchiveOutcome {
@@ -167,10 +169,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if ![5, 6].contains(&result.1) {
+    if ![5, 6, 7].contains(&result.1) {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schemas 5 and 6 are supported",
+            "Only library schemas 5, 6 and 7 are supported",
         ));
     }
     Ok(result)
@@ -178,6 +180,7 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
 pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
     super::mappings::validate_mappings(conn)?;
     super::knowledge::validate(conn)?;
+    super::history::validate(conn)?;
     let descriptor = conn
         .prepare("SELECT layout,version FROM catalog.storage_layout")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
@@ -482,6 +485,7 @@ impl Library {
         let conn = self.connect(true, c)?;
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
+        let _recovery = locking::Lock::acquire(&self.root, "history-recovery.lock", true, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
         let (library_id, schema_version, modified_sequence) = identity(&conn)?;
@@ -497,6 +501,7 @@ impl Library {
             modified_sequence,
             tables: Vec::new(),
             originals: originals(&conn)?,
+            history_recovery: Vec::new(),
         };
         for (schema, name) in tables(&conn)? {
             c.check()?;
@@ -548,6 +553,29 @@ impl Library {
             )?;
             progress()?;
             c.check()?;
+        }
+        let recovery = self.root.join("history-recovery");
+        if recovery.exists() {
+            fs::create_dir(stage.0.join("history-recovery"))?;
+            for entry in fs::read_dir(&recovery)? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.ends_with(".json") {
+                    continue;
+                }
+                if !safe_name(&name) {
+                    return Err(invalid("Invalid history recovery filename"));
+                }
+                regular(&entry.path(), false)?;
+                super::history::validate_recovery_input(&conn, &entry.path())?;
+                let path = format!("history-recovery/{name}");
+                let (bytes, sha256) = digest(&entry.path(), Some(&stage.0.join(&path)), c)?;
+                manifest.history_recovery.push(FileEntry {
+                    path,
+                    bytes,
+                    sha256,
+                });
+            }
         }
         let mut file = OpenOptions::new()
             .write(true)
@@ -637,7 +665,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || ![5, 6].contains(&manifest.schema_version) {
+    if manifest.format_version != FORMAT || ![5, 6, 7].contains(&manifest.schema_version) {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -678,6 +706,21 @@ fn restore_inner(
             c,
         )?;
     }
+    if !manifest.history_recovery.is_empty() {
+        fs::create_dir(stage.0.join("history-recovery"))?;
+        for entry in &manifest.history_recovery {
+            if entry.bytes > 16 * 1024 * 1024 || !files.insert(entry.path.to_ascii_lowercase()) {
+                return Err(invalid("Invalid history recovery input"));
+            }
+            verify(
+                backup,
+                entry,
+                "history-recovery",
+                Some(&stage.0.join(&entry.path)),
+                c,
+            )?;
+        }
+    }
     progress()?;
     c.check()?;
     let library = Library::open(&stage.0)?;
@@ -693,6 +736,12 @@ fn restore_inner(
         }
         let required = tables(&conn)?;
         for (schema, name) in &required {
+            if manifest.schema_version < 7
+                && schema == "catalog"
+                && ["history", "history_operations"].contains(&name.as_str())
+            {
+                continue;
+            }
             if manifest.schema_version == 5
                 && schema == "catalog"
                 && ["knowledge", "knowledge_operations"].contains(&name.as_str())
@@ -774,8 +823,9 @@ fn restore_inner(
     // Upgrade only after validating the original archive in private staging.
     {
         let conn = library.connect(false, c)?;
-        super::knowledge::prepare(&conn)?;
+        super::history::prepare(&conn)?;
     }
+    library.history_recover(c)?;
     // Relocate the trusted catalog generated here, after closing DuckLake.
     // Retired initializer tables can have absolute paths even when active tables
     // are relative. Keep both current and historical metadata self-contained.

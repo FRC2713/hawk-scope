@@ -341,6 +341,7 @@ fn catalog() -> Catalog {
 }
 fn result() -> QueryResult {
     QueryResult {
+        history_save: None,
         columns: vec![crate::core::query::Column {
             name: "value".into(),
             logical_type: "BIGINT".into(),
@@ -2839,4 +2840,181 @@ fn rendered_query_retains_snapshot_across_combined_changes_and_cancellation() {
     let _exclusive =
         crate::core::locking::Lock::acquire(directory.path(), "lifecycle.lock", true, &c())
             .unwrap();
+}
+
+#[test]
+fn rendered_history_empty_filter_paging_retry_and_safe_linked_draft() {
+    use crate::core::history::{Search, Submission};
+    let (_dir, mut app) = app();
+    let c = Control::default();
+    let ctx = egui::Context::default();
+    app.query.history_visible = true;
+    frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    poll_until(&mut app, |app| !app.history.busy());
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    assert!(output_text(&output).contains("No history"));
+    for (sql, origin) in [("SELECT 'literal_%'", "cli"), ("SELECT 2", "desktop")] {
+        app.library
+            .submit_query(Submission::new(sql.into(), origin, Limits::default()), &c)
+            .unwrap();
+    }
+    app.history.filter = Search {
+        limit: 1,
+        ..Default::default()
+    };
+    app.history.search(&app.library);
+    poll_until(&mut app, |app| !app.history.busy());
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    assert!(output_text(&output).contains("Older matches"));
+    click(&ctx, text_rect(&output, "Older matches").center(), |ui| {
+        app.history_window(ui.ctx())
+    });
+    poll_until(&mut app, |app| !app.history.busy());
+    let record = app.history.page.as_ref().unwrap().records[0].clone();
+    assert_eq!(record.sql, "SELECT 'literal_%'");
+    app.history.inspect(&app.library, record.id.clone());
+    poll_until(&mut app, |app| !app.history.busy());
+    app.query.sql = "SELECT 'unexported edit'".into();
+    app.query.result = Some(result());
+    let previous = app.query.result.as_ref().unwrap().run_id.clone();
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    click(&ctx, text_rect(&output, "Open in SQL").center(), |ui| {
+        app.history_window(ui.ctx())
+    });
+    assert_eq!(app.query.sql, "SELECT 'unexported edit'");
+    assert_eq!(app.pending_history_id.as_ref(), Some(&record.id));
+    frame(&ctx, vec![], |ui| app.dialogs(ui.ctx()));
+    let output = frame(&ctx, vec![], |ui| app.dialogs(ui.ctx()));
+    click(&ctx, text_rect(&output, "Cancel").center(), |ui| {
+        app.dialogs(ui.ctx())
+    });
+    assert!(app.query.source_history_id.is_none());
+    assert!(app.pending_history_id.is_none());
+    app.use_history_sql(record.sql.clone(), Some(record.id.clone()));
+    frame(&ctx, vec![], |ui| app.dialogs(ui.ctx()));
+    let output = frame(&ctx, vec![], |ui| app.dialogs(ui.ctx()));
+    click(&ctx, text_rect(&output, "Replace SQL").center(), |ui| {
+        app.dialogs(ui.ctx())
+    });
+    assert_eq!(app.query.sql, record.sql);
+    assert_eq!(app.query.source_history_id.as_ref(), Some(&record.id));
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, previous);
+    assert!(app.query.job.is_none());
+    app.query.history_visible = false;
+    let output = frame(&ctx, vec![], |ui| app.query_view(ui));
+    click(&ctx, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |app| app.query.job.is_none());
+    let new = app.query.result.as_ref().unwrap();
+    assert_ne!(new.run_id, record.id);
+    assert_eq!(
+        app.library
+            .history_get(&new.run_id, &c)
+            .unwrap()
+            .source_history_id,
+        Some(record.id.clone())
+    );
+    assert_eq!(
+        app.library.history_get(&record.id, &c).unwrap().revision,
+        record.revision
+    );
+    app.query.history_visible = true;
+    app.history.filter.text = "no matches".into();
+    app.history.filter.before = None;
+    app.history.search(&app.library);
+    poll_until(&mut app, |app| !app.history.busy());
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    assert!(output_text(&output).contains("No matches"));
+    app.history.error = Some(Error::new("io", "Read failed"));
+    let selection = app.history.selected.clone();
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    assert!(output_text(&output).contains("Could not load history"));
+    click(&ctx, text_rect(&output, "Retry search").center(), |ui| {
+        app.history_window(ui.ctx())
+    });
+    poll_until(&mut app, |app| !app.history.busy());
+    assert_eq!(app.history.filter.text, "no matches");
+    assert_eq!(app.history.selected, selection);
+    app.history
+        .inspect(&app.library, "00000000000000000000000000000000".into());
+    poll_until(&mut app, |app| !app.history.busy());
+    let output = frame(&ctx, vec![], |ui| app.history_window(ui.ctx()));
+    assert!(output_text(&output).contains("History entry missing"));
+}
+
+#[test]
+fn history_open_during_active_query_preserves_draft_link_and_result() {
+    let (_dir, mut app) = app();
+    app.query.sql = "SELECT 123".into();
+    app.query.source_history_id = Some("original".into());
+    app.query.result = Some(result());
+    let (release, wait) = mpsc::channel();
+    app.query.job = Some(Job::start(5, move |_| {
+        wait.recv().unwrap();
+        Ok(result())
+    }));
+    app.use_history_sql("SELECT 456".into(), Some("replacement".into()));
+    assert_eq!(app.query.sql, "SELECT 123");
+    assert_eq!(app.query.source_history_id.as_deref(), Some("original"));
+    assert!(app.pending_sql.is_none());
+    release.send(()).unwrap();
+    poll_until(&mut app, |app| app.query.job.is_none());
+}
+
+#[test]
+fn rendered_history_save_retry_preserves_actual_result_and_failed_start_keeps_draft() {
+    use crate::core::history::{Search, faults};
+    let (_dir, mut app) = app();
+    let c = Control::default();
+    app.library.initialize(&c).unwrap();
+    let ctx = egui::Context::default();
+    app.query.sql = "SELECT 77".into();
+    faults::set(&app.library.root, "commit", "success");
+    let output = frame(&ctx, vec![], |ui| app.query_view(ui));
+    click(&ctx, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |app| app.query.job.is_none());
+    assert_eq!(
+        app.query.result.as_ref().unwrap().rows,
+        vec![vec![serde_json::json!(77)]]
+    );
+    assert!(!app.query.history_save.as_ref().unwrap().saved);
+    let output = frame(&ctx, vec![], |ui| app.query_view(ui));
+    assert!(output_text(&output).contains("History was not saved"));
+    click(
+        &ctx,
+        text_rect(&output, "Retry history save").center(),
+        |ui| app.query_view(ui),
+    );
+    poll_until(&mut app, |app| !app.history.busy());
+    assert!(app.query.history_save.as_ref().unwrap().saved);
+    assert_eq!(
+        app.library
+            .history_search(
+                &Search {
+                    limit: 20,
+                    ..Default::default()
+                },
+                &c
+            )
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    let previous = app.query.result.as_ref().unwrap().run_id.clone();
+    app.query.sql = "SELECT 88".into();
+    faults::set(&app.library.root, "commit", "not_run");
+    let output = frame(&ctx, vec![], |ui| app.query_view(ui));
+    click(&ctx, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |app| app.query.job.is_none());
+    assert_eq!(app.query.error.as_ref().unwrap().code, "history_not_run");
+    assert_eq!(app.query.sql, "SELECT 88");
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, previous);
+    let output = frame(&ctx, vec![], |ui| app.query_view(ui));
+    assert!(output_text(&output).contains("Previous result"));
 }

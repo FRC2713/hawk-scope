@@ -1018,7 +1018,7 @@ mod tests {
         l.create_robot("A", 2026, None, &c).unwrap();
         {
             let conn = l.connect(false, &c).unwrap();
-            conn.execute_batch("DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations; UPDATE catalog.library SET schema_version=5").unwrap();
+            conn.execute_batch("DROP TABLE catalog.history; DROP TABLE catalog.history_operations; DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations; UPDATE catalog.library SET schema_version=5").unwrap();
         }
         assert!(
             l.knowledge_search("", None, None, true, 10, &c)

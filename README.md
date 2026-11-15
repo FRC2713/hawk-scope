@@ -579,3 +579,23 @@ identities; updates require the expected revision. Schema 5 upgrades atomically 
 the first knowledge write, and schema-5 archive-4 backups remain restorable into
 new libraries. See [the knowledge handoff](docs/knowledge-handoff.md) and
 [agent contract](skills/hawk-scope/knowledge-contract.md) for requests and recovery.
+
+### Query history
+
+Use **History** in SQL to search prior desktop and CLI queries and open one as an
+editable draft. Existing edits require Cancel/Replace SQL; only **Run** executes it.
+Previous results remain visible with their original provenance.
+
+```text
+hawk-scope --library PATH history search --text "battery" --limit 20
+hawk-scope --library PATH history get --id ID
+hawk-scope --library PATH history export-sql --id ID --output draft.sql
+hawk-scope --library PATH history rerun --id ID
+hawk-scope --library PATH history retry --operation-id OPERATION_ID
+hawk-scope --library PATH history recover
+```
+
+History-save status is separate from query outcome. Save retries never execute
+SQL. Search supports literal text, outcome, requested robot/session/source context,
+and `--before` cursors for older pages. See [history handoff](docs/history-handoff.md)
+for schema 7 compatibility, recovery, limits and backup coverage.

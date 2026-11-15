@@ -88,6 +88,7 @@ impl Library {
             "data",
             "originals",
             "staging",
+            "history-recovery",
             "catalog.sqlite-wal",
             "catalog.sqlite-shm",
             "catalog.sqlite",
@@ -263,13 +264,14 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7])
+        {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7]}),
             );
             return Err(error);
         }
@@ -350,6 +352,8 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.knowledge (id VARCHAR, revision BIGINT, title VARCHAR, claim VARCHAR, scope_kind VARCHAR, robot_id VARCHAR, season INTEGER, status VARCHAR, record_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.knowledge_operations (operation_id VARCHAR, request_json VARCHAR, outcome_json VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.history (id VARCHAR, created_ms BIGINT, outcome VARCHAR, record_json VARCHAR, sql_text VARCHAR, name VARCHAR, robot_id VARCHAR, session_id VARCHAR, source_id VARCHAR, robot_label VARCHAR, session_label VARCHAR, source_label VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.history_operations (operation_id VARCHAR, request_json VARCHAR, outcome_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.controls (source_id VARCHAR, record_sequence BIGINT, source_time_us BIGINT, payload BLOB);
  COMMIT;")?;
         let n: i64 = conn.query_row("SELECT count(*) FROM catalog.library", [], |r| r.get(0))?;
@@ -358,7 +362,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,6,?)",
+                "INSERT INTO catalog.library VALUES (?,7,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch("COMMIT")?;

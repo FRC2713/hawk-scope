@@ -3,6 +3,16 @@ use super::*;
 impl Desktop {
     pub(super) fn query_view(&mut self, ui: &mut egui::Ui) {
         let library = self.library.clone();
+        self.query.requested_context = Default::default();
+        if let Some(session) = self
+            .catalog
+            .sessions
+            .iter()
+            .find(|s| Some(&s.id) == self.selected_session.as_ref())
+        {
+            self.query.requested_context.session_id = Some(session.id.clone());
+            self.query.requested_context.robot_id = Some(session.robot.clone());
+        }
         let allow_shortcut = !self.closing
             && !self.confirm_exit
             && self.pending_sql.is_none()
@@ -73,6 +83,19 @@ impl Desktop {
             }
         }
         egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(status) = &self.query.history_save {
+                if !status.saved {
+                    ui.label("History was not saved. Your query outcome is shown below.");
+                    if let Some(error) = &status.error {
+                        error_message(ui, "History save failed", error);
+                    }
+                    if ui.button("Retry history save").clicked() {
+                        self.history
+                            .retry(&self.library, status.operation_id.clone());
+                        self.query.history_visible = true;
+                    }
+                }
+            }
             if let Some(error) = &self.query.error {
                 let title = match error.code.as_str() {
                     "cancelled" => "Query cancelled",
@@ -132,10 +155,18 @@ fn query_toolbar(ui: &mut egui::Ui, query: &mut Query, library: &Library, allow_
                 let sql = query.sql.clone();
                 query.executed_sql = sql.clone();
                 query.error = None;
+                query.history_save = None;
+                let mut request =
+                    crate::core::history::Submission::new(sql, "desktop", Limits::default());
+                request.source_history_id = query.source_history_id.clone();
+                request.requested_context = query.requested_context.clone();
                 query.job = Some(Job::start(120, move |control| {
-                    library.query(&sql, Limits::default(), &control)
+                    library.submit_query(request, &control)
                 }));
             }
+        }
+        if ui.button("History").clicked() {
+            query.history_visible = true;
         }
         if query.dirty() {
             ui.weak("Edited");

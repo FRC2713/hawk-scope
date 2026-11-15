@@ -25,7 +25,7 @@ pub const ANALYTICAL_COLUMNS: &[(&str, &str)] = &[
     ("_hs_residual_us", "BIGINT"),
 ];
 pub const MAX_SQL_BYTES: usize = 1024 * 1024;
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize, PartialEq)]
 pub struct Limits {
     pub rows: usize,
     pub bytes: usize,
@@ -46,6 +46,8 @@ pub struct Column {
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct QueryResult {
+    #[serde(skip_serializing)]
+    pub history_save: Option<super::history::SaveStatus>,
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Json>>,
     pub complete: bool,
@@ -520,6 +522,15 @@ impl Snapshot {
     }
 
     pub fn execute(&self, sql: &str, limits: Limits, c: &Control) -> Result<QueryResult> {
+        self.execute_identified(sql, limits, c, id())
+    }
+    pub(crate) fn execute_identified(
+        &self,
+        sql: &str,
+        limits: Limits,
+        c: &Control,
+        run_id: String,
+    ) -> Result<QueryResult> {
         let statements = validated_statements(sql)?;
         c.check()?;
         if limits.rows == 0
@@ -532,7 +543,6 @@ impl Snapshot {
                 "Rows must be 1–1000000 and bytes 1024–67108864",
             ));
         }
-        let run_id = id();
         let watchdog = InterruptGuard::start(&self.conn, c)?;
         let result = (|| -> Result<QueryResult> {
             self.prepare_raw_views(&statements, c)?;
@@ -579,6 +589,7 @@ impl Snapshot {
                 ));
             }
             let mut output = QueryResult {
+                history_save: None,
                 columns,
                 rows: Vec::new(),
                 complete: true,

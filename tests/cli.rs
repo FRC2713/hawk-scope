@@ -58,6 +58,14 @@ fn cli_rejects_legacy_library_without_automatic_upgrade() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["error"]["code"], "legacy_library");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("Updating"));
+    assert!(!root.join("history-recovery").exists());
+    assert!(!std::fs::read_dir(&root).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("history-owner-")
+    }));
 }
 #[test]
 fn cli_structured_journey() {
@@ -1239,4 +1247,292 @@ fn knowledge_cli_contract() {
         run(&["knowledge", "operation", "--operation-id", "cli-stale"])["data"]["request"],
         update
     );
+}
+
+#[test]
+fn history_cli_literal_ledger_export_and_explicit_linked_rerun() {
+    use serde_json::Value;
+    let dir = tempfile::tempdir().unwrap();
+    let library = hawk_scope::core::Library::open(dir.path()).unwrap();
+    library.initialize(&Default::default()).unwrap();
+    let run = |args: &[&str]| -> (i32, Value) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("History CLI deadline");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        (
+            output.status.code().unwrap(),
+            serde_json::from_slice(&output.stdout).unwrap(),
+        )
+    };
+    assert_eq!(run(&["history", "search"]).1["data"]["has_history"], false);
+    let exact = "SELECT 'literal_%' AS label, 9007199254740993::BIGINT AS exact";
+    let success = run(&["query", "--sql", exact, "--name", "First literal_%"]);
+    assert_eq!(success.0, 0);
+    let original = success.1["data"]["run_id"].as_str().unwrap();
+    let rejected = run(&["query", "--sql", "DELETE FROM catalog.robots"]);
+    assert_eq!(rejected.0, 1);
+    let timeout = run(&["--timeout-seconds", "0", "query", "--sql", "SELECT 99"]);
+    assert_eq!(timeout.0, 1);
+    assert_eq!(timeout.1["error"]["code"], "timeout");
+    let unreadable = dir.path().join("missing.sql");
+    assert_ne!(run(&["query", "--file", unreadable.to_str().unwrap()]).0, 0);
+    let page = run(&["history", "search", "--limit", "2"]).1;
+    assert_eq!(page["data"]["records"].as_array().unwrap().len(), 2);
+    assert_eq!(page["data"]["more"], true);
+    let next = page["data"]["next"].as_str().unwrap();
+    let older = run(&["history", "search", "--limit", "2", "--before", next]).1;
+    assert_eq!(older["data"]["records"].as_array().unwrap().len(), 1);
+    let mut records = page["data"]["records"].as_array().unwrap().clone();
+    records.extend(older["data"]["records"].as_array().unwrap().clone());
+    for (sql, outcome, snapshot) in [
+        (exact, "success", true),
+        ("DELETE FROM catalog.robots", "failure", false),
+        ("SELECT 99", "timeout", false),
+    ] {
+        let r = records.iter().find(|r| r["sql"] == sql).unwrap();
+        assert_eq!(r["outcome"], outcome);
+        assert_eq!(!r["snapshot_id"].is_null(), snapshot);
+    }
+    assert_eq!(
+        run(&["history", "search", "--text", "LITERAL_%"]).1["data"]["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        run(&["history", "search", "--text", "no matches"]).1["data"]["has_history"],
+        true
+    );
+    let export = dir.path().join("export.sql");
+    assert_eq!(
+        run(&[
+            "history",
+            "export-sql",
+            "--id",
+            original,
+            "--output",
+            export.to_str().unwrap()
+        ])
+        .0,
+        0
+    );
+    assert_eq!(std::fs::read_to_string(export).unwrap(), exact);
+    let rerun = run(&["history", "rerun", "--id", original]);
+    assert_eq!(rerun.0, 0);
+    let new = rerun.1["data"]["run_id"].as_str().unwrap();
+    assert_ne!(new, original);
+    assert_eq!(
+        run(&["history", "get", "--id", new]).1["data"]["source_history_id"],
+        original
+    );
+    let operation = rerun.1["history_save"]["operation_id"].as_str().unwrap();
+    assert_eq!(run(&["history", "retry", "--operation-id", operation]).0, 0);
+    assert_eq!(
+        run(&["history", "search"]).1["data"]["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(
+        run(&["history", "get", "--id", "00000000000000000000000000000000"]).1["error"]["code"],
+        "missing_entity"
+    );
+}
+
+#[test]
+fn history_cli_live_process_is_not_interrupted_and_killed_owner_recovers_unknown() {
+    use hawk_scope::core::{Control, Library, history::Search};
+    use std::{
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    library.initialize(&Control::default()).unwrap();
+    let sql = "SELECT sum(i * 0.123456789) FROM range(1000000000000) t(i)";
+    let mut child = Child(
+        Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(["--timeout-seconds", "120", "query", "--sql", sql])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let record = loop {
+        assert!(
+            Instant::now() < deadline,
+            "Child never reached running history"
+        );
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "Child exited before recovery check"
+        );
+        let page = library
+            .history_search(
+                &Search {
+                    outcome: Some("running".into()),
+                    limit: 10,
+                    ..Default::default()
+                },
+                &Control::default(),
+            )
+            .unwrap();
+        if let Some(record) = page.records.into_iter().next() {
+            break record;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    assert_eq!(library.history_recover(&Control::default()).unwrap(), 0);
+    assert_eq!(
+        library
+            .history_get(&record.id, &Control::default())
+            .unwrap()
+            .outcome,
+        "running"
+    );
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    assert_eq!(library.history_recover(&Control::default()).unwrap(), 1);
+    let recovered = library
+        .history_get(&record.id, &Control::default())
+        .unwrap();
+    assert_eq!(recovered.sql, sql);
+    assert_eq!(recovered.outcome, "interrupted");
+    assert_eq!(recovered.snapshot_id, record.snapshot_id);
+    assert!(recovered.ended_ms.is_none());
+    assert_eq!(recovered.error.unwrap().code, "outcome_unknown");
+}
+
+#[test]
+fn history_cli_cancelled_submission_keeps_exit_and_inspectable_identity() {
+    use hawk_scope::core::{
+        Control, Library,
+        history::{Search, Submission},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    library.initialize(&Control::default()).unwrap();
+    let c = Control::default();
+    c.cancel();
+    let (envelope, code) = cli_dispatch::dispatch_for_test(
+        vec![
+            "hawk-scope".into(),
+            "--library".into(),
+            dir.path().to_string_lossy().into_owned(),
+            "query".into(),
+            "--sql".into(),
+            "SELECT 'cancelled before snapshot'".into(),
+        ],
+        c,
+        |library, sql, limits, c| {
+            library.submit_query(Submission::new(sql.into(), "cli", limits), c)
+        },
+    );
+    assert_eq!(code, 130);
+    assert_eq!(envelope["error"]["code"], "cancelled");
+    let id = envelope["error"]["details"]["run_id"].as_str().unwrap();
+    let record = library.history_get(id, &Control::default()).unwrap();
+    assert_eq!(record.outcome, "cancelled");
+    assert!(record.snapshot_id.is_none());
+    assert_eq!(record.sql, "SELECT 'cancelled before snapshot'");
+    assert_eq!(
+        library
+            .history_search(
+                &Search {
+                    limit: 20,
+                    ..Default::default()
+                },
+                &Control::default()
+            )
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn history_cli_failed_start_retains_sql_and_retry_does_not_run() {
+    use hawk_scope::core::{Control, Library, history::Search, locking::Lock};
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    let c = Control::default();
+    library.initialize(&c).unwrap();
+    let writer = Lock::acquire(dir.path(), "writer.lock", true, &c).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(dir.path())
+        .args(["query", "--sql", "SELECT 'not executed'"])
+        .output()
+        .unwrap();
+    drop(writer);
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!output.status.success());
+    assert_eq!(envelope["error"]["code"], "history_not_run");
+    assert_eq!(envelope["error"]["details"]["sql"], "SELECT 'not executed'");
+    assert!(
+        library
+            .history_search(
+                &Search {
+                    limit: 20,
+                    ..Default::default()
+                },
+                &c
+            )
+            .unwrap()
+            .records
+            .is_empty()
+    );
+    let operation = envelope["error"]["details"]["history_save"]["operation_id"]
+        .as_str()
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--library")
+        .arg(dir.path())
+        .args(["history", "retry", "--operation-id", operation])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let page = library
+        .history_search(
+            &Search {
+                limit: 20,
+                ..Default::default()
+            },
+            &c,
+        )
+        .unwrap();
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].outcome, "not_run");
+    assert!(page.records[0].snapshot_id.is_none());
 }

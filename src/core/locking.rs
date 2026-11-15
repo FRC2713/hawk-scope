@@ -6,6 +6,31 @@ use std::{
 };
 pub struct Lock(File);
 impl Lock {
+    /// Holds the probe lock until recovery finishes. Lock files are never removed.
+    pub fn owner(root: &Path, owner: &str) -> Result<Option<Self>> {
+        if owner.len() != 32 || !owner.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::new(
+                "invalid_arguments",
+                "Invalid history owner identity",
+            ));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join(format!("history-owner-{owner}.lock")))?;
+        match file.try_lock_exclusive() {
+            Ok(()) => Ok(Some(Self(file))),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
     pub fn acquire(root: &Path, name: &str, exclusive: bool, control: &Control) -> Result<Self> {
         let file = OpenOptions::new()
             .read(true)

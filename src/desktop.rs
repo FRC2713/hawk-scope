@@ -1,6 +1,7 @@
 #[cfg(feature = "lifecycle-benchmark")]
 pub mod benchmark;
 mod catalog;
+mod history_ui;
 mod import_ui;
 mod library_ui;
 mod log_ui;
@@ -98,6 +99,10 @@ enum View {
 struct Query {
     sql: String,
     safe_sql: String,
+    source_history_id: Option<String>,
+    requested_context: crate::core::history::Context,
+    history_save: Option<crate::core::history::SaveStatus>,
+    history_visible: bool,
     job: Option<Job<QueryResult>>,
     executed_sql: String,
     result_sql: String,
@@ -115,6 +120,10 @@ impl Query {
     fn new(sql: String) -> Self {
         Self {
             safe_sql: sql.clone(),
+            source_history_id: None,
+            requested_context: Default::default(),
+            history_save: None,
+            history_visible: false,
             sql,
             job: None,
             executed_sql: String::new(),
@@ -134,6 +143,7 @@ impl Query {
         self.sql != self.safe_sql
     }
     fn replace(&mut self, sql: String) {
+        self.source_history_id = None;
         self.safe_sql = sql.clone();
         self.sql = sql;
         self.export_message = None;
@@ -214,6 +224,8 @@ struct Desktop {
     selected_field: Option<(String, String)>,
     query: Query,
     pending_sql: Option<String>,
+    pending_history_id: Option<String>,
+    history: history_ui::History,
     mutation: Option<Job<Mutation>>,
     intake: Intake,
     retired_reviews: Vec<Job<ImportBatchReview>>,
@@ -258,6 +270,8 @@ impl Desktop {
             selected_field: None,
             query: Query::new("SELECT * FROM catalog.sessions;".into()),
             pending_sql: None,
+            pending_history_id: None,
+            history: Default::default(),
             mutation: None,
             intake: Intake::default(),
             retired_reviews: Vec::new(),
@@ -309,13 +323,18 @@ impl Desktop {
         self.pending_tree_reveal = Some(id);
     }
     fn use_sql(&mut self, sql: String) {
+        self.use_history_sql(sql, None);
+    }
+    fn use_history_sql(&mut self, sql: String, source: Option<String>) {
         if self.query.job.is_some() {
             self.notice =
                 Some("Wait for the query to finish, or cancel it before replacing SQL.".into());
         } else if self.query.dirty() && self.query.sql != sql {
             self.pending_sql = Some(sql);
+            self.pending_history_id = source;
         } else {
             self.query.replace(sql);
+            self.query.source_history_id = source;
             self.view = View::Sql;
         }
     }
@@ -497,7 +516,8 @@ impl Desktop {
         self.intake.robot = robot;
     }
     fn any_busy(&self) -> bool {
-        self.catalog_job.is_some()
+        self.history.busy()
+            || self.catalog_job.is_some()
             || self.practice_job.is_some()
             || self.signal_job.is_some()
             || self.storage_job.is_some()
@@ -515,6 +535,7 @@ impl Desktop {
             || self.query.job.is_some()
     }
     fn cancel_all(&self) {
+        self.history.cancel();
         if let Some(job) = &self.signal_job {
             job.cancel();
         }
@@ -541,6 +562,15 @@ impl Desktop {
         }
     }
     fn poll(&mut self) {
+        self.history.poll();
+        if let Some(operation) = self.history.saved_retry.take() {
+            if let Some(status) = &mut self.query.history_save {
+                if status.operation_id == operation {
+                    status.saved = true;
+                    status.error = None;
+                }
+            }
+        }
         if let Some(result) = self.signal_job.as_mut().and_then(Job::poll) {
             self.signal_job = None;
             match result {
@@ -751,12 +781,20 @@ impl Desktop {
                     self.query.elapsed = elapsed;
                     self.query.result_sql = self.query.executed_sql.clone();
                     self.query.result_time = model::utc_timestamp();
+                    self.query.history_save = data.history_save.clone();
                     self.query.result = Some(data);
                     self.query.error = None;
                     self.query.selected_cell = None;
                     self.query.reset_result_scroll = true;
                 }
-                Err(error) => self.query.error = Some(error),
+                Err(error) => {
+                    self.query.history_save = error
+                        .details
+                        .as_ref()
+                        .and_then(|d| d.get("history_save"))
+                        .and_then(|v| serde_json::from_value(v.clone()).ok());
+                    self.query.error = Some(error);
+                }
             }
         }
     }
@@ -812,10 +850,12 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.pending_sql = None;
+                        self.pending_history_id = None;
                     }
                     if ui.button("Replace SQL").clicked() {
                         if let Some(sql) = self.pending_sql.take() {
                             self.query.replace(sql);
+                            self.query.source_history_id = self.pending_history_id.take();
                             self.view = View::Sql;
                         }
                     }
@@ -823,6 +863,7 @@ impl Desktop {
             });
             if response.should_close() {
                 self.pending_sql = None;
+                self.pending_history_id = None;
             }
             if self.pending_sql.is_none() && self.view != View::Sql {
                 if let Some(id) = self.dialog_return_focus.take() {
@@ -957,6 +998,7 @@ impl Desktop {
         }
         self.import_window(&ctx);
         self.signal_window(&ctx);
+        self.history_window(&ctx);
         self.dialogs(&ctx);
         if self.any_busy() || self.closing {
             ctx.request_repaint_after(Duration::from_millis(50));
