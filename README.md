@@ -559,3 +559,10 @@ Use the portable Hawk Scope skill with Codex or Claude Code to discover a prepar
 library and answer scoped questions through bounded CLI queries. See
 [agent setup and verification](docs/agent-skills.md) for packaging, local installation,
 evidence capture and the pending person-performed acceptance checks.
+
+Ask for an offline HTML report to include findings, positional SVG charts, exact
+results, executed SQL and source context in one movable file. The packaged
+`write_report.py` renders retained query evidence without reopening the library.
+Reports use unique files under `<output-root>/reports/` (current directory by
+default), outside contributing libraries, with a 10,000-row / 16 MiB limit.
+See [report setup and verification](docs/agent-skills.md#offline-analysis-reports).

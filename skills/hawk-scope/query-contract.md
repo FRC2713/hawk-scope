@@ -83,3 +83,14 @@ rows. If discovery changed before execution, rediscover explicitly and explain i
 
 Deterministic harness cancellation verifies the existing CLI dispatch contract; it
 does not establish interactive OS cancellation or installed-agent behavior.
+
+## Report attribution
+
+For portable HTML, follow [report-contract.md](report-contract.md). Retain each
+complete query helper envelope and all contributing robot/session/recording/source
+names and identities, field identities, source sequence/time, continuity segment,
+placement and unknown uncertainty. Select actual value-origin field/source/sequence/
+time columns alongside interpreted values. Raw relations do not contain those
+analytical origin columns. Aggregate results need explicit contributing context;
+never recover missing attribution from a later query snapshot. Separate executions
+remain separate datasets. Rendering retained evidence never reruns SQL.

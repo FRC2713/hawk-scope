@@ -105,7 +105,8 @@ class AgentSkills(unittest.TestCase):
         manifest = json.loads((output / 'package-manifest.json').read_text())
         self.assertEqual(len(manifest['packaging_source_revision']), 40)
         self.assertEqual(set(manifest['files']), {'hawk-scope/SKILL.md', 'hawk-scope/setup.md',
-            'hawk-scope/query-contract.md', 'hawk-scope/scripts/run_query.py'})
+            'hawk-scope/query-contract.md', 'hawk-scope/scripts/run_query.py',
+            'hawk-scope/report-contract.md', 'hawk-scope/scripts/write_report.py'})
         for name, digest in manifest['files'].items():
             self.assertEqual(packager.digest(output / name), digest)
         with self.assertRaises(FileExistsError):

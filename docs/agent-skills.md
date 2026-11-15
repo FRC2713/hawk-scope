@@ -1,5 +1,60 @@
 # Headless agent skills
 
+## Offline analysis reports
+
+The packaged skill also creates portable static HTML from retained query evidence.
+Ask either agent for an offline report and supply an output root outside the
+contributing libraries. It discovers and queries with the existing helper, then
+uses `scripts/write_report.py`; rendering itself does not call the CLI. The
+skill bundle's `report-contract.md` specifies its JSON input,
+positional chart selections and explicit source context.
+
+```powershell
+python C:/delivery/agent-skills/hawk-scope/scripts/write_report.py --input report-input.json --output-root C:/analysis
+```
+
+Success returns an absolute, unique `C:/analysis/reports/report-<UTC>-<token>.html`
+path. Open or move it yourself. Inline SVG/CSS, exact tables, executed SQL and
+embedded evidence need no JavaScript, sidecar, network or library. Chart coordinates
+are approximate; exact source labels and values remain inspectable. Separate query
+snapshots remain separate datasets. Partial results state their actual limit;
+failed queries cannot be substituted as datasets.
+
+The writer accepts at most 10,000 total rows and 16 MiB of completed UTF-8 HTML.
+It never silently truncates or reruns a query. Publication uses exclusive temporary
+files and atomic no-clobber hard links; unsupported filesystems fail with retry
+guidance. Previous reports and retained inputs stay unchanged. Retry rendering
+from the retained input, correcting the destination or explicitly narrowing input
+as needed. A killed process may leave a clearly nonfinal `.tmp` file.
+
+Run focused synthetic renderer checks and separate real-CLI fixture verification:
+
+```powershell
+python -m unittest discover -s tests -p test_reports.py
+python -m unittest discover -s tests -p test_agent_skills.py
+python scripts/package_agent_skills.py --output C:/delivery/report-skills
+python scripts/verify_reports.py --application C:/delivery/agent-app --skills C:/delivery/report-skills --output C:/delivery/report-evidence
+```
+
+The report verifier uses nine normally imported observations and literal A/C
+oracle rows, with 30-second CLI deadlines. It retains commands, query envelopes,
+inputs, package/fixture hashes and report checks under `reviewer`. It checks exact
+embedded evidence and every plotted row/column association independently of the
+writer, renders while the fixture library is unavailable, creates a second report
+without changing the first, and moves the first. These static checks do **not**
+prove browser rendering or fresh-agent behavior.
+
+Prepared external `codex-workspace` / `claude-workspace` directories contain only
+the installed skill and approved report question with CLI/library/output paths.
+Run fresh agents there; retain versions, full transcripts, commands, helper
+envelopes, answers and report hashes. Keep the sibling reviewer oracle out of
+their prompts. Inspect the moved report in an actual browser with network blocked
+and CLI/library unavailable; record version, rendered findings/charts/table/SQL
+inspection and resource requests. Missing checks remain unmet. These are
+agent-operated checks and do not close existing 5.1/3.7 human acceptance.
+
+## Query setup and acceptance
+
 The shared `skills/hawk-scope` bundle answers scoped telemetry questions through
 the existing CLI. It contains setup, interpretation/outcome guidance and a Python
 3.11+ standard-library runner. It consumes a prepared library; it does not import

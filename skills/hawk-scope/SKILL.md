@@ -30,6 +30,11 @@ absolute path. It requires Python 3.11 or later and no third-party modules.
    Raw and analytical executions remain separate observations of their snapshots;
    never imply different snapshots form a consistent combined result. Follow the
    exact-value, carry and outcome rules in query-contract.md.
+5. For an HTML report, read [report-contract.md](report-contract.md). Build its
+   explicit input from retained query envelopes and captured source context, then
+   run bundled `scripts/write_report.py`. Include findings and a positional chart
+   for plottable data. Return the completed absolute path. Retry rendering from
+   retained evidence without rerunning SQL; never open the browser automatically.
 
 Use only explicit headless discovery/query commands. No direct SQLite, DuckDB or
 Parquet access, writes, extension loading, imports, mapping/alignment edits or
