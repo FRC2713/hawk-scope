@@ -104,6 +104,12 @@ pub struct Catalog {
 }
 impl Catalog {
     pub fn load(library: &Library, control: &Control) -> Result<Self> {
+        if library.root.join("reset-in-progress").try_exists()? {
+            return Err(Error::new(
+                "reset_failed",
+                "Library deletion did not finish. Choose Delete library to finish deleting it.",
+            ));
+        }
         if !library.root.join("catalog.sqlite").exists() {
             return Ok(Self::default());
         }

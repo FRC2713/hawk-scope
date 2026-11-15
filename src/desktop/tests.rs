@@ -1,4 +1,103 @@
 use super::*;
+
+#[test]
+fn incompatible_library_interrupted_reset_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    std::fs::write(library.root.join("reset-in-progress"), "").unwrap();
+    assert_eq!(
+        Catalog::load(&library, &Control::default())
+            .err()
+            .unwrap()
+            .code,
+        "reset_failed"
+    );
+    // Even a corrupt remaining catalog must not be attached before reset can resume.
+    std::fs::write(library.root.join("catalog.sqlite"), "partial").unwrap();
+    assert_eq!(
+        Catalog::load(&library, &Control::default())
+            .err()
+            .unwrap()
+            .code,
+        "reset_failed"
+    );
+    library.reset_library(&Control::default()).unwrap();
+    assert!(
+        Catalog::load(&library, &Control::default())
+            .unwrap()
+            .sources
+            .is_empty()
+    );
+}
+
+#[test]
+fn incompatible_library_delete_click_requires_confirmation_and_reopens() {
+    let (_dir, mut app) = app();
+    app.loaded = false;
+    let catalog = app.library.root.join("catalog.sqlite");
+    std::fs::write(&catalog, "legacy").unwrap();
+    app.catalog_error = Some(Error::new("legacy_library", "Old library"));
+    let ctx = egui::Context::default();
+    let output = frame(&ctx, vec![], |ui| app.startup_view(ui));
+    click(
+        &ctx,
+        text_rect(&output, "Delete library…").center(),
+        |ui| app.startup_view(ui),
+    );
+    let output = frame(&ctx, vec![], |ui| app.startup_view(ui));
+    assert!(catalog.exists());
+    click(&ctx, text_rect(&output, "Cancel").center(), |ui| {
+        app.startup_view(ui)
+    });
+    assert!(!app.confirm_delete_library);
+    assert!(catalog.exists());
+    let output = frame(&ctx, vec![], |ui| app.startup_view(ui));
+    click(
+        &ctx,
+        text_rect(&output, "Delete library…").center(),
+        |ui| app.startup_view(ui),
+    );
+    let output = frame(&ctx, vec![], |ui| app.startup_view(ui));
+    click(&ctx, text_rect(&output, "Delete library").center(), |ui| {
+        app.startup_view(ui)
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.catalog_job.is_some() {
+        app.poll();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(app.loaded);
+    assert!(app.catalog_error.is_none());
+    assert!(app.catalog.sources.is_empty());
+    assert!(!catalog.exists());
+}
+
+#[test]
+fn incompatible_library_offers_confirmed_deletion_only() {
+    let (dir, mut app) = app();
+    app.loaded = false;
+    for code in [
+        "legacy_library",
+        "unsupported_schema",
+        "unsupported_layout",
+        "reset_failed",
+    ] {
+        app.catalog_error = Some(Error::new(code, "Incompatible library"));
+        assert!(rendered_text(|ui| app.startup_view(ui)).contains("Delete library…"));
+    }
+    app.confirm_delete_library = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, vec![], |ui| app.startup_view(ui));
+    let text = output_text(&frame(&ctx, vec![], |ui| app.startup_view(ui)));
+    assert!(text.contains("Delete library?"));
+    assert!(text.contains("This cannot be undone."));
+    assert!(text.contains("Original logs outside this folder will not be deleted."));
+    assert!(dir.path().exists());
+    app.confirm_delete_library = false;
+    app.catalog_error = Some(Error::new("runtime_missing", "Missing runtime"));
+    assert!(!rendered_text(|ui| app.startup_view(ui)).contains("Delete library"));
+}
 use serde_json::json;
 
 #[test]

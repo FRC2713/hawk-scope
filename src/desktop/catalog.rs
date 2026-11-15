@@ -4,6 +4,10 @@ impl Desktop {
     pub(super) fn startup_view(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(error) = &self.catalog_error {
+                let incompatible = matches!(
+                    error.code.as_str(),
+                    "legacy_library" | "unsupported_schema" | "unsupported_layout" | "reset_failed"
+                );
                 if error.code == "cancelled" {
                     ui.heading("Opening cancelled");
                 } else {
@@ -15,21 +19,57 @@ impl Desktop {
                 {
                     self.reload();
                 }
+                if incompatible
+                    && ui
+                        .add_enabled(!self.closing, egui::Button::new("Delete library…"))
+                        .clicked()
+                {
+                    self.confirm_delete_library = true;
+                }
             } else if let Some(job) = &self.catalog_job {
-                ui.heading(if job.cancelling() {
+                ui.heading(if self.deleting_library {
+                    "Deleting library…"
+                } else if job.cancelling() {
                     "Cancelling…"
                 } else {
                     "Opening library"
                 });
                 ui.spinner();
                 if ui
-                    .add_enabled(!job.cancelling(), egui::Button::new("Cancel"))
+                    .add_enabled(
+                        !self.deleting_library && !job.cancelling(),
+                        egui::Button::new("Cancel"),
+                    )
                     .clicked()
                 {
                     job.cancel();
                 }
             }
         });
+        if self.confirm_delete_library {
+            let response = egui::Modal::new(egui::Id::unique("delete_library")).show(ui.ctx(), |ui| {
+                ui.heading("Delete library?");
+                ui.label("Permanently delete all imported data, saved log copies, sessions, and settings in this library. This cannot be undone.");
+                ui.label(self.library.root.display().to_string());
+                ui.label("Original logs outside this folder will not be deleted.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { self.confirm_delete_library = false; }
+                    if ui.add_enabled(!self.closing, egui::Button::new("Delete library")).clicked() {
+                        self.confirm_delete_library = false;
+                        self.deleting_library = true;
+                        self.catalog_error = None;
+                        let library = self.library.clone();
+                        self.catalog_job = Some(Job::start(120, move |control| {
+                            library.reset_library(&control).map_err(|error| Error::new("reset_failed", format!("Could not finish deleting the library. Close other HawkScope windows and try Delete library again. {error}")))?;
+                            Ok(Catalog::default())
+                        }));
+                    }
+                });
+            });
+            if response.should_close() {
+                self.confirm_delete_library = false;
+            }
+        }
     }
 
     pub(super) fn reconcile_selection(&mut self) {

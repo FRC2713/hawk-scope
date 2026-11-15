@@ -199,6 +199,8 @@ struct Desktop {
     catalog: Catalog,
     catalog_job: Option<Job<Catalog>>,
     catalog_error: Option<Error>,
+    confirm_delete_library: bool,
+    deleting_library: bool,
     reload_pending: bool,
     loaded: bool,
     view: View,
@@ -241,6 +243,8 @@ impl Desktop {
             catalog: Catalog::default(),
             catalog_job: None,
             catalog_error: None,
+            confirm_delete_library: false,
+            deleting_library: false,
             reload_pending: false,
             loaded: false,
             view: View::Catalog,
@@ -604,6 +608,7 @@ impl Desktop {
         }
         if let Some(result) = self.catalog_job.as_mut().and_then(Job::poll) {
             self.catalog_job = None;
+            self.deleting_library = false;
             match result {
                 Ok(catalog) => {
                     let first_load = !self.loaded;
