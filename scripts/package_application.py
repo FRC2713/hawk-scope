@@ -78,12 +78,14 @@ def main():
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
         shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
     (output / "docs").mkdir()
-    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md"]:
+    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
     (output / "verification").mkdir()
     shutil.copy2(ROOT / "tests/fixtures/synthetic-two-double.hoot", output / "verification/synthetic-two-double.hoot")
+    shutil.copy2(ROOT / "tests/fixtures/comparison-expected.json", output / "verification/comparison-expected.json")
     if platform.system() == "Windows":
-        shutil.copy2(ROOT / "scripts/verify-installed.ps1", output / "verification/verify-installed.ps1")
+        for name in ["verify-installed.ps1", "verify-comparisons.ps1"]:
+            shutil.copy2(ROOT / "scripts" / name, output / "verification" / name)
     files = {path.relative_to(output).as_posix(): digest(path)
              for path in sorted(output.rglob("*")) if path.is_file()}
     (output / "package-manifest.json").write_text(json.dumps({

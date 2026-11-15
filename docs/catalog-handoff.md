@@ -1,5 +1,10 @@
 # Offline catalog delivery and epic 3 handoff
 
+For current schema 5/layout 1/archive 4 contracts and Epic 4 delivery, use the
+[interpretation handoff](interpretation-handoff.md). The sections below are
+chronological evidence; their older compatibility versions are historical.
+Story 3.7 person-performed native acceptance remains pending.
+
 The integrated Windows delivery candidate is verified by the bundled
 `verification/verify-installed.ps1`. Automated CLI evidence does not establish
 native human desktop acceptance, network isolation, or a clean relocated host.

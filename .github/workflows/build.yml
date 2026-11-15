@@ -49,7 +49,11 @@ jobs:
       - name: Verify assembled Windows application
         if: runner.os == 'Windows'
         run: powershell -NoProfile -File target/application/verification/verify-installed.ps1 -PackageDirectory target/application -EvidenceDirectory target/application-verification
+      - name: Verify installed interpreted comparisons
+        if: runner.os == 'Windows'
+        run: powershell -NoProfile -File target/application/verification/verify-comparisons.ps1 -PackageDirectory target/application -EvidenceDirectory target/comparison-verification
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: application-${{ matrix.target }}
           path: |
@@ -58,5 +62,6 @@ jobs:
             runtime/core-dependencies.txt
             target/application-verification/verification.json
             target/application-verification/operations.json
+            target/comparison-verification/
 # Private fixture oracle and native human journeys are separate required checks.
 # A green public matrix alone is not full story acceptance.

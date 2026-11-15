@@ -375,7 +375,7 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application reads and writes metadata schema **2** with telemetry layout
+This application reads and writes metadata schema **5** with telemetry layout
 **typed_payload version 1**. Unknown metadata and layout versions are rejected
 independently on the operation's attachment before application writes. Automatic
 DuckLake migration is disabled. Errors keep versions and paths in details.
@@ -383,6 +383,8 @@ Use a matching application/runtime or rebuild older libraries from original logs
 Keep backups with their matching runtime. Maintenance is not a corruption-repair tool.
 
 ## Integrated catalog delivery
+
+See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 5/layout 1/archive 4 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
 
 See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
 
