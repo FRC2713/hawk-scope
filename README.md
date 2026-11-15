@@ -552,3 +552,10 @@ segment bounds and reference placement are unchanged. Explicit `alignment`
 recomputation or reference selection clears corrections. Regeneration and backup
 preserve accepted placements. Older application versions reject the new methods;
 use this version when reopening or restoring corrected libraries.
+
+## Headless agent skills
+
+Use the portable Hawk Scope skill with Codex or Claude Code to discover a prepared
+library and answer scoped questions through bounded CLI queries. See
+[agent setup and verification](docs/agent-skills.md) for packaging, local installation,
+evidence capture and the pending person-performed acceptance checks.

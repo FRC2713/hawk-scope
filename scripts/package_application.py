@@ -78,7 +78,7 @@ def main():
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
         shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
     (output / "docs").mkdir()
-    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md"]:
+    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
     (output / "verification").mkdir()
     shutil.copy2(ROOT / "tests/fixtures/synthetic-two-double.hoot", output / "verification/synthetic-two-double.hoot")

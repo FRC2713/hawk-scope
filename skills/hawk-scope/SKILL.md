@@ -1,0 +1,33 @@
+---
+name: hawk-scope
+description: Answer scoped robot telemetry questions from an explicitly selected, existing Hawk Scope library using bounded headless CLI discovery and SQL.
+---
+
+Read [setup.md](setup.md) and [query-contract.md](query-contract.md) before operating.
+Resolve this skill directory first; run its bundled `scripts/run_query.py` by
+absolute path. It requires Python 3.11 or later and no third-party modules.
+
+1. Confirm the supplied executable and existing library. If either is missing,
+   stop with the setup action needed. Never guess a library location or import data.
+2. Use the helper for `runtime`, `catalog robots`, then robot-scoped `catalog
+   sessions`, `recordings`, `sources`, `fields`, `signal_names`, `alignments`,
+   `source_provenance` and `schema`. Retain the responses. Resolve the requested
+   names to unique identities and exact fields/types/relations. Missing or ambiguous
+   identities or fields require reporting or clarification; do not substitute or
+   broaden scope. Repeated names do not prove equivalence; inspect explicit mappings.
+3. Write one SELECT/WITH using discovered identifiers and explicit robot, session
+   and source predicates. Quote identifiers with doubled embedded double quotes.
+   Order observations by source sequence (including equal timestamps and resets).
+   Select attribution, time, continuity, alignment/uncertainty and actual per-field
+   origins alongside values. For aggregates, retain the contributing context in
+   accompanying evidence. Execute bounded queries through the helper only.
+4. Check the actual outcome before using rows. Explain with readable names first,
+   exact identities in evidence, executed SQL and each run/snapshot association.
+   Raw and analytical executions remain separate observations of their snapshots;
+   never imply different snapshots form a consistent combined result. Follow the
+   exact-value, carry and outcome rules in query-contract.md.
+
+Use only explicit headless discovery/query commands. No direct SQLite, DuckDB or
+Parquet access, writes, extension loading, imports, mapping/alignment edits or
+maintenance. Evidence files may be written outside the library. Do not alter global
+agent configuration. Do not retry cancellation automatically or bypass limits.
