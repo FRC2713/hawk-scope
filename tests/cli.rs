@@ -1165,3 +1165,78 @@ fn dispatched_cli_query_retains_starting_interpretation_and_cancel_identity() {
         hawk_scope::core::locking::Lock::acquire(dir.path(), "lifecycle.lock", true, &control())
             .unwrap();
 }
+
+#[test]
+fn knowledge_cli_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(
+        run(&["robot", "create", "--name", "Knowledge", "--season", "2026"])["ok"],
+        true
+    );
+    let request = serde_json::json!({"operation_id":"cli-op","note":{"title":"Definition","claim":"All fixture speed labels mean wheel speed","limits":"Fixture only","scope":{"kind":"global"},"applicability_basis":"Explicit universal fixture definition","status":"inferred","confirmation":null,"evidence":[{"kind":"user_statement","excerpt":"All fixture speed labels mean wheel speed","attribution":"User","captured_at":"2026-11-15","limits":"Fixture only","reference":null,"telemetry":null}]}});
+    let path = dir.path().join("request.json");
+    std::fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+    let path = path.to_str().unwrap();
+    let saved = run(&["knowledge", "create", "--request", path]);
+    assert_eq!(saved["ok"], true, "{saved}");
+    let id = saved["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        run(&["knowledge", "create", "--request", path])["data"],
+        saved["data"]
+    );
+    assert_eq!(
+        run(&["knowledge", "update", "--request", path])["error"]["code"],
+        "invalid_arguments"
+    );
+    assert_eq!(
+        run(&["knowledge", "search"])["error"]["code"],
+        "invalid_arguments"
+    );
+    assert_eq!(
+        run(&[
+            "knowledge",
+            "search",
+            "--season",
+            "2026",
+            "--text",
+            "absent"
+        ])["data"]["records"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        run(&["knowledge", "get", "--id", "absent"])["error"]["code"],
+        "missing_entity"
+    );
+    assert_eq!(
+        run(&["knowledge", "get", "--id", id])["data"],
+        saved["data"]
+    );
+    let mut update = request.clone();
+    update["id"] = id.into();
+    update["expected_revision"] = 1.into();
+    update["operation_id"] = "cli-update".into();
+    update["note"]["claim"] = "Refined".into();
+    std::fs::write(path, serde_json::to_vec(&update).unwrap()).unwrap();
+    assert_eq!(
+        run(&["knowledge", "update", "--request", path])["data"]["revision"],
+        2
+    );
+    update["operation_id"] = "cli-stale".into();
+    update["note"]["claim"] = "Recover me".into();
+    std::fs::write(path, serde_json::to_vec(&update).unwrap()).unwrap();
+    let stale = run(&["knowledge", "update", "--request", path]);
+    assert_eq!(stale["error"]["details"]["current_revision"], 2);
+    assert_eq!(
+        run(&["knowledge", "operation", "--operation-id", "cli-stale"])["data"]["request"],
+        update
+    );
+}

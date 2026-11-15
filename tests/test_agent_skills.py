@@ -106,7 +106,8 @@ class AgentSkills(unittest.TestCase):
         self.assertEqual(len(manifest['packaging_source_revision']), 40)
         self.assertEqual(set(manifest['files']), {'hawk-scope/SKILL.md', 'hawk-scope/setup.md',
             'hawk-scope/query-contract.md', 'hawk-scope/scripts/run_query.py',
-            'hawk-scope/report-contract.md', 'hawk-scope/scripts/write_report.py'})
+            'hawk-scope/report-contract.md', 'hawk-scope/scripts/write_report.py',
+            'hawk-scope/knowledge-contract.md', 'hawk-scope/scripts/run_knowledge.py'})
         for name, digest in manifest['files'].items():
             self.assertEqual(packager.digest(output / name), digest)
         with self.assertRaises(FileExistsError):
@@ -119,6 +120,35 @@ class AgentSkills(unittest.TestCase):
         self.assertIn('Missing or ambiguous', skill)
         self.assertIn('setup.md', skill)
         self.assertIn('query-contract.md', skill)
+
+
+knowledge_runner = module('knowledge_runner', 'skills/hawk-scope/scripts/run_knowledge.py')
+
+class KnowledgeRunner(unittest.TestCase):
+    def test_request_is_durable_before_dispatch_and_timeout_is_uncertain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); cli=root/'cli.exe'; cli.touch(); library=root/'library'; library.mkdir(); (library/'catalog.sqlite').touch()
+            request=root/'input.json'; payload={'operation_id':'stable-operation','note':{'claim':'exact retained input'}}; request.write_text(json.dumps(payload))
+            args=knowledge_runner.parser().parse_args(['--cli',str(cli),'--library',str(library),'--evidence',str(root/'evidence'),'create','--request',str(request)])
+            def dispatch(command, **kwargs):
+                retained=Path(command[-1]); self.assertEqual(json.loads(retained.read_text()),payload)
+                self.assertTrue((retained.parent/'dispatch.json').is_file())
+                request.write_text('changed original')
+                self.assertEqual(json.loads(retained.read_text()),payload)
+                raise subprocess.TimeoutExpired(command,30)
+            with patch.object(knowledge_runner.subprocess,'run',side_effect=dispatch) as execute:
+                record,path=knowledge_runner.run(args)
+            execute.assert_called_once(); self.assertEqual(record['outcome'],'uncertain')
+            self.assertEqual(json.loads((path/'request.json').read_text()),payload)
+            self.assertEqual(json.loads((path/'response.json').read_text())['outcome'],'uncertain')
+
+    def test_failed_prewrite_prevents_dispatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);cli=root/'cli';cli.touch();library=root/'library';library.mkdir();(library/'catalog.sqlite').touch();request=root/'request.json';request.write_text('{"operation_id":"op"}')
+            args=knowledge_runner.parser().parse_args(['--cli',str(cli),'--library',str(library),'--evidence',str(root/'evidence'),'create','--request',str(request)])
+            with patch.object(knowledge_runner,'durable',side_effect=OSError('disk full')), patch.object(knowledge_runner.subprocess,'run') as execute:
+                with self.assertRaises(OSError): knowledge_runner.run(args)
+            execute.assert_not_called()
 
 
 if __name__ == '__main__':

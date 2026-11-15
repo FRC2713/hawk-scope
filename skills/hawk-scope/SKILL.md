@@ -30,13 +30,18 @@ absolute path. It requires Python 3.11 or later and no third-party modules.
    Raw and analytical executions remain separate observations of their snapshots;
    never imply different snapshots form a consistent combined result. Follow the
    exact-value, carry and outcome rules in query-contract.md.
-5. For an HTML report, read [report-contract.md](report-contract.md). Build its
+5. Read [knowledge-contract.md](knowledge-contract.md). Proactively recall applicable
+   sourced knowledge after resolving the robot and before analysis. After analysis,
+   save reusable findings or refine matching notes through `scripts/run_knowledge.py`.
+   Retain evidence, scope and inference status; never treat model inference as user
+   confirmation. Follow its revision/conflict and uncertainty recovery rules.
+6. For an HTML report, read [report-contract.md](report-contract.md). Build its
    explicit input from retained query envelopes and captured source context, then
    run bundled `scripts/write_report.py`. Include findings and a positional chart
    for plottable data. Return the completed absolute path. Retry rendering from
    retained evidence without rerunning SQL; never open the browser automatically.
 
-Use only explicit headless discovery/query commands. No direct SQLite, DuckDB or
-Parquet access, writes, extension loading, imports, mapping/alignment edits or
-maintenance. Evidence files may be written outside the library. Do not alter global
+Use only explicit headless discovery/query commands and the knowledge operations
+in knowledge-contract.md. No direct SQLite, DuckDB or Parquet access, other catalog
+writes, extension loading, imports, mapping/alignment edits or maintenance. Evidence files may be written outside the library. Do not alter global
 agent configuration. Do not retry cancellation automatically or bypass limits.

@@ -274,16 +274,16 @@ storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Regeneration supports catalog schema 5, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports catalog schemas 5 and 6, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Older library formats must be rebuilt from original logs before regeneration. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
 
 ## Open or rebuild a library
 
-Current libraries use metadata schema 5 and telemetry layout `typed_payload` version 1.
+Current libraries use metadata schema 6 and telemetry layout `typed_payload` version 1.
 These versions are checked independently. Opening a library loads browsing metadata;
 it does not convert or scan telemetry. Schema 1–4 libraries require reimporting originals into a new library. Raw SQL views are built only for requested robots.
 Imports append fields and preserve existing raw-column order.
 
-Older libraries are rejected with instructions to create a new library and import
+Schema 1-4 libraries are rejected with instructions to create a new library and import
 original logs. A one-time recovery tool is available from this checkout:
 
 ```powershell
@@ -343,7 +343,7 @@ Both destinations must be new directories with existing parent directories. Back
 
 Archive format 4 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 4 supports catalog schema 5 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 4 supports catalog schemas 5 and 6 with the same DuckDB, DuckLake and SQLite extension runtime versions. Older archives require a compatible older application to recover their original logs. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
@@ -375,7 +375,7 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application reads and writes metadata schema **5** with telemetry layout
+This application reads metadata schemas **5 and 6** and creates schema **6** with telemetry layout
 **typed_payload version 1**. Unknown metadata and layout versions are rejected
 independently on the operation's attachment before application writes. Automatic
 DuckLake migration is disabled. Errors keep versions and paths in details.
@@ -384,7 +384,7 @@ Keep backups with their matching runtime. Maintenance is not a corruption-repair
 
 ## Integrated catalog delivery
 
-See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 5/layout 1/archive 4 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
+See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 6/layout 1/archive 4 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
 
 See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
 
@@ -477,7 +477,8 @@ signal identities, revisions, aliases and direct field associations through
 reopen, regeneration and backup/restore. Schema 1–3 and older archives require
 original-log recovery with a compatible application; there is no automatic migration.
 
-Clock alignment uses metadata schema 5 and archive format 4. Earlier libraries
+Clock alignment uses the schema-5 interpretation contract, retained in schema 6,
+and archive format 4. Schema 1-4 libraries
 must be recovered by importing their originals; upgrades are not automatic.
 `catalog alignments --robot ID` reports each continuity segment's offset, method,
 measured residual, warning and evidence. `catalog sources` summarizes all segments.
@@ -566,3 +567,15 @@ results, executed SQL and source context in one movable file. The packaged
 Reports use unique files under `<output-root>/reports/` (current directory by
 default), outside contributing libraries, with a 10,000-row / 16 MiB limit.
 See [report setup and verification](docs/agent-skills.md#offline-analysis-reports).
+
+
+### Sourced knowledge
+
+Use `knowledge search --robot ID` or `--season YEAR` to recall applicable sourced
+notes; `--all` is explicit maintenance inspection. Use `knowledge get --id ID` to
+inspect retained evidence without executing SQL. Knowledge commands require an
+explicit `--library PATH`. Create/update consume bounded JSON with stable operation
+identities; updates require the expected revision. Schema 5 upgrades atomically on
+the first knowledge write, and schema-5 archive-4 backups remain restorable into
+new libraries. See [the knowledge handoff](docs/knowledge-handoff.md) and
+[agent contract](skills/hawk-scope/knowledge-contract.md) for requests and recovery.

@@ -27,6 +27,11 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Runtime,
+    /// Save and recall sourced knowledge in an explicitly selected library.
+    Knowledge {
+        #[command(subcommand)]
+        command: KnowledgeCommand,
+    },
     /// Write an offline report from an explicit candidate request JSON file.
     AlignmentPreview {
         #[arg(long)]
@@ -137,6 +142,37 @@ enum Command {
         max_rows: usize,
         #[arg(long, default_value_t = 16777216)]
         max_bytes: usize,
+    },
+}
+#[derive(Subcommand)]
+enum KnowledgeCommand {
+    Create {
+        #[arg(long)]
+        request: PathBuf,
+    },
+    Update {
+        #[arg(long)]
+        request: PathBuf,
+    },
+    Get {
+        #[arg(long)]
+        id: String,
+    },
+    Operation {
+        #[arg(long)]
+        operation_id: String,
+    },
+    Search {
+        #[arg(long, default_value = "")]
+        text: String,
+        #[arg(long)]
+        robot: Option<String>,
+        #[arg(long)]
+        season: Option<i32>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
     },
 }
 #[derive(Subcommand)]
@@ -465,8 +501,67 @@ fn dispatch(
                 "Choose an existing telemetry library",
             ));
         }
+        if matches!(command, Command::Knowledge { .. }) {
+            let explicit = std::env::args_os()
+                .any(|a| a == "--library" || a.to_string_lossy().starts_with("--library="));
+            if !explicit {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "Knowledge requires explicit --library PATH",
+                ));
+            }
+            if !library_path.join("catalog.sqlite").is_file() {
+                return Err(Error::new(
+                    "missing_library",
+                    "Choose an existing telemetry library",
+                ));
+            }
+        }
         let library = Library::open(library_path)?;
         match command {
+            Command::Knowledge { command } => {
+                use hawk_scope::core::knowledge::SaveRequest;
+                let update = matches!(&command, KnowledgeCommand::Update { .. });
+                match command {
+                    KnowledgeCommand::Create { request } | KnowledgeCommand::Update { request } => {
+                        let input = read_text(
+                            Some(request),
+                            &control,
+                            "knowledge request",
+                            "invalid_arguments",
+                        )?;
+                        let request: SaveRequest = serde_json::from_str(&input)
+                            .map_err(|e| Error::new("invalid_arguments", e))?;
+                        if request.id.is_some() != update
+                            || request.expected_revision.is_some() != update
+                        {
+                            return Err(Error::new(
+                                "invalid_arguments",
+                                "Create requires no record ID/revision; update requires both",
+                            ));
+                        }
+                        value(library.knowledge_save(&request, &control)?)
+                    }
+                    KnowledgeCommand::Get { id } => value(library.knowledge_get(&id, &control)?),
+                    KnowledgeCommand::Operation { operation_id } => {
+                        value(library.knowledge_operation(&operation_id, &control)?)
+                    }
+                    KnowledgeCommand::Search {
+                        text,
+                        robot,
+                        season,
+                        all,
+                        limit,
+                    } => value(library.knowledge_search(
+                        &text,
+                        robot.as_deref(),
+                        season,
+                        all,
+                        limit,
+                        &control,
+                    )?),
+                }
+            }
             Command::Regenerate { source } => value(library.regenerate(&source, &control)?),
             Command::Maintenance => value(library.maintain(&control)?),
             Command::Runtime => library.runtime_info(&control),

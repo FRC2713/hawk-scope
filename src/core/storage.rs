@@ -263,13 +263,13 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":5}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6]}),
             );
             return Err(error);
         }
@@ -348,6 +348,8 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.signal_aliases (signal_id VARCHAR, name VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.raw_columns (field_id VARCHAR, robot_id VARCHAR, ordinal BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.knowledge (id VARCHAR, revision BIGINT, title VARCHAR, claim VARCHAR, scope_kind VARCHAR, robot_id VARCHAR, season INTEGER, status VARCHAR, record_json VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.knowledge_operations (operation_id VARCHAR, request_json VARCHAR, outcome_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.controls (source_id VARCHAR, record_sequence BIGINT, source_time_us BIGINT, payload BLOB);
  COMMIT;")?;
         let n: i64 = conn.query_row("SELECT count(*) FROM catalog.library", [], |r| r.get(0))?;
@@ -356,7 +358,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,5,?)",
+                "INSERT INTO catalog.library VALUES (?,6,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch("COMMIT")?;

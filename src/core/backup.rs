@@ -167,16 +167,17 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 5 {
+    if ![5, 6].contains(&result.1) {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 5 is supported",
+            "Only library schemas 5 and 6 are supported",
         ));
     }
     Ok(result)
 }
 pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
     super::mappings::validate_mappings(conn)?;
+    super::knowledge::validate(conn)?;
     let descriptor = conn
         .prepare("SELECT layout,version FROM catalog.storage_layout")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
@@ -284,7 +285,7 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
             "Missing or incompatible telemetry field-column binding",
         ));
     }
-    if schema == 5 {
+    if schema >= 5 {
         storage::validate_raw_columns(conn)?;
         storage::validate_session_references(conn)?;
         super::alignment::validate(conn)?;
@@ -636,7 +637,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || manifest.schema_version != 5 {
+    if manifest.format_version != FORMAT || ![5, 6].contains(&manifest.schema_version) {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -692,6 +693,12 @@ fn restore_inner(
         }
         let required = tables(&conn)?;
         for (schema, name) in &required {
+            if manifest.schema_version == 5
+                && schema == "catalog"
+                && ["knowledge", "knowledge_operations"].contains(&name.as_str())
+            {
+                continue;
+            }
             // Schema 1 predates this optional analyst-owned metadata table.
             // Drop the initializer's copy below even when the archive lacks it,
             // preserving the legacy library's absent-metadata semantics.
@@ -763,6 +770,11 @@ fn restore_inner(
         validate_telemetry(&conn, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
+    }
+    // Upgrade only after validating the original archive in private staging.
+    {
+        let conn = library.connect(false, c)?;
+        super::knowledge::prepare(&conn)?;
     }
     // Relocate the trusted catalog generated here, after closing DuckLake.
     // Retired initializer tables can have absolute paths even when active tables

@@ -10,6 +10,7 @@ use std::{
 pub mod alignment;
 pub mod alignment_candidates;
 pub mod import;
+pub mod knowledge;
 pub mod locking;
 pub mod maintenance;
 pub mod mappings;
@@ -17,7 +18,7 @@ pub mod query;
 pub mod storage;
 pub use storage::Library;
 pub type Result<T> = std::result::Result<T, Error>;
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Error {
     pub code: String,
     pub message: String,

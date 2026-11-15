@@ -146,7 +146,7 @@ fn invalid_archives_and_conflicts_never_publish_or_replace() {
     let original = fs::read(&manifest_path).unwrap();
     let m: Value = serde_json::from_slice(&original).unwrap();
     let target = parent.path().join("restored");
-    for change in 0..6 {
+    for change in 0..7 {
         let mut changed = m.clone();
         match change {
             0 => changed["format_version"] = json!(999),
@@ -156,6 +156,7 @@ fn invalid_archives_and_conflicts_never_publish_or_replace() {
             4 => {
                 changed["tables"].as_array_mut().unwrap().remove(0);
             }
+            5 => changed["schema_version"] = json!(999),
             _ => changed["runtime"] = json!("unsupported"),
         }
         fs::write(&manifest_path, serde_json::to_vec(&changed).unwrap()).unwrap();
