@@ -175,6 +175,8 @@ fn float_json(x: f64) -> Json {
 }
 pub struct Snapshot {
     pub(crate) conn: Connection,
+    // Fields drop in declaration order: close DuckDB before deleting its spill files.
+    _spill: tempfile::TempDir,
     _lifecycle: locking::Lock,
     pub snapshot_id: String,
     raw_views: RefCell<HashSet<String>>,
@@ -239,9 +241,17 @@ fn generated_id(value: &str) -> bool {
 }
 impl Library {
     pub fn snapshot(&self, c: &Control) -> Result<Snapshot> {
+        self.snapshot_with_memory(c, "2GB")
+    }
+
+    fn snapshot_with_memory(&self, c: &Control, memory_limit: &str) -> Result<Snapshot> {
         c.check()?;
         let lifecycle = self.lifecycle(c)?;
-        let conn = self.connect(true, c)?;
+        // Declare before conn so initialization failures also close DuckDB first.
+        let spill = tempfile::Builder::new()
+            .prefix("hawk-scope-query-")
+            .tempdir()?;
+        let conn = self.connect_query(c, spill.path(), memory_limit)?;
         let watchdog = InterruptGuard::start(&conn, c)?;
         let result = (|| -> Result<String> {
             conn.execute_batch("BEGIN")?;
@@ -263,6 +273,7 @@ impl Library {
             raw_views: RefCell::new(HashSet::new()),
             analytical_views: RefCell::new(HashSet::new()),
             conn,
+            _spill: spill,
             _lifecycle: lifecycle,
             snapshot_id,
         })
@@ -648,6 +659,87 @@ fn logical_name(t: &duckdb::core::LogicalTypeHandle) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_spill_is_bounded_isolated_and_cleaned() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path()).unwrap();
+        let c = Control::new(Duration::from_secs(30));
+        library.create_robot("Spill", 2026, None, &c).unwrap();
+        let snapshot = library.snapshot_with_memory(&c, "128MiB").unwrap();
+        let sibling = library.snapshot(&c).unwrap();
+        let path = snapshot._spill.path().to_owned();
+        assert_ne!(path, sibling._spill.path());
+        let budget: String = snapshot
+            .conn
+            .query_row(
+                "SELECT current_setting('max_temp_directory_size')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(budget, "10.0 GiB");
+        // DuckDB may release spill files before handing the first batch back.
+        // Observe the private directory during execution, not only afterward.
+        std::thread::scope(|scope| {
+            let (finished, receiver) = std::sync::mpsc::channel::<()>();
+            let observed_path = &path;
+            let observer = scope.spawn(move || {
+                let mut peak = 0;
+                while matches!(
+                    receiver.recv_timeout(Duration::from_millis(1)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                ) {
+                    let files = std::fs::read_dir(observed_path)
+                        .unwrap()
+                        .filter_map(|entry| entry.ok())
+                        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "tmp"))
+                        .count();
+                    peak = peak.max(files);
+                }
+                peak
+            });
+            let result = (|| -> duckdb::Result<bool> {
+                let mut statement = snapshot.conn.prepare(
+                    "SELECT i, md5(CAST(i AS VARCHAR)) || md5(CAST(i+1 AS VARCHAR)) || md5(CAST(i+2 AS VARCHAR)) || md5(CAST(i+3 AS VARCHAR)) AS payload FROM range(2000000) r(i) ORDER BY payload"
+                )?;
+                let mut stream = statement.stream_arrow([])?;
+                Ok(stream.next().transpose()?.is_some())
+            })();
+            drop(finished);
+            let spilled = observer.join().unwrap();
+            assert!(result.unwrap());
+            assert!(spilled > 0, "query must actually spill to disk");
+        });
+        assert_eq!(
+            snapshot
+                .execute(
+                    "COPY (SELECT 1) TO 'forbidden.csv'",
+                    Limits::default(),
+                    &Control::new(Duration::from_secs(5))
+                )
+                .unwrap_err()
+                .code,
+            "read_only_violation"
+        );
+        drop(snapshot);
+        assert!(!path.exists());
+        assert!(sibling._spill.path().exists());
+        let sibling_path = sibling._spill.path().to_owned();
+        assert_eq!(
+            sibling
+                .execute(
+                    "SELECT 1 / CAST('bad' AS INTEGER)",
+                    Limits::default(),
+                    &Control::new(Duration::from_secs(5))
+                )
+                .unwrap_err()
+                .code,
+            "database"
+        );
+        drop(sibling);
+        assert!(!sibling_path.exists());
+    }
 
     #[test]
     fn raw_relation_discovery_uses_relations_not_strings() {

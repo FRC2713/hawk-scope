@@ -117,7 +117,13 @@ SQL without ORDER BY has no ordering contract. Unsupported frames and recovered
 tails remain diagnostics rather than a claim of complete CAN decoding.
 
 `Snapshot` pins a transaction and publication sequence; existing readers retain
-old rows during atomic publication. `QueryResult` contains ordered column
+old rows during atomic publication. Each query connection uses a private directory
+under the system temporary folder for DuckDB spill, with a 10 GiB disk limit and
+the existing 2 GB memory limit. The directory is removed after the connection
+closes, including query failures; abrupt process termination may leave temporary
+files. Limits apply per connection, not across all concurrent queries. Views
+remain SQL definitions rather than persistent copies of their results.
+`QueryResult` contains ordered column
 `name`, `logical_type`, `encoding` descriptors, row arrays, `complete`,
 `snapshot_id`, `run_id`, and an optional `limit_reason`. Duplicate column labels
 are retained. BIGINT/UBIGINT/HUGEINT/UHUGEINT/DECIMAL are decimal strings, BLOB is

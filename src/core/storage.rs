@@ -138,6 +138,25 @@ impl Library {
         c: &Control,
         validate: bool,
     ) -> Result<Connection> {
+        self.connect_configured(readonly, c, validate, None)
+    }
+
+    pub(crate) fn connect_query(
+        &self,
+        c: &Control,
+        spill: &Path,
+        memory_limit: &str,
+    ) -> Result<Connection> {
+        self.connect_configured(true, c, true, Some((spill, memory_limit)))
+    }
+
+    fn connect_configured(
+        &self,
+        readonly: bool,
+        c: &Control,
+        validate: bool,
+        query_spill: Option<(&Path, &str)>,
+    ) -> Result<Connection> {
         c.check()?;
         if self.root.join("reset-in-progress").try_exists()? {
             return Err(Error::new(
@@ -150,6 +169,12 @@ impl Library {
         let watchdog = InterruptGuard::start(&conn, c)?;
         let result = (|| -> Result<()> {
             conn.execute_batch("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET threads=4; SET memory_limit='2GB'; SET preserve_insertion_order=true; SET checkpoint_on_detach=DISABLED; PRAGMA disable_checkpoint_on_shutdown;")?;
+            if let Some((spill, memory_limit)) = query_spill {
+                conn.execute_batch(&format!(
+                    "SET temp_directory={}; SET max_temp_directory_size='10GiB'; SET memory_limit={};",
+                    path_sql(spill), literal(memory_limit)
+                ))?;
+            }
             for name in ["sqlite_scanner", "ducklake"] {
                 c.check()?;
                 let p = runtime_dir()?.join(format!("{name}.duckdb_extension"));
