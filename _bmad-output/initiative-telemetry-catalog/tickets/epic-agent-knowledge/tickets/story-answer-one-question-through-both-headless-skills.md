@@ -94,6 +94,8 @@ Fixture command deadlines remain 30 seconds per CLI operation, without changing 
 
 ## References
 
+- implementation reference — _bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/bigdata-reference.md, 5.1 guidance, API differences and installed-skill versus injected-prompt validation.
+
 - parent — _bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/epic-agent-knowledge.md, Requirements R1/R2/R3/R7/R9 and Notes.
 - contract — docs/interpretation-handoff.md, Discover before querying, Query results and snapshots, Recovery and package evidence.
 - contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md, Query shape and selection, Samples/order/continuity and Value origin.

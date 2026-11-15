@@ -4,7 +4,7 @@ title: "Answer questions with agent queries and local reports"
 parent: initiative-telemetry-catalog
 covers: ["R4", "R5", "R6", "R10", "R12", "R14", "R19", "R27", "R29", "R31"]
 sources: ["_bmad-output/initiative-telemetry-catalog/initiative-telemetry-catalog.md"]
-companions: ["docs/interpretation-handoff.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md"]
+companions: ["_bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/bigdata-reference.md", "docs/interpretation-handoff.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md"]
 after: []
 refined: true
 risk: high
@@ -57,6 +57,8 @@ With the desktop closed, either supported agent discovers local telemetry, answe
 
 ## References
 
+- implementation reference - _bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/bigdata-reference.md, bigdata patterns, per-story applicability, incompatible contracts and evaluation limits. Read for every Epic 5 story; Hawk Scope contracts remain authoritative.
+
 - handoff - docs/interpretation-handoff.md, current CLI/result/compatibility contract and pending native acceptance.
 - contract - _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md, exact values, provenance and continuity.
 
@@ -67,6 +69,8 @@ With the desktop closed, either supported agent discovers local telemetry, answe
 - plan - _bmad-output/initiative-telemetry-catalog/delivery-plan/implementation-plan.md, approved outcome/order and proposed story sequence.
 
 ## Notes
+
+- Decision: 2026-11-15 - User approved carrying the bigdata review guidance across Epic 5. bigdata-reference.md maps reuse advice to all eight stories; it does not add requirements, change dependencies, replace installed-skill acceptance or authorize implementation.
 
 - Decision: 2026-11-10 - Original six-epic serial plan and six Epic 5 story candidates are retained as historical intent; the 2026-11-14 decision supersedes their prerequisite and order.
 - Decision: 2026-11-14 - User approved agent-first replan and documentation commit only. Epic 4 native charts/saved workspace are deferred; history and active recovery transfer here. The parent requirements alone define this epic's scope.
