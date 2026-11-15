@@ -37,6 +37,29 @@ and [official Claude Code documentation](https://code.claude.com/docs/en/skills)
 on 2026-11-15. Local probes returned `codex-cli 0.169.0` and `2.1.278 (Claude Code)`;
 these are version probes, not tested installed conversations.
 
+For automated fresh-conversation tests on Windows, first resolve a working Python
+3.11+ executable (see the bundle's `setup.md`) and make its directory available on
+the child process PATH. Check it inside the agent session too; Windows aliases can
+resolve differently in the sandbox. Keep transcripts and classify the actual
+outcome: an agent process exit code of zero does not prove queries ran.
+
+When isolating Codex from user configuration on a machine configured for the
+elevated Windows sandbox, retain that backend explicitly:
+
+```powershell
+codex exec --ignore-user-config -c 'windows.sandbox="elevated"' `
+  --sandbox workspace-write --skip-git-repo-check `
+  --add-dir C:\delivery\agent-evidence\library `
+  '$hawk-scope Read question.txt and answer its question. Save execution evidence in ./evidence.'
+```
+
+Run from the prepared Codex workspace. This workaround was verified with Codex
+0.169.0; it preserves workspace restrictions and avoids dropping the configured
+Windows backend ([upstream report](https://github.com/openai/codex/issues/42172)).
+Record agent-operated tests separately from person-performed acceptance. Review
+every attempted query, including recovery probes, for explicit scope and retain
+failed executions alongside the successful answer.
+
 For acceptance, the verifier creates separate `codex-workspace` and
 `claude-workspace` folders containing only the installed skill and `question.txt`.
 A person must enable the local skill and run the provided question in each fresh

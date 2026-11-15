@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-15",
+  "operator_and_reviewer": "parent Codex assistant; independent of the two fresh agent sessions",
+  "status": "passed",
+  "scope": "Focused guidance changes and agent-operated bounded question; does not complete person-performed acceptance",
+  "python_tests": 6,
+  "skill_validator": "passed",
+  "real_cli_attempts": 22,
+  "documented_join_and_scoped_zero_row_probes": "passed",
+  "oracle_sha256": "5ea71d7ef9982b84d0150625fe00041416223492081e96795a9a1dd10845d984",
+  "skill_manifest_sha256": "2787ebd6da48a6b719c7087cb171bb019d80c551e2643621ecc1271e682f57b8",
+  "cli_manifest_sha256": "01036e6d4475c6bc56490465f9a1f8cae55741f156b6793d686a2db5bb99fc47",
+  "agents": {
+    "codex": {
+      "status": "passed",
+      "version": "0.169.0",
+      "workspace": "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-agent-guidance-v2-codex",
+      "prompt": "$hawk-scope Read question.txt and answer its question using the supplied CLI and library. Save execution evidence in ./evidence.",
+      "transcript_sha256": "566f6477c8b94d4275fab2f20946318906ce3e4b159abfc731f62493ce0cd377",
+      "answer_sha256": "14db2171d0d77ce6301075cc16c3479cbf5e3bde99bde5a975567f0d169ffe90",
+      "evidence_attempts": 11,
+      "query_attempts": 1,
+      "query_errors": 0,
+      "unscoped_probes": 0,
+      "run_id": "f4f2e7d56b264340b400434a4cdce69b",
+      "snapshot_id": "4",
+      "comparison": "All three raw values and 17 analytical/context/origin fields match literal oracle with identity-only substitutions. Answer preserves exact integer/null, equal-time order, carry from sequence 1/time 10 and unknown uncertainty; SQL/context are retained in directly accompanying evidence.",
+      "python_executable": "C:\\Users\\wtoth\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe"
+    },
+    "claude": {
+      "status": "passed",
+      "version": "2.1.278",
+      "workspace": "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-agent-guidance-v2-claude",
+      "prompt": "/hawk-scope Read question.txt and answer its question using the supplied CLI and library. Save execution evidence in ./evidence.",
+      "transcript_sha256": "75513bfc3afc94d849e6e3a723ed511ddf63546005e580aac1099b51c16d5893",
+      "answer_sha256": "698ff26985661929c1ab892448762cddcdb83848bf6021a60a6bb555e016f69e",
+      "evidence_attempts": 11,
+      "query_attempts": 1,
+      "query_errors": 0,
+      "unscoped_probes": 0,
+      "run_id": "e37f668e5cf0404caee280b9dae28237",
+      "snapshot_id": "4",
+      "comparison": "All three raw values and 17 analytical/context/origin fields match literal oracle with identity-only substitutions. Answer preserves exact integer/null, equal-time order, carry from sequence 1/time 10 and unknown uncertainty; SQL/context are retained in directly accompanying evidence.",
+      "python_executable": "C:\\Users\\wtoth\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe"
+    }
+  },
+  "residual_limits": [
+    "One bounded question per agent is a regression check, not a guarantee for arbitrary questions.",
+    "Both runs were agent-operated; person-performed acceptance remains separate."
+  ]
+}

@@ -148,6 +148,25 @@ def main():
         result = run(['query', '--sql', sql])
         assert result['rows'] == [r for r in oracle[row_key] if r[0] == 'A'], name
         assert [c['name'] for c in result['columns']] == oracle[column_key], name
+    # Execute the shipped guidance example, not a second hand-written equivalent.
+    contract = (skills / 'hawk-scope/query-contract.md').read_text(encoding='utf-8')
+    example = contract.split('```sql\n', 1)[1].split('```', 1)[0]
+    for key, value in {'robot_id': robot, 'session_id': recording['session_id'],
+                       'source_id': source_a, 'value_column': x['column_name'],
+                       'origin_sequence_column': x['origin_sequence_column']}.items():
+        example = example.replace('<' + key + '>', value)
+    joined = run(['query', '--sql', example])
+    raw_expected = [dict(zip(oracle['raw_columns'], row)) for row in oracle['raw_rows'] if row[0] == 'A']
+    interpreted_expected = [dict(zip(oracle['columns'], row)) for row in oracle['before_rows'] if row[0] == 'A']
+    assert joined['rows'] == [
+        [r['robot'], r['session'], r['recording'], r['source'], r['sequence'], r['time'],
+         a['segment'], r['speed'], a['speed'], a['origin_sequence']]
+        for r, a in zip(raw_expected, interpreted_expected)]
+    for relation, analytical_side in [(x['relation'], False), (x['analytical_relation'], True)]:
+        probe = run(['query', '--sql', 'SELECT * FROM ' + relation + where + ' AND 1=0'], 'empty')
+        names = {c['name'] for c in probe['columns']}
+        assert ('_hs_segment_id' in names) == analytical_side
+        assert (x['origin_sequence_column'] in names) == analytical_side
     run(['query', '--sql', raw + ' AND 1=0'], 'empty')
     limited = run(['query', '--sql', raw + ' ORDER BY _hs_source_sequence', '--max-rows', '2'], 'limited')
     assert len(limited['rows']) == 2 and limited['limit_reason']

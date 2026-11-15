@@ -7,7 +7,8 @@ Read [setup.md](setup.md) and [query-contract.md](query-contract.md) before oper
 Resolve this skill directory first; run its bundled `scripts/run_query.py` by
 absolute path. It requires Python 3.11 or later and no third-party modules.
 
-1. Confirm the supplied executable and existing library. If either is missing,
+1. Verify a working Python 3.11+ interpreter as described in setup.md, then confirm
+   the supplied executable and existing library. If either is missing,
    stop with the setup action needed. Never guess a library location or import data.
 2. Use the helper for `runtime`, `catalog robots`, then robot-scoped `catalog
    sessions`, `recordings`, `sources`, `fields`, `signal_names`, `alignments`,
@@ -21,6 +22,9 @@ absolute path. It requires Python 3.11 or later and no third-party modules.
    Select attribution, time, continuity, alignment/uncertainty and actual per-field
    origins alongside values. For aggregates, retain the contributing context in
    accompanying evidence. Execute bounded queries through the helper only.
+   Use the raw/analytical column distinction and join example in query-contract.md.
+   Keep the same scope during error recovery and schema probes; a row LIMIT does
+   not replace robot/session/source predicates.
 4. Check the actual outcome before using rows. Explain with readable names first,
    exact identities in evidence, executed SQL and each run/snapshot association.
    Raw and analytical executions remain separate observations of their snapshots;

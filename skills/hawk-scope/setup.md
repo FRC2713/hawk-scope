@@ -7,6 +7,14 @@ ask for a built application package. Missing runtime: restore the matching packa
 runtime; do not download extensions or invent results. Missing/inaccessible library:
 ask for the correct prepared library; never initialize one to probe a path.
 
+Before using the helper, run the candidate interpreter with
+`python -c "import sys; assert sys.version_info >= (3, 11); print(sys.executable)"`.
+Use the returned absolute executable path for subsequent helper calls. A Windows
+App Execution Alias or a directory named Python is not proof of a working runtime.
+If the command fails, locate an existing interpreter or ask for its path and verify
+it with the same check; do not install Python automatically. In PowerShell invoke
+a quoted executable path with `&`.
+
 Copy this entire `hawk-scope` folder into a new workspace outside the source checkout:
 
 - Codex: `.agents/skills/hawk-scope/`; start a fresh conversation in that workspace,
@@ -18,6 +26,14 @@ These are project-local installs, not global configuration changes. Copy compani
 files and scripts as well as SKILL.md. A version probe is not an installed-skill test.
 Current mechanisms: [Codex skills](https://developers.openai.com/codex/skills/),
 [Claude Code skills](https://code.claude.com/docs/en/skills).
+
+For isolated Windows Codex tests that use `--ignore-user-config`, preserve the
+configured Windows sandbox implementation explicitly. On a machine already set up
+with `[windows] sandbox = "elevated"`, add `-c 'windows.sandbox="elevated"'` while
+keeping `--sandbox workspace-write`. Omitting the backend setting caused pre-launch
+`blocked by policy` failures in our Codex 0.169.0 test. This selects the existing
+sandbox, not administrator privileges for the query. Do not disable the sandbox
+or overwrite global configuration to recover. See [the reported issue](https://github.com/openai/codex/issues/42172).
 
 Example PowerShell invocation (replace paths with supplied locations):
 

@@ -1,5 +1,54 @@
 # Results and explanation
 
+## Relations and scoped recovery
+
+`schema` returns each field's raw `relation`, `analytical_relation`, `column_name`
+and exact origin-column names. The relations do not expose identical metadata:
+
+| Columns | Raw | Analytical |
+| --- | --- | --- |
+| `_hs_robot_id`, `_hs_session_id`, `_hs_recording_id`, `_hs_source_id`, `_hs_source_sequence`, `_hs_source_time_us` | Yes | Yes |
+| Field value columns | New observations; otherwise null | Interpreted values, including carry |
+| `_hs_segment_id`, `_hs_session_time_us`, `_hs_offset_us`, `_hs_alignment_method`, `_hs_uncertainty_us`, `_hs_residual_us` | No | Yes |
+| Per-field origin columns returned by schema | No | Yes |
+
+For raw versus interpreted values at the same observation, join on the shared
+robot/session/recording/source/sequence keys. Source sequence remains unique within
+its source across clock resets; do not join raw on segment or timestamp alone.
+Take segment, alignment and value origins from the analytical side.
+
+Example template: replace the angle-bracket tokens using discovery, quote each
+relation/field identifier, and escape identity literals. `<value_column>` and
+`<origin_sequence_column>` are the exact names from schema, not display labels.
+Extend the projection with the other discovered origin columns needed by the answer.
+
+```sql
+SELECT a._hs_robot_id, a._hs_session_id, a._hs_recording_id, a._hs_source_id,
+       a._hs_source_sequence, a._hs_source_time_us, a._hs_segment_id,
+       r."<value_column>" AS raw_value, a."<value_column>" AS interpreted_value,
+       a."<origin_sequence_column>" AS origin_sequence
+FROM "memory"."raw"."robot_<robot_id>" AS r
+JOIN "memory"."analytical"."robot_<robot_id>" AS a
+  ON r._hs_robot_id = a._hs_robot_id
+ AND r._hs_session_id = a._hs_session_id
+ AND r._hs_recording_id = a._hs_recording_id
+ AND r._hs_source_id = a._hs_source_id
+ AND r._hs_source_sequence = a._hs_source_sequence
+WHERE a._hs_robot_id = '<robot_id>'
+  AND a._hs_session_id = '<session_id>'
+  AND a._hs_source_id = '<source_id>'
+ORDER BY a._hs_source_sequence;
+```
+
+On an unknown-column error, first recheck schema and this relation distinction.
+If a column probe is still needed, use `SELECT *` on the discovered relation with
+the same robot/session/source predicates and `AND 1=0` to obtain column descriptors
+without observations. Never use an unscoped `SELECT * ... LIMIT 1` as a schema probe.
+Keep the failed attempt and describe the correction; do not claim every attempt
+was scoped unless its executed SQL proves that.
+
+## Values and outcomes
+
 The helper checks exit status, `api_version: 1` and `ok`. Keep the original envelope,
 column descriptors and row arrays; duplicate column names are possible. Integers
 and decimals encoded as decimal strings must stay exact (for example,
