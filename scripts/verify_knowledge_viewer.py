@@ -54,7 +54,7 @@ def main():
     field = next(f for f in fields if f["name"] == "wheel_speed")
     sources = objects(run("catalog", "sources", "--robot", robots["Knowledge A"]))
     sessions = objects(run("catalog", "sessions", "--robot", robots["Knowledge A"]))
-    sql = f'SELECT "{field["column_name"]}" AS exact_value, NULL::BIGINT AS missing_value FROM {field["relation"]} WHERE "{field["column_name"]}" IS NOT NULL' 
+    sql = f'SELECT "{field["column_name"]}" AS exact_value, NULL::BIGINT AS missing_value FROM {field["relation"]} WHERE "{field["column_name"]}" IS NOT NULL'
     result = run("query", "--sql", sql)
     assert result["rows"] == [["9007199254740993", None]]
     source = dict(kind="telemetry", excerpt="Exact large integer and SQL NULL from a historical result.",

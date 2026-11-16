@@ -297,4 +297,3 @@ narrow-search message; it is not pagination or revision history. Native evidence
 covers the exercised Windows display and UI zoom sizes, not a screen-reader,
 multi-monitor or cross-platform certification. Human release acceptance stays in
 5.6 alongside the pre-existing 3.7 gate. Local reviewed commit only; no push.
-
