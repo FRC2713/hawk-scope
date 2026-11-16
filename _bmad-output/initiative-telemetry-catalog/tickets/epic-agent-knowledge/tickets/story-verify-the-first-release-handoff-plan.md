@@ -17,7 +17,7 @@ context: ['C:/Users/wtoth/Src/hawk-scope/AGENTS.md', 'C:/Users/wtoth/Src/hawk-sc
 warnings: [oversized]
 deferred: []
 blocked_at: "2026-11-15"
-blocked_reason: "Final verification: person-enabled Codex/Claude journeys and independent answer review, actual offline-browser checks, and person-performed Windows 3.7/current desktop acceptance remain unmet. Automated preparation and verification are complete."
+blocked_reason: "Remaining acceptance: person-run Codex/Claude journeys and untested native edge cases, including knowledge read-error/retry and empty states. The user reported the supplied seven-step Windows checklist passed on 2026-11-16; display scaling and detailed OS metadata were not supplied. Clean-host and other-platform obligations remain not run."
 ---
 
 <intent-contract>
@@ -185,3 +185,9 @@ Status remains blocked, now with four observed findings: single-point alignment 
 The user authorized fixes to these findings. See `../../../plan-release-acceptance-fixes.md` and `C:/Users/wtoth/hawk-release-20261115/fixes-01/RESULTS.md`. Singleton markers now render visibly, raw-history guidance retains NULL rows, scoped recall distinguishes attributed calibration claims from unrelated/absent metadata, and new confirmation evidence uses real clock times. An additional observed changed-input operation-ID reuse is prevented locally by the knowledge helper for new submissions in the same evidence directory; legacy/other-directory limits are explicit.
 
 Final delivery is app-08 plus skills-11; exact hashes, package/source compatibility and prior failed attempts are retained in `fixes-01/final-delivery.json`. Passing evidence includes six Rust tests, 47 Python tests, release build, 57 installed comparison commands, two offline chart inspections, nine final installed guard checks and independent review of affected agent conversations. Latest confirmation conversations use skills-10; final skills-11 changes only type-sensitive input comparison and has fresh installed/unit checks. They are not represented as fresh skills-11 conversations. Final review found no remaining code findings. Reviewed release preparation and fixes are being committed together; release acceptance stays blocked for the remaining human/native/platform obligations and no push is performed.
+
+### User-reported Windows acceptance (2026-11-16)
+
+At 16:43:32 UTC, following the supplied seven-step hands-on checklist, the user reported: "okay it all works". Recorded all seven steps as user-reported passes: Catalog browsing; nine-row SQL/exact integer copy; raw data and alias comparison; shared-name edit with retained results and rerun; history/draft protection; close/reopen persistence without automatic queries; and visible alignment points with offset/uncertainty. Evidence: `C:/Users/wtoth/hawk-release-20261115/fixes-01/user-acceptance-01.json`. The checklist specified app-08 and a disposable restored library. Package identity was not separately reconfirmed, and display scaling, detailed OS version and screenshots were not supplied.
+
+This confirmation closes the supplied hands-on checklist, not all release obligations. It does not claim unlisted native error/cancellation/knowledge edge cases, offline network isolation, person-run agent journeys, clean-host or other-platform testing. Earlier failed attempts and pending records remain intact; this dated report supersedes the statement that no person-performed Windows checks have been reported.
