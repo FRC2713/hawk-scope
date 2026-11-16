@@ -63,6 +63,20 @@ Owns shared query interpretation, mapping/alignment services and their interface
 | 3.6 Refactor sweep | Cleanup only from the interpretation feature plans and review findings. | All interpretation tests retain exact results after cleanup. | 3.1, 3.2, 3.3, 3.4, 3.5 |
 | 3.7 Verify and deliver interpreted comparisons | Package the integrated mapping/alignment/query increment and execute comparison fixtures through both adapters. | An installed build compares two sessions across a rename and offset while preserving unknown/reset boundaries. | 3.6 |
 
+### Readable SQL increment — scheduled 2026-11-16
+
+This is the next offline feature priority, before cloud work, rather than reopening delivered Epic 5 work. The current indexes and plans override historical status snapshots below: Epic 5 and all eight of its stories are now done; 3.7 still separately records pending person-performed acceptance. This planning change closes none of them.
+
+| Story | Deliverable | Acceptance | Depends on |
+|---|---|---|---|
+| 3.8 Publish persistent names and raw query views | Durable naming and native observations views; headless tracer | Collisions, rename stability, migration/recovery and exact raw parity | 3.6 (includes 3.1–3.5) |
+| 3.9 Publish readable analytical signal views | Native signals views reusing mapping/alignment | Exact analytical parity, isolation and measured preparation/query cost | 3.8 |
+| 3.10 Use readable SQL across desktop CLI and agents | Shared discovery, editable templates and packaged skills | Four-task text assertions, adapter parity, history and snapshots | 3.9 |
+| 3.11 Refactor sweep | Cleanup only from the extension | Accounted review findings and affected regressions | 3.8, 3.9, 3.10 |
+| 3.12 Verify and deliver readable SQL | Installed Windows increment, person-performed rubric and both-agent conversations | Readability and known-result evidence; preserve 3.7 acceptance | 3.11, 3.7 |
+
+The [readable SQL contract](../tickets/epic-trusted-analysis/readable-sql-contract.md) settles naming and compatibility before code. These are refined planning tickets, not implementation authorization. No calendar dates or effort estimates were supplied; scheduling means priority and dependency order. Existing 3.6 cleanup and 5.6 closure are historical evidence, not acceptance of this new functionality. Epic 6 must consume 3.12 in addition to its Epic 5 handoff; no dependency is retrofitted into done stories.
+
 ### 4. Save and reuse local analyses - deferred
 
 Retained: R13 native chart editor and R26 saved SQL/chart workspace, including future R4/R10 composition and R29 save controls. No active release depends on Epic 4. On reactivation it consumes Epic 5 history rather than building a parallel service. No executable 4.x tickets exist; prior candidates retain their identifiers below.

@@ -1,5 +1,5 @@
-# Approved delivery sequence, materialized 2026-11-13. Only 3.1 is pulled.
-next_id = 8
+# Original sequence retained; readable SQL extension scheduled 2026-11-16. Table order is build order.
+next_id = 13
 
 [[entry]]
 id = 1
@@ -79,3 +79,63 @@ covers = ["R1", "R2", "R3", "R4", "R5", "R6"]
 after = [6]
 hitl = true
 risk = "high"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Publish persistent names and raw query views"
+description = "Publish stable readable robot/session/source keys and raw field aliases through shared discovery and native observations views; provide the headless raw-query tracer."
+verify = "Run duplicate, rename, migration and raw parity fixtures through CLI discovery and query; compare exact types, values, nulls and multiplicity to legacy SQL."
+covers = ["R1", "R2", "R5", "R7"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Publish readable analytical signal views"
+description = "Extend the published naming contract to signals views over existing mappings and interpretation; measure registration cost without changing carry semantics."
+verify = "Compare readable and legacy analytical results across renames, conflicts, resets, unknown alignment and equal-time events; record preparation/planning/scan/memory evidence."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"]
+after = [8]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "Use readable SQL across desktop CLI and agents"
+description = "Make desktop generators, CLI discovery and both packaged agent skills consume the same readable bindings, retaining exact history and explicit SQL selection."
+verify = "Snapshot actual generated SQL for four tasks, run adapter parity fixtures and verify history export/rerun plus held-snapshot name and mapping edits."
+covers = ["R1", "R5", "R7"]
+after = [9]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 11
+type = "story"
+title = "Refactor sweep"
+description = "Resolve cleanup recorded by the readable SQL feature reviews without adding omitted behavior or changing the published contract."
+verify = "Account for each cleanup finding and run affected regressions with identical SQL and expected results."
+covers = []
+after = [8, 9, 10]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 12
+type = "story"
+title = "Verify and deliver readable SQL"
+description = "Package the additive readable interface and verify the installed Windows desktop, CLI and both agents. A person performs readability and installed acceptance; preserve the separate 3.7 gate."
+verify = "On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"]
+after = [11, 7]
+hitl = true
+risk = "high"
+refine = true

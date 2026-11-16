@@ -2,11 +2,14 @@
 type: initiative
 title: "Robot telemetry catalog and agent analysis"
 sources:
+  - _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md
   - _bmad-output/initiative-telemetry-catalog/intent.md
   - _bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md
   - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md
   - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md
 companions:
+  - _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md
+  - _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md
   - _bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md
   - _bmad-output/initiative-telemetry-catalog/research-telemetry-storage/research-telemetry-storage.md
   - ../bigdata/docs/parquet-ducklake-agent-handoff.txt
@@ -74,6 +77,8 @@ An FRC team member can find a robot's session and obtain a data-backed answer th
 
 - R31 (intent: Approved agent-first analysis replan): Both agents generate self-contained HTML reports with embedded data/assets, explanations, charts, executed SQL, creation time and robot/session/source context. Reports are ordinary user-managed files in one consistent output folder, opened in the browser; every new report run creates a new file and opening never queries again. Verify offline opening after moving the file, truthful typed values/limits/continuity/context, no external asset dependency, no overwrite and recoverable write failure. No report database, report browser UI, embedded webview, notebook runtime or cloud sync is included.
 
+- R32 (research-readable-sql: Bounded implementation sequence and acceptance; user 2026-11-16): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation, legacy SQL/discovery and exact history text.
+
 ## Constraints
 
 - (intent: Changes and continuity; Clarifications; architecture AD-9; user refinement 2026-11-10): Use the prior disk organization, input processing, CLI and skills as reference directions, without requiring backward compatibility or migration. DuckLake is the selected starting storage backend, queried through DuckDB. Reuse the completed comparison with plain Parquet as evidence; no parallel backend implementation is required. Use the accepted one-local-catalog SQLite-WAL topology and durable-record placement in architecture AD-9. Settle physical schema and shared publication/query implementation contracts before production persistence implementation; native packaging, recovery and cleanup still require validation.
@@ -95,6 +100,8 @@ An FRC team member can find a robot's session and obtain a data-backed answer th
 First-release completion covers active R1-R12, R14-R15, R17-R22, R25 and R27-R31. R13/R26 are deferred in Epic 4; R16 remains indefinitely deferred. Follow-on completion additionally requires two analysts accessing shared cloud sessions (R23), and a recipient opening, interacting with, copying and extending a shared analysis with explanatory context (R24).
 
 - Accepted UX journeys demonstrate practice naming/search, self-contained report creation/opening, separate execution-history reuse, sourced read-only knowledge, whole-batch review, retained partial imports, conflict/cancellation recovery and managed-path access (R25, R27-R31; adopted DESIGN.md and EXPERIENCE.md as scoped by the 2026-11-14 decision).
+
+- The next readable SQL increment passes the four task journeys on desktop, CLI and both agents, exact legacy-result comparisons and installed Windows acceptance (R32).
 
 ## Boundaries
 
@@ -126,7 +133,13 @@ First-release completion covers active R1-R12, R14-R15, R17-R22, R25 and R27-R31
 
 - adopted UX - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md and _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md, visual and behavioral contracts for the offline release.
 
+- research — _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md, adopted readable SQL findings and acceptance.
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md, additive naming and compatibility contract.
+
 ## Notes
+
+- Decision: 2026-11-16 - Prioritize R32 as the next additive offline increment, owned end to end by Epic 3 (3.8–3.12) before cloud follow-ons. Reuse Epic 5 agent/history/report implementations without rewriting their completed scope. Preserve 3.7 separately pending human acceptance and 5.6 done status; no production implementation is authorized. The new contract supplements AD-1/2/4/5/6/9/11/12 and current UX without changing those companions.
+
 
 - Decision: 2026-11-14 - Approved agent-first replan: defer native charts and saved SQL/chart workspace in Epic 4, preserve their IDs and requirements, and remove Epic 4 from the active release dependency chain. Epic 5 consumes verified Epic 3 query contracts and owns both agent skills, ordinary self-contained HTML reports, searchable execution history and active recovery obligations; sourced knowledge follows the first working query/report path. Epics 6 and 7 remain cloud and browser-sharing follow-ons. No implementation is authorized.
 - Decision: 2026-11-14 - Supersedes the 2026-11-05 native-chart first-release requirement, the 2026-11-10 serial order and Epic 4 history/recovery ownership, and the 2026-11-14 unapproved workspace proposal. Architecture AD-8 release scope, AD-9 ownership/placement wording, AD-11 saved-workspace timing and UX deferred-scope history ownership are superseded only to that extent. AD-1 through AD-6 and AD-12 safety remain binding. Reports are files, while history and knowledge remain durable catalog records. Adopted companions are preserved, not rewritten by this replan; a later bmad-architecture/bmad-ux reconciliation can update their presentation.

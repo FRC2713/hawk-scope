@@ -2,9 +2,9 @@
 type: epic
 title: "Compare recordings with trustworthy interpretation"
 parent: initiative-telemetry-catalog
-covers: ["R4", "R7", "R8", "R17", "R21", "R22"]
+covers: ["R4", "R7", "R8", "R17", "R21", "R22", "R32"]
 sources: ["_bmad-output/initiative-telemetry-catalog/initiative-telemetry-catalog.md"]
-companions: ["_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "docs/catalog-handoff.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md"]
+companions: ["_bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md", "_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "docs/catalog-handoff.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md"]
 after: []
 refined: true
 risk: high
@@ -34,6 +34,8 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 - R6 (parent R22): Offer raw observations/source timestamps and robot-scoped, aligned analytical views with last-known-value carry-forward within established continuity. Default views are sample-driven without mandatory per-loop or uniform resampling; explicit sampling remains query logic. Verify both raw access and analytical results at recording/reset boundaries under R17.
 
+- R7 (parent R32): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation, legacy SQL/discovery and exact history text.
+
 ## Constraints
 
 - Inherit parent AD-1 through AD-6, AD-9 and AD-12 and local LC-1, LC-2 and LC-4: shared offline core, SQL-only selection, read-only analysis and one telemetry/interpretation snapshot. Preserve the implemented handoff in docs/catalog-handoff.md.
@@ -46,6 +48,8 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - Paired fixtures verify offsets, uncertainty, resets and safe continuity; candidate previews do not mutate metadata and stale apply is rejected.
 - Concurrent desktop/CLI runs retain starting inputs while later queries observe committed changes.
 - Deliver an installed comparison increment demonstrating two sessions across a rename and alignment correction.
+
+- The installed readable SQL increment meets the four-task readability rubric and raw/analytical parity through desktop, CLI and both agents, with unchanged legacy SQL/history.
 
 ## Boundaries
 
@@ -67,7 +71,16 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - design — _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md, mappings and alignment.
 - architecture — _bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md, LC-1, LC-2 and LC-4.
 
+- research — _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md, naming, consumers and bounded acceptance.
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md, shared readable interface and reconciliation.
+
 ## Notes
+
+- Decision: 2026-11-16 - Canonical robot/session/source predicate keys are immutable. Relation/column query-name changes retain direct native aliases; never duplicate rows or rewrite user predicates for compatibility.
+
+- Decision: 2026-11-16 - Add 3.8–3.12 in one ordered lane: raw names/views (CLI tracer), analytical views, all consumers, cleanup, installed acceptance. The three feature slices close the diagnostics naming gap; the last two preserve cleanup and human delivery checks without rewriting built 3.6/3.7. 3.8 consumes built 3.6, including 3.1–3.5 transitively. 3.12 also requires 3.7. No parallel feature lane or production work is authorized.
+- Decision: 2026-11-16 - Epic 3 owns R32 consumer adaptation as part of this additive outcome; Epic 5 retains ownership of agent/history/report services. Already built and done stories and their plans remain intact.
+
 
 - Decision: 2026-11-10 - User approved the six-epic split and serial delivery order. At approval this envelope was unrefined and no implementation had started.
 - Decision: 2026-11-10 - Use the prior increment's shared contracts; retain a single ordered lane where stories touch common code.
@@ -78,6 +91,6 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - Risk: high because incorrect identity, time or carry-forward can silently change telemetry conclusions. Independent exact-row oracle review supplements story criteria.
 - Decision: 2026-11-13 - Follow-up guidance favors existing SQL/DuckLake mechanisms: multiple queryable names through views in 3.2, metadata offsets and computed session time in 3.3, and integration verification of existing snapshot transactions in 3.5. See interpretation-contract.md, Implementation guidance for subsequent stories. Story 3.1 scope and readiness are unchanged.
 - Review: 2026-11-13 - Claude's independent read-only review found no blocker. Carry its compatibility concern into 3.2: validate available type/unit evidence and require explicit equivalence where meaning is unknown, without inventing a taxonomy or inference engine.
-- Refinement: Epic scope and six owned requirements are complete. Concrete relation/column names and fixture implementation belong to 3.1 planning under the settled observable contract; no unresolved product choice blocks 3.1. Later UX/architecture/research may deepen later stories without changing the approved split.
+- Refinement (historical, 2026-11-13): The original epic scope and six owned requirements were complete; the 2026-11-16 increment adds R7. Concrete relation/column names and fixture implementation belong to 3.1 planning under the settled observable contract; no unresolved product choice blocks 3.1. Later UX/architecture/research may deepen later stories without changing the approved split.
 
 - Decision: 2026-11-14 - Agent-first replan changes consumers only: Epic 5 directly consumes 3.1/3.5 contracts (including 3.2/3.3 transitively), with 3.7 native acceptance retained for integrated delivery. Epic 4 is deferred. Existing built/review states, requirements, plans and evidence are unchanged.
