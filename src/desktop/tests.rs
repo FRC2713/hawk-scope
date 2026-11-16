@@ -3018,3 +3018,177 @@ fn rendered_history_save_retry_preserves_actual_result_and_failed_start_keeps_dr
     let output = frame(&ctx, vec![], |ui| app.query_view(ui));
     assert!(output_text(&output).contains("Previous result"));
 }
+
+#[test]
+fn rendered_knowledge_empty_filters_retry_revision_and_sql_preservation() {
+    use crate::core::knowledge::{SaveRequest, Scope};
+    let (_dir, mut app) = app();
+    let c = Control::default();
+    app.library.create_robot("Fixture", 2026, None, &c).unwrap();
+    app.query.sql = "SELECT 42 -- unsaved".into();
+    let original_sql = app.query.sql.clone();
+    let ctx = egui::Context::default();
+    app.knowledge.visible = true;
+    frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("No knowledge"));
+    let mut request: SaveRequest = serde_json::from_value(serde_json::json!({
+        "operation_id":"viewer-create", "id":null, "expected_revision":null,
+        "note": {"title":"Retained definition", "claim":"A long retained claim ".repeat(200), "limits":"Fixture assumptions", "scope":{"kind":"global"}, "applicability_basis":"User statement", "status":"inferred", "confirmation":null,
+            "evidence":[{"kind":"telemetry", "excerpt":"Exact evidence", "attribution":"Fixture", "captured_at":"2026-11-15", "limits":"Historical only", "reference":"missing-report.html", "telemetry":{
+                "sql":"SELECT 9007199254740993::BIGINT, NULL", "run_id":"run", "snapshot_id":"snapshot", "robot_ids":["retained-robot"], "session_ids":["retained-session"], "source_ids":["retained-source"],
+                "columns":[{"name":"large", "logical_type":"BIGINT", "encoding":"decimal-string"}, {"name":"missing", "logical_type":"BIGINT", "encoding":"decimal-string"}], "rows":[["9007199254740993",null]], "is_excerpt":true, "complete":false, "outcome":"row_limit", "limits":"One retained row"}}]}
+    })).unwrap();
+    let first = app.library.knowledge_save(&request, &c).unwrap();
+    app.knowledge.inspect(&app.library, first.id.clone());
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert_eq!(
+        app.knowledge.loaded.as_ref().unwrap().selected.as_ref(),
+        Some(&first)
+    );
+    request.operation_id = "viewer-refine".into();
+    request.id = Some(first.id.clone());
+    request.expected_revision = Some(1);
+    request.note.claim = "Revised claim".into();
+    let second = app.library.knowledge_save(&request, &c).unwrap();
+    app.knowledge.search(&app.library);
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert_eq!(
+        app.knowledge.loaded.as_ref().unwrap().selected.as_ref(),
+        Some(&second)
+    );
+    app.knowledge.filter.text = "no match".into();
+    app.knowledge.filter.scope = Some(Scope::Season { season: 2042 });
+    app.knowledge.search(&app.library);
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert!(app.knowledge.selected.is_none());
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("No matching knowledge"));
+    assert!(output_text(&output).contains("Selected note no longer matches"));
+    // A real failed read retains the successful snapshot and requested filters.
+    std::fs::write(app.library.root.join("reset-in-progress"), "").unwrap();
+    app.knowledge.search(&app.library);
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("Could not load knowledge"));
+    assert!(output_text(&output).contains("Last loaded"));
+    std::fs::remove_file(app.library.root.join("reset-in-progress")).unwrap();
+    click(&ctx, text_rect(&output, "Retry").center(), |ui| {
+        app.knowledge_window(ui.ctx())
+    });
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert!(app.knowledge.error.is_none());
+    app.knowledge.visible = false;
+    frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    app.knowledge.visible = true;
+    frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert_eq!(app.knowledge.filter.text, "no match");
+    assert_eq!(
+        app.knowledge.filter.scope,
+        Some(Scope::Season { season: 2042 })
+    );
+    app.knowledge.inspect(&app.library, first.id);
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert!(app.knowledge.loaded.as_ref().unwrap().selected.is_none());
+    assert_eq!(app.query.sql, original_sql);
+    assert!(app.query.job.is_none());
+    assert!(
+        app.library
+            .history_search(
+                &crate::core::history::Search {
+                    limit: 20,
+                    ..Default::default()
+                },
+                &c
+            )
+            .unwrap()
+            .records
+            .is_empty()
+    );
+}
+
+#[test]
+fn rendered_knowledge_active_query_and_first_failure_remain_independent() {
+    let (_dir, mut app) = app();
+    let c = Control::default();
+    app.library.initialize(&c).unwrap();
+    app.query.sql = "SELECT 123 -- edits".into();
+    app.query.result = Some(result());
+    app.query.source_history_id = Some("original".into());
+    let (release, wait) = mpsc::channel();
+    app.query.job = Some(Job::start(120, move |c| {
+        wait.recv().unwrap();
+        c.check()?;
+        Ok(result())
+    }));
+    app.knowledge.visible = true;
+    std::fs::write(app.library.root.join("reset-in-progress"), "").unwrap();
+    let ctx = egui::Context::default();
+    frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("Could not load knowledge"));
+    assert!(!output_text(&output).contains("No knowledge"));
+    assert!(app.knowledge.loaded.is_none());
+    std::fs::remove_file(app.library.root.join("reset-in-progress")).unwrap();
+    click(&ctx, text_rect(&output, "Retry").center(), |ui| {
+        app.knowledge_window(ui.ctx())
+    });
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    app.knowledge.filter.text = "rapid first".into();
+    app.knowledge.search(&app.library);
+    app.knowledge.filter.text = "rapid final".into();
+    app.knowledge.search(&app.library);
+    app.knowledge.inspect(&app.library, "missing first".into());
+    app.knowledge.inspect(&app.library, "missing final".into());
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert!(app.knowledge.loaded.as_ref().unwrap().selected.is_none());
+    assert_eq!(app.knowledge.filter.text, "rapid final");
+    assert_eq!(app.query.sql, "SELECT 123 -- edits");
+    assert_eq!(app.query.source_history_id.as_deref(), Some("original"));
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, "previous");
+    assert!(app.query.job.is_some());
+    app.query.job.as_ref().unwrap().cancel();
+    release.send(()).unwrap();
+    poll_until(&mut app, |app| app.query.job.is_none());
+    assert_eq!(app.query.error.as_ref().unwrap().code, "cancelled");
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, "previous");
+}
+
+#[test]
+fn rendered_knowledge_fresh_library_is_empty_without_initialization() {
+    let (_dir, mut app) = app();
+    let catalog = app.library.root.join("catalog.sqlite");
+    let data = app.library.root.join("data");
+    assert!(!catalog.try_exists().unwrap());
+    assert!(!data.try_exists().unwrap());
+    app.knowledge.visible = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("No knowledge"));
+    assert!(app.knowledge.error.is_none());
+    assert!(!app.knowledge.loaded.as_ref().unwrap().has_knowledge);
+    assert!(!catalog.try_exists().unwrap());
+    assert!(!data.try_exists().unwrap());
+
+    // A reset marker must remain an error even though no catalog exists.
+    let marker = app.library.root.join("reset-in-progress");
+    std::fs::write(&marker, "").unwrap();
+    app.knowledge.search(&app.library);
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert_eq!(app.knowledge.error.as_ref().unwrap().code, "reset_failed");
+    let output = frame(&ctx, vec![], |ui| app.knowledge_window(ui.ctx()));
+    assert!(output_text(&output).contains("Could not load knowledge"));
+    assert!(output_text(&output).contains("Last loaded"));
+    std::fs::remove_file(marker).unwrap();
+    click(&ctx, text_rect(&output, "Retry").center(), |ui| {
+        app.knowledge_window(ui.ctx())
+    });
+    poll_until(&mut app, |app| !app.knowledge.busy());
+    assert!(app.knowledge.error.is_none());
+    assert!(!catalog.try_exists().unwrap());
+    assert!(!data.try_exists().unwrap());
+}

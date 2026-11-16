@@ -95,3 +95,43 @@ The patched application package is `C:/Users/wtoth/AppData/Local/Temp/hawk-knowl
 its independent fixture/restore evidence is `C:/Users/wtoth/AppData/Local/Temp/hawk-knowledge-patched-oracle`.
 The eight installed-agent conversations above used v2; the skill/helper is unchanged.
 The v3 validator regressions and package oracle verify the subsequent core fixes.
+
+## Desktop inspection
+
+Open **More > Knowledge** from Catalog or SQL. The standard nonmodal window
+starts with **All knowledge**. Search matches title or claim literally, without
+Catalog selection filtering. Choose a robot for its own, season and global notes,
+or a season for season and global notes. Saved seasons without a Catalog robot
+are also listed. Filters survive closing, reopening and retry within the app session.
+
+The database applies filters before the 100-match bound; more matches are labeled
+and can be found by narrowing search. A selected matching record remains available
+even outside that first page. Refresh reads matches, library-empty state, available
+seasons and the selected complete revision in one read transaction. Hidden or missing
+selection clears with an explanation. Superseded background reads cannot publish.
+Failed reads retain their prior snapshot as **Last loaded**, including its search
+and scope; Retry repeats the current request. A newly selected note never inherits
+another note's evidence. No knowledge is distinguished from No matching knowledge.
+
+Details include complete selectable claims and source excerpts, assumptions,
+applicability, attributed capture/confirmation, original outcome and excerpt labels.
+The scrollable read-only complete record exposes executed SQL, available identities,
+column types/encodings and exact JSON values (including decimal strings and null).
+These are historical captures, not fresh verification. Original files need not exist.
+Inspection never executes retained SQL, writes history or migrates an unsupported
+schema. SQL edits, running queries and prior results remain independent.
+
+Native Windows fixture preparation (after building with desktop features):
+
+```powershell
+python scripts/verify_knowledge_viewer.py --binary target/debug/hawk-scope.exe --output C:/Temp/hawk-knowledge-viewer
+& target/debug/hawk-scope.exe --library C:/Temp/hawk-knowledge-viewer/library
+# In another terminal, while the note is open, refine through CLI then Refresh:
+python scripts/verify_knowledge_viewer.py --binary target/debug/hawk-scope.exe --output C:/Temp/hawk-knowledge-viewer --refine
+```
+
+The harness retains CLI commands/responses, literal scope membership and exact-value
+expectations in its output folder. Native inspection must separately record both
+More entries, keyboard focus/recovery, reduced-size/scaling behavior, long-content
+selection/scrolling, concurrent refinement, and SQL preservation. Creating the
+fixture alone is not evidence that those desktop interactions passed.

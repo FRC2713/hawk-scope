@@ -3,6 +3,7 @@ pub mod benchmark;
 mod catalog;
 mod history_ui;
 mod import_ui;
+mod knowledge_ui;
 mod library_ui;
 mod log_ui;
 mod model;
@@ -226,6 +227,7 @@ struct Desktop {
     pending_sql: Option<String>,
     pending_history_id: Option<String>,
     history: history_ui::History,
+    knowledge: knowledge_ui::Knowledge,
     mutation: Option<Job<Mutation>>,
     intake: Intake,
     retired_reviews: Vec<Job<ImportBatchReview>>,
@@ -272,6 +274,7 @@ impl Desktop {
             pending_sql: None,
             pending_history_id: None,
             history: Default::default(),
+            knowledge: Default::default(),
             mutation: None,
             intake: Intake::default(),
             retired_reviews: Vec::new(),
@@ -516,7 +519,8 @@ impl Desktop {
         self.intake.robot = robot;
     }
     fn any_busy(&self) -> bool {
-        self.history.busy()
+        self.knowledge.busy()
+            || self.history.busy()
             || self.catalog_job.is_some()
             || self.practice_job.is_some()
             || self.signal_job.is_some()
@@ -536,6 +540,7 @@ impl Desktop {
     }
     fn cancel_all(&self) {
         self.history.cancel();
+        self.knowledge.cancel();
         if let Some(job) = &self.signal_job {
             job.cancel();
         }
@@ -563,6 +568,7 @@ impl Desktop {
     }
     fn poll(&mut self) {
         self.history.poll();
+        self.knowledge.poll();
         if let Some(operation) = self.history.saved_retry.take() {
             if let Some(status) = &mut self.query.history_save {
                 if status.operation_id == operation {
@@ -806,6 +812,10 @@ impl Desktop {
                 ui.selectable_value(&mut self.view, View::Log, "Log");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("More", |ui| {
+                        if ui.button("Knowledge").clicked() {
+                            self.knowledge.visible = true;
+                            ui.close();
+                        }
                         if ui.button("Library details…").clicked() {
                             self.library_details = true;
                             self.measure_storage();
@@ -999,6 +1009,7 @@ impl Desktop {
         self.import_window(&ctx);
         self.signal_window(&ctx);
         self.history_window(&ctx);
+        self.knowledge_window(&ctx);
         self.dialogs(&ctx);
         if self.any_busy() || self.closing {
             ctx.request_repaint_after(Duration::from_millis(50));

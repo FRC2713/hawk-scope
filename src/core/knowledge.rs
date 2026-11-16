@@ -121,6 +121,36 @@ pub struct SearchResult {
     pub records: Vec<Value>,
     pub more: bool,
 }
+/// One read transaction supplies the bounded list, library facts and selected revision.
+#[derive(Debug, Clone)]
+pub struct Inspection {
+    pub matches: SearchResult,
+    pub has_knowledge: bool,
+    pub seasons: Vec<i32>,
+    pub selected: Option<Note>,
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InspectFilter {
+    pub text: String,
+    pub scope: Option<Scope>,
+}
+const MATCHES: &str = "(contains(lower(title),lower(?)) OR contains(lower(claim),lower(?))) AND (? OR scope_kind='global' OR (scope_kind='robot' AND robot_id=?) OR (scope_kind='season' AND season=?))";
+fn search_records(
+    conn: &Connection,
+    text: &str,
+    robot: Option<&str>,
+    season: Option<i32>,
+    all: bool,
+    limit: usize,
+) -> Result<SearchResult> {
+    let sql = format!(
+        "SELECT id,revision,title,claim,scope_kind,robot_id,season,status FROM catalog.knowledge WHERE {MATCHES} ORDER BY id LIMIT ?"
+    );
+    let mut records=conn.prepare(&sql)?.query_map(params![text,text,all,robot,season,(limit+1) as i64],|r|Ok(json!({"id":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,"claim":r.get::<_,String>(3)?,"scope":{"kind":r.get::<_,String>(4)?,"robot_id":r.get::<_,Option<String>>(5)?,"season":r.get::<_,Option<i32>>(6)?},"status":r.get::<_,String>(7)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    let more = records.len() > limit;
+    records.truncate(limit);
+    Ok(SearchResult { records, more })
+}
 fn encode<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|e| Error::new("serialization", e))
 }
@@ -457,11 +487,101 @@ impl Library {
                 more: false,
             });
         }
-        let mut records=conn.prepare("SELECT id,revision,title,claim,scope_kind,robot_id,season,status FROM catalog.knowledge WHERE (contains(lower(title),lower(?)) OR contains(lower(claim),lower(?))) AND (? OR scope_kind='global' OR (scope_kind='robot' AND robot_id=?) OR (scope_kind='season' AND season=?)) ORDER BY id LIMIT ?")?.query_map(params![text,text,all,robot,season,(limit+1) as i64],|r|Ok(json!({"id":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,"claim":r.get::<_,String>(3)?,"scope":{"kind":r.get::<_,String>(4)?,"robot_id":r.get::<_,Option<String>>(5)?,"season":r.get::<_,Option<i32>>(6)?},"status":r.get::<_,String>(7)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
-        let more = records.len() > limit;
-        records.truncate(limit);
-        Ok(SearchResult { records, more })
+        search_records(&conn, text, robot, season, all, limit)
     }
+    pub fn knowledge_inspect(
+        &self,
+        filter: &InspectFilter,
+        selected: Option<&str>,
+        c: &Control,
+    ) -> Result<Inspection> {
+        if filter.text.len() > 4096 {
+            return Err(Error::new(
+                "invalid_arguments",
+                "Search must fit 4096 bytes. Shorten the search and retry.",
+            ));
+        }
+        let _life = self.lifecycle(c)?;
+        // Establish emptiness without initializing storage, while excluding library reset.
+        // Fallible probes preserve access errors instead of reporting empty success.
+        if self.root.join("reset-in-progress").try_exists()? {
+            return Err(Error::new(
+                "reset_failed",
+                "Library deletion did not finish. Choose Delete library to finish deleting it.",
+            ));
+        }
+        if !self.root.join("catalog.sqlite").try_exists()? {
+            return Ok(Inspection {
+                matches: SearchResult {
+                    records: vec![],
+                    more: false,
+                },
+                has_knowledge: false,
+                seasons: vec![],
+                selected: None,
+            });
+        }
+        let conn = self.connect(true, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        conn.execute_batch("BEGIN")?;
+        let (robot, season, all) = match &filter.scope {
+            Some(Scope::Robot { robot_id }) => (
+                Some(robot_id.as_str()),
+                Some(robot_season(&conn, robot_id)?),
+                false,
+            ),
+            Some(Scope::Season { season }) => (None, Some(*season), false),
+            _ => (None, None, true),
+        };
+        if version(&conn)? == 5 {
+            return Ok(Inspection {
+                matches: SearchResult {
+                    records: vec![],
+                    more: false,
+                },
+                has_knowledge: false,
+                seasons: vec![],
+                selected: None,
+            });
+        }
+        let has_knowledge =
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM catalog.knowledge)", [], |r| {
+                r.get(0)
+            })?;
+        let seasons = conn.prepare("SELECT DISTINCT season FROM catalog.knowledge WHERE scope_kind='season' UNION SELECT season FROM catalog.robots ORDER BY season")?.query_map([], |r| r.get(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let matches = search_records(&conn, &filter.text, robot, season, all, 100)?;
+        // Membership is independent of the bounded first page and uses the identical predicate.
+        let selected = if let Some(id) = selected {
+            let sql =
+                format!("SELECT record_json FROM catalog.knowledge WHERE id=? AND ({MATCHES})");
+            let rows = conn
+                .prepare(&sql)?
+                .query_map(
+                    params![id, filter.text, filter.text, all, robot, season],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            match rows.as_slice() {
+                [] => None,
+                [row] => Some(decode(row)?),
+                _ => {
+                    return Err(Error::new(
+                        "invalid_catalog",
+                        "Duplicate knowledge identity",
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        Ok(Inspection {
+            matches,
+            has_knowledge,
+            seasons,
+            selected,
+        })
+    }
+
     pub fn knowledge_save(&self, request: &SaveRequest, c: &Control) -> Result<Note> {
         self.knowledge_save_inner(request, c, false, false)
     }
@@ -872,6 +992,147 @@ mod tests {
             conn.execute_batch("ROLLBACK").unwrap();
         }
         validate(&conn).unwrap();
+    }
+
+    #[test]
+    fn knowledge_inspection_scope_bounds_revision_and_schema_are_read_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let a = l.create_robot("A", 2026, None, &c).unwrap();
+        let b = l.create_robot("B", 2026, None, &c).unwrap();
+        let other = l.create_robot("Other", 2025, None, &c).unwrap();
+        assert!(
+            !l.knowledge_inspect(&InspectFilter::default(), None, &c)
+                .unwrap()
+                .has_knowledge
+        );
+        let mut notes = Vec::new();
+        for scope in [
+            Scope::Robot {
+                robot_id: a.clone(),
+            },
+            Scope::Robot {
+                robot_id: b.clone(),
+            },
+            Scope::Robot { robot_id: other },
+            Scope::Season { season: 2026 },
+            Scope::Season { season: 2025 },
+            Scope::Global,
+            Scope::Season { season: 2042 },
+        ] {
+            notes.push(l.knowledge_save(&request(scope), &c).unwrap());
+        }
+        for (scope, expected) in [
+            (None, vec![0, 1, 2, 3, 4, 5, 6]),
+            (Some(Scope::Robot { robot_id: a }), vec![0, 3, 5]),
+            (Some(Scope::Robot { robot_id: b }), vec![1, 3, 5]),
+            (Some(Scope::Season { season: 2026 }), vec![3, 5]),
+            (Some(Scope::Season { season: 2042 }), vec![5, 6]),
+        ] {
+            let filter = InspectFilter {
+                text: "source-local".into(),
+                scope,
+            };
+            let page = l
+                .knowledge_inspect(&filter, Some(&notes[0].id), &c)
+                .unwrap();
+            assert!(page.has_knowledge);
+            assert!(page.seasons.contains(&2042));
+            assert_eq!(page.matches.records.len(), expected.len());
+            for (i, note) in notes.iter().enumerate() {
+                assert_eq!(
+                    page.matches.records.iter().any(|r| r["id"] == note.id),
+                    expected.contains(&i)
+                );
+            }
+            assert_eq!(page.selected.is_some(), expected.contains(&0));
+        }
+        let mut selected = notes[5].clone();
+        // A small bulk fixture exercises the fixed 100-record boundary without 101 writer launches.
+        {
+            let conn = l.connect(false, &c).unwrap();
+            for i in 0..101 {
+                let mut note = notes[5].clone();
+                note.id = format!("{i:032x}");
+                conn.execute(
+                    "INSERT INTO catalog.knowledge VALUES (?,?,?,?,?,?,?,?,?)",
+                    params![
+                        note.id,
+                        note.revision,
+                        note.input.title,
+                        note.input.claim,
+                        "global",
+                        Option::<String>::None,
+                        Option::<i32>::None,
+                        "inferred",
+                        encode(&note).unwrap()
+                    ],
+                )
+                .unwrap();
+            }
+            selected.id = "ffffffffffffffffffffffffffffffff".into();
+            conn.execute(
+                "INSERT INTO catalog.knowledge VALUES (?,?,?,?,?,?,?,?,?)",
+                params![
+                    selected.id,
+                    selected.revision,
+                    selected.input.title,
+                    selected.input.claim,
+                    "global",
+                    Option::<String>::None,
+                    Option::<i32>::None,
+                    "inferred",
+                    encode(&selected).unwrap()
+                ],
+            )
+            .unwrap();
+        }
+        let page = l
+            .knowledge_inspect(&InspectFilter::default(), Some(&selected.id), &c)
+            .unwrap();
+        assert!(page.matches.more);
+        assert_eq!(page.matches.records.len(), 100);
+        assert!(!page.matches.records.iter().any(|r| r["id"] == selected.id));
+        assert_eq!(page.selected, Some(selected.clone()));
+        let hidden = l
+            .knowledge_inspect(
+                &InspectFilter {
+                    text: "not present".into(),
+                    ..Default::default()
+                },
+                Some(&selected.id),
+                &c,
+            )
+            .unwrap();
+        assert!(hidden.has_knowledge);
+        assert!(hidden.matches.records.is_empty());
+        assert!(hidden.selected.is_none());
+        let mut update = request(Scope::Global);
+        update.id = Some(selected.id.clone());
+        update.expected_revision = Some(1);
+        update.note.claim = "New committed claim".into();
+        let updated = l.knowledge_save(&update, &c).unwrap();
+        assert_eq!(
+            l.knowledge_inspect(&InspectFilter::default(), Some(&selected.id), &c)
+                .unwrap()
+                .selected,
+            Some(updated)
+        );
+        {
+            let conn = l.connect(false, &c).unwrap();
+            conn.execute_batch("UPDATE catalog.library SET schema_version=999")
+                .unwrap();
+        }
+        let path = l.root.join("catalog.sqlite");
+        let before = std::fs::read(&path).unwrap();
+        assert_eq!(
+            l.knowledge_inspect(&InspectFilter::default(), None, &c)
+                .unwrap_err()
+                .code,
+            "unsupported_schema"
+        );
+        assert_eq!(std::fs::read(path).unwrap(), before);
     }
 
     #[test]
