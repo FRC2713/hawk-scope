@@ -70,6 +70,8 @@ With the desktop closed, either supported agent discovers local telemetry, answe
 
 ## Notes
 
+- Decision: 2026-11-15 — User deferred story 5.3 person-performed acceptance until the end of Epic 5 under story 5.6. Story 5.3 can be built/in review on its verified implementation and automated/agent-operated evidence. All human journeys and independent review remain required before the release handoff is complete; no acceptance pass is implied.
+
 - Decision: 2026-11-15 - User approved carrying the bigdata review guidance across Epic 5. bigdata-reference.md maps reuse advice to all eight stories; it does not add requirements, change dependencies, replace installed-skill acceptance or authorize implementation.
 
 - Decision: 2026-11-10 - Original six-epic serial plan and six Epic 5 story candidates are retained as historical intent; the 2026-11-14 decision supersedes their prerequisite and order.

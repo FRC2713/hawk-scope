@@ -102,6 +102,8 @@ Use real CLI responses for normal and rejected/empty/limited cases. Exercise can
 
 ## Notes
 
+- Decision: 2026-11-15 — User deferred this story's person-performed testing until the end of Epic 5, owned by story 5.6. The six bounded journeys, both installed agents, independent review, and retained failed/recovered attempts remain required. Implementation may proceed as built/in review; this scheduling decision does not claim human acceptance passed. Automated and agent-operated evidence remains available in the implementation plan.
+
 - Decision: 2026-11-15 — User approved criteria 1–8, the six bounded verification journeys, person-performed acceptance in both installed agents, high risk and committing this refinement. Preserve the dependency on 5.8; implementation remains a separate step.
 - Validation: 2026-11-15 — Independent Ticket check passed against the epic, all cited references and applicable architecture with no required fixes. Epic status returned all eight entries without drift, cycle or dependency/order diagnostics; next lists 5.3 as ready to start with 5.8 in review. Earlier human acceptance remains pending. Documentation-only refinement; no implementation tests run.
 - Risk: high, retaining the existing classification because plausible answers can conceal wrong scope, stale evidence or duplicate execution.

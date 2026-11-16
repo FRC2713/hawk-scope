@@ -57,8 +57,8 @@ agent-operated checks and do not close existing 5.1/3.7 human acceptance.
 
 The shared `skills/hawk-scope` bundle answers scoped telemetry questions through
 the existing CLI. It contains setup, interpretation/outcome guidance and a Python
-3.11+ standard-library runner. It consumes a prepared library; it does not import
-logs or modify global agent configuration. The application and skill are separate
+3.11+ standard-library runner. It consumes an existing library, imports only explicitly requested logs into
+explicit placement, and never modifies global agent configuration. The application and skill are separate
 portable packages, each with canonical source revision, dirty flag and file hashes.
 
 Build, package and verify using new directories outside the checkout:
@@ -133,3 +133,59 @@ Confirm the carried value at sequence 2 came from sequence 1/time 10 in the same
 source segment, not a new speed observation. Unknown units/uncertainty stay unknown.
 Missing runs remain pending; reference SQL and version probes do not complete this
 acceptance. The separate story 3.7 native acceptance also remains pending.
+
+
+## Requested imports and historical reuse
+
+The complete shared bundle now includes `import-contract.md`, `history-contract.md`,
+`run_import.py` and `run_history.py`. Query discovery includes session search;
+queries retain optional name/robot/session/source context without treating those
+flags as predicates. Applicable knowledge recall precedes analysis.
+
+Imports require named existing files, a discovered robot and exactly one existing
+session or explicitly requested new-session name. Per-file CLI outcomes remain
+visible, including committed siblings of rejected files. History search/get never
+execute; explicit rerun captures original SQL/limits and creates a new linked
+current-input result. Save retry remains separate. Pre-dispatch files retain
+attempted inputs; uncertain writes and cancellation never trigger blind retries.
+The report writer accepts captured rerun envelopes without relabeling their command
+or querying again. Earlier reports/history remain separate immutable evidence.
+
+Run the bounded six-journey verification outside the checkout:
+
+```powershell
+python scripts/verify_agent_journeys.py --application <package> --skills <skill-package> --output <new-external-directory>
+python scripts/verify_agent_journeys.py --run-agents <evidence> --agent codex
+python scripts/verify_agent_journeys.py --run-agents <evidence> --agent claude
+python scripts/verify_agent_journeys.py --audit <evidence>
+```
+
+Preparation checks the existing nine-observation oracle, then tiny explicit-match,
+distractor, mixed-import, changed-input history/report, scoped knowledge/conflict,
+and changed-label/value cases. Each agent receives an independently provisioned library through normal CLI imports;
+its later recall runs in a newly created workspace containing only the installed
+skill. Literal expectations and reference SQL remain in reviewer evidence outside
+agent workspaces. Every CLI operation has a 30-second deadline; conversations have
+no overall deadline. Launch/version/prompt/transcripts and helper attempts are
+retained, including failures. The audit indexes attempts for independent answer
+and SQL review; exit zero alone is never semantic acceptance.
+
+Person-performed acceptance in both agents and the earlier 3.7 native acceptance
+remain pending. Automated fixture checks and agent-operated conversations cannot
+complete either human gate. See the story plan for exact source fingerprints,
+commands, logs, package manifests, outcomes and independent review status.
+
+
+Fresh recall verification uses an ordinary question without a recall reminder or a
+supplied claim. A separate subsequent conversation supplies the user confirmation
+and tests refinement; both conversations start in separate new workspaces and
+retain separate evidence. Phase 4 is the ordinary question; phase 6 is refinement,
+executed immediately after 4 in a full run. Audit output also preserves unmatched
+pre-dispatch records as unresolved attempts when interruption prevented a final
+response. Completed dispatch/response pairs remain one attempt.
+
+Person-performed story 5.3 acceptance is scheduled for story 5.6 at the end of
+Epic 5 by user decision on 2026-11-15. It remains required before that release
+handoff completes. Prepare new disposable libraries against the final packages;
+retain earlier automated and agent-operated evidence without treating it as a
+human acceptance pass.

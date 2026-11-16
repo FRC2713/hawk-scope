@@ -74,6 +74,22 @@ class Reports(unittest.TestCase):
     def write(self, value=None):
         return reports.write_report(self.doc if value is None else value, self.root)
 
+    def test_rerun_offline_identity_and_rejected_nonexecutions(self):
+        evidence=self.doc['datasets'][0]['evidence']
+        evidence['request'].update(command='history',action='rerun',id='old')
+        evidence['source_history_id']='old'
+        evidence['history_inspection']={'outcome':'complete','exit_code':0,'response':{'api_version':1,'ok':True,'data':{
+            'id':'old','sql':evidence['sql'],'limits':{'rows':10,'bytes':4096}}}}
+        self.library.rmdir()
+        path=self.write()
+        self.assertIn('old',path.read_text())
+        for action in ('get','search','retry'):
+            evidence['request']['action']=action
+            with self.assertRaises(reports.ReportError): self.write()
+        evidence['request']['action']='rerun'
+        evidence['response']['data']['run_id']='old'
+        with self.assertRaises(reports.ReportError): self.write()
+
     def test_exact_embedding_positions_and_offline_assets(self):
         path = self.write()
         content = path.read_text(encoding='utf-8')

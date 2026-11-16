@@ -1,4 +1,4 @@
-"""Bounded read-only headless CLI runner; evidence is ordinary files, not history."""
+"""Bounded headless CLI runner with immutable pre-dispatch evidence."""
 import argparse
 import datetime
 import json
@@ -24,13 +24,26 @@ def parser():
     catalog.add_argument('kind', choices=CATALOGS)
     catalog.add_argument('--robot')
     commands.add_parser('schema').add_argument('--robot', required=True)
+    search = commands.add_parser('search')
+    search.add_argument('text')
+    search.add_argument('--robot')
     query = commands.add_parser('query')
     sql = query.add_mutually_exclusive_group(required=True)
     sql.add_argument('--sql')
     sql.add_argument('--file', type=Path)
     query.add_argument('--max-rows', type=int, default=10000)
     query.add_argument('--max-bytes', type=int, default=16777216)
+    for flag in ('name', 'robot', 'session', 'source'):
+        query.add_argument('--' + flag)
     return p
+
+
+def durable(path, value):
+    with path.open('x', encoding='utf-8') as output:
+        json.dump(value, output, indent=2)
+        output.write('\n')
+        output.flush()
+        os.fsync(output.fileno())
 
 
 def classify(code, response, query):
@@ -57,7 +70,7 @@ def classify(code, response, query):
     return 'complete' if data['rows'] else 'empty'
 
 
-def run(args):
+def run(args, prepare=None):
     library = args.library.resolve()
     evidence = args.evidence.resolve()
     if evidence == library or library in evidence.parents:
@@ -65,6 +78,7 @@ def run(args):
     evidence.mkdir(parents=True, exist_ok=True)
     record = dict(attempt_id=str(uuid.uuid4()), utc=datetime.datetime.now(
         datetime.timezone.utc).isoformat(), request={k: str(v) if isinstance(v, Path)
+        else [str(item) if isinstance(item, Path) else item for item in v] if isinstance(v, list)
         else v for k, v in vars(args).items()}, command=[], sql=None, stdout='',
         stderr='', exit_code=None, response=None, outcome='setup_error')
     started = time.monotonic()
@@ -79,6 +93,8 @@ def run(args):
                    str(args.timeout_seconds), args.command]
         if args.command == 'catalog':
             command.append(args.kind)
+        if args.command == 'search':
+            command.append(args.text)
         if getattr(args, 'robot', None):
             command += ['--robot', args.robot]
         if args.command == 'query':
@@ -87,7 +103,14 @@ def run(args):
                 raise ValueError('Use finite limits: 1..1000000 rows and 1..67108864 bytes')
             command += ['--sql', record['sql'], '--max-rows', str(args.max_rows),
                         '--max-bytes', str(args.max_bytes)]
+            for flag in ('name', 'session', 'source'):
+                if getattr(args, flag, None):
+                    command += ['--' + flag, getattr(args, flag)]
+        if prepare is not None:
+            command = prepare(args, record, command)
         record['command'] = command
+        durable(evidence / (record['attempt_id'] + '-dispatch.json'),
+                {**record, 'outcome': 'dispatch_pending'})
         env = os.environ.copy()
         env.pop('HAWK_SCOPE_RUNTIME', None)
         result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
@@ -97,9 +120,15 @@ def run(args):
             record['response'] = json.loads(result.stdout)
         except (ValueError, TypeError):
             pass
-        record['outcome'] = classify(result.returncode, record['response'], args.command == 'query')
+        record['outcome'] = classify(result.returncode, record['response'],
+            args.command == 'query' or (args.command == 'history' and args.action == 'rerun'))
+        if record['outcome'] == 'invalid_response' and (args.command == 'import' or
+                (args.command == 'history' and args.action in ('rerun', 'retry'))):
+            record['outcome'] = 'uncertain'
     except subprocess.TimeoutExpired as error:
         record['outcome'] = 'timeout'
+        if args.command == 'import' or (args.command == 'history' and args.action in ('rerun', 'retry')):
+            record['outcome'] = 'uncertain'
         for key in ('stdout', 'stderr'):
             value = getattr(error, key) or ''
             record[key] = value.decode('utf-8', errors='replace') if isinstance(value, bytes) else value
@@ -108,9 +137,7 @@ def run(args):
     finally:
         record['seconds'] = time.monotonic() - started
         path = evidence / (record['attempt_id'] + '.json')
-        with path.open('x', encoding='utf-8') as output:
-            json.dump(record, output, indent=2)
-            output.write('\n')
+        durable(path, record)
     return record, path
 
 

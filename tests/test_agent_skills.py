@@ -3,6 +3,7 @@ import importlib.util
 import json
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,9 @@ def module(name, path):
 
 
 runner = module('runner', 'skills/hawk-scope/scripts/run_query.py')
+sys.path.insert(0, str(ROOT / 'skills/hawk-scope/scripts'))
+import_runner = module('import_runner', 'skills/hawk-scope/scripts/run_import.py')
+history_runner = module('history_runner', 'skills/hawk-scope/scripts/run_history.py')
 packager = module('packager', 'scripts/package_agent_skills.py')
 
 
@@ -107,9 +111,13 @@ class AgentSkills(unittest.TestCase):
         self.assertEqual(set(manifest['files']), {'hawk-scope/SKILL.md', 'hawk-scope/setup.md',
             'hawk-scope/query-contract.md', 'hawk-scope/scripts/run_query.py',
             'hawk-scope/report-contract.md', 'hawk-scope/scripts/write_report.py',
-            'hawk-scope/knowledge-contract.md', 'hawk-scope/scripts/run_knowledge.py'})
+            'hawk-scope/knowledge-contract.md', 'hawk-scope/scripts/run_knowledge.py',
+            'hawk-scope/import-contract.md', 'hawk-scope/scripts/run_import.py',
+            'hawk-scope/history-contract.md', 'hawk-scope/scripts/run_history.py'})
         for name, digest in manifest['files'].items():
             self.assertEqual(packager.digest(output / name), digest)
+            if Path(name).suffix in ('.md', '.py'):
+                (output / name).read_text(encoding='utf-8')
         with self.assertRaises(FileExistsError):
             packager.package(output)
         contract = (output / 'hawk-scope/query-contract.md').read_text()
@@ -120,6 +128,91 @@ class AgentSkills(unittest.TestCase):
         self.assertIn('Missing or ambiguous', skill)
         self.assertIn('setup.md', skill)
         self.assertIn('query-contract.md', skill)
+
+
+class WorkflowRunners(unittest.TestCase):
+    setUp = AgentSkills.setUp
+    options = AgentSkills.options
+    def helper_args(self, helper, extra):
+        return helper.parser().parse_args(['--cli', str(self.cli), '--library', str(self.library),
+            '--evidence', str(self.root / 'evidence'), *extra])
+
+    def test_context_and_search_forwarding(self):
+        for extra in (['query', '--sql', 'SELECT 1', '--robot', 'r', '--session', 's', '--source', 'x', '--name', 'Check'],
+                      ['search', 'Match 5', '--robot', 'r']):
+            with patch.object(runner.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '{}', '')) as execute:
+                record, _ = runner.run(self.options(extra))
+            for value in extra[1:]:
+                self.assertIn(value, record['command'])
+            dispatch = list((self.root/'evidence').glob('*-dispatch.json'))
+            self.assertTrue(dispatch)
+
+    def test_import_partial_and_uncertain_never_retry(self):
+        valid=self.root/'valid.wpilog'; valid.write_bytes(b'fixture')
+        invalid=self.root/'bad.wpilog'; invalid.write_bytes(b'bad')
+        args=self.helper_args(import_runner,['--robot','r','--session','s',str(valid),str(invalid)])
+        response={'api_version':1,'ok':False,'error':{'code':'batch_failed','details':{'files':[{'ok':True},{'ok':False}]}}}
+        def execute(command, **kwargs):
+            self.assertTrue(list((self.root/'evidence').glob('*-dispatch.json')))
+            return subprocess.CompletedProcess(command,1,json.dumps(response),'')
+        with patch.object(runner.subprocess,'run',side_effect=execute) as launch:
+            record,_=import_runner.run(args)
+        launch.assert_called_once(); self.assertEqual(record['response'],response)
+        with patch.object(runner.subprocess,'run',side_effect=subprocess.TimeoutExpired([],30)) as launch:
+            record,_=import_runner.run(args)
+        launch.assert_called_once(); self.assertEqual(record['outcome'],'uncertain')
+        self.assertEqual(valid.read_bytes(),b'fixture')
+        with self.assertRaises(SystemExit):
+            self.helper_args(import_runner,['--robot','r',str(valid)])
+
+    def test_history_reads_and_retry_do_not_execute(self):
+        for extra in (['search','--robot','r'], ['get','--id','old'], ['retry','--operation-id','op']):
+            with patch.object(runner.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps({'api_version':1,'ok':True,'data':{}}),'')) as launch:
+                record,_=history_runner.run(self.helper_args(history_runner,extra))
+            launch.assert_called_once()
+            self.assertNotIn('query',record['command']); self.assertNotIn('rerun',record['command'])
+            self.assertIn(extra[0],record['command'])
+
+    def test_rerun_retains_inspection_sql_limits_and_identity(self):
+        history={'id':'old','sql':'SELECT 42','limits':{'rows':7,'bytes':2048}}
+        result={'columns':[],'rows':[],'complete':True,'run_id':'new','snapshot_id':'now'}
+        def execute(command, **kwargs):
+            if 'get' in command: data=history
+            else:
+                self.assertIn('rerun',command)
+                dispatch=[json.loads(p.read_text()) for p in (self.root/'evidence').glob('*-dispatch.json')]
+                self.assertTrue(any(d.get('sql')=='SELECT 42' and d.get('source_history_id')=='old' for d in dispatch))
+                data=result
+            return subprocess.CompletedProcess(command,0,json.dumps({'api_version':1,'ok':True,'data':data}),'')
+        with patch.object(runner.subprocess,'run',side_effect=execute) as launch:
+            record,_=history_runner.run(self.helper_args(history_runner,['rerun','--id','old']))
+        self.assertEqual(launch.call_count,2)
+        self.assertEqual(record['request']['command'],'history')
+        self.assertEqual(record['request']['max_rows'],7)
+        self.assertEqual(record['sql'],'SELECT 42'); self.assertEqual(record['outcome'],'empty')
+
+    def test_malformed_history_never_dispatches_rerun(self):
+        for data in ({}, {'id':'old'}, {'id':'old','sql':'SELECT 1','limits':{'rows':0,'bytes':10}}):
+            with patch.object(runner.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps({'api_version':1,'ok':True,'data':data}),'')) as launch:
+                record,_=history_runner.run(self.helper_args(history_runner,['rerun','--id','old']))
+            launch.assert_called_once(); self.assertEqual(record['outcome'],'setup_error')
+            self.assertIn('history_inspection',record)
+
+    def test_history_save_failure_is_separate_from_query_outcome(self):
+        data=dict(columns=[],rows=[],complete=True,run_id='new',snapshot_id='now')
+        save=dict(saved=False,operation_id='retained',recovery_retained=True,error={'code':'write_failed'})
+        for response,code,outcome in [
+                ({'api_version':1,'ok':True,'data':data,'history_save':save},0,'empty'),
+                ({'api_version':1,'ok':False,'error':{'code':'history_not_run','details':{'sql':'SELECT 1','history_save':save}}},1,'error')]:
+            with patch.object(runner.subprocess,'run',return_value=subprocess.CompletedProcess([],code,json.dumps(response),'')) as launch:
+                record,_=runner.run(self.options())
+            launch.assert_called_once()
+            self.assertEqual(record['outcome'],outcome); self.assertEqual(record['response'],response)
+
+    def test_failed_durable_dispatch_prevents_execution(self):
+        with patch.object(runner,'durable',side_effect=OSError('disk full')), patch.object(runner.subprocess,'run') as launch:
+            with self.assertRaises(OSError): runner.run(self.options())
+        launch.assert_not_called()
 
 
 knowledge_runner = module('knowledge_runner', 'skills/hawk-scope/scripts/run_knowledge.py')

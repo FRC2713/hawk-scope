@@ -94,3 +94,19 @@ time columns alongside interpreted values. Raw relations do not contain those
 analytical origin columns. Aggregate results need explicit contributing context;
 never recover missing attribution from a later query snapshot. Separate executions
 remain separate datasets. Rendering retained evidence never reruns SQL.
+
+
+## Requested context and history
+
+Use `query --name NAME --robot ID --session ID --source ID` to retain known requested
+context. These flags are not SQL predicates or proof of contribution; SQL must still
+scope the actual rows. Session label search is `search TEXT --robot ID`; inspect its
+stored event/match metadata before resolving a match. No shared clock follows from
+a matching label. The helper syncs an immutable `*-dispatch.json` before launch and
+writes a separate final attempt, retaining exact SQL even after interruption.
+
+Preserve `history_save` independently of query outcome. Successful rows remain
+successful when final saving fails. `history_not_run` means initial saving failed
+and SQL did not run. Retain operation identity; explicit save retry never executes
+SQL. Cancellation, uncertain process termination and failed writes never authorize
+a blind retry. See history-contract.md.

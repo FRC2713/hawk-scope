@@ -91,6 +91,8 @@ Verify: From an installed package, demonstrate both agents answering and produci
 
 ## Notes
 
+- Decision: 2026-11-15 — User deferred story 5.3's person-performed testing to this end-of-Epic-5 handoff. Explicitly complete its six bounded journeys in both installed agents with independent answer/SQL review, fresh recall workspaces, original history/report preservation and retained failed attempts. Reuse the 5.3 plan's verified evidence where still applicable, prepare clean fixtures against the final packages, and keep human acceptance pending until actually performed. This deferral unblocks 5.3 implementation status; it does not waive these checks or the separate 3.7 native acceptance.
+
 - Decision: 2026-11-15 — User approved criteria 1–8, high risk and committing this refinement. Implementation remains a separate step.
 
 - Risk: high, retained from the entry; an incomplete package or misleading acceptance claim could ship plausible wrong answers or unsafe recovery. Beyond the criteria, require an independent review of the final evidence-to-package mapping and all outstanding acceptance claims before release.

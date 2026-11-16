@@ -85,6 +85,6 @@ records before citing evidence. Narrow searches if more results exist. Empty
 records, missing_entity and read errors differ. Cite retained source, inference
 status, scope and limits in answers. Do not silently choose between contradictions.
 
-Knowledge is the only newly authorized catalog mutation. Import, mapping,
-alignment, maintenance, deletion, direct database access and global configuration
-changes remain prohibited by this skill.
+Requested imports and explicit history reruns/save retries follow their companion
+contracts. Mapping, alignment, maintenance, deletion, direct database access and
+global configuration changes remain prohibited by this skill.

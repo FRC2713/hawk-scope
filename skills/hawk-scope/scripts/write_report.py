@@ -81,7 +81,22 @@ def validate(document):
         require(record.get('outcome') in ('complete', 'empty', 'limited'), 'Failed, cancelled or timed-out evidence cannot be reported. Retain inputs; do not rerun automatically.')
         require(nonempty(record.get('sql')), 'Retained evidence must include executed SQL.')
         request = record.get('request', {})
-        require(isinstance(request, dict) and request.get('command') == 'query', 'Retain the query request.')
+        require(isinstance(request, dict), 'Retain the execution request.')
+        rerun = request.get('command') == 'history' and request.get('action') == 'rerun'
+        require(request.get('command') == 'query' or rerun, 'Retain a query or explicit history rerun request; inspection and save retry are not datasets.')
+        if rerun:
+            source_id = record.get('source_history_id')
+            inspection = record.get('history_inspection', {})
+            inspected_response = inspection.get('response', {}) if isinstance(inspection, dict) else {}
+            history = inspected_response.get('data', {}) if isinstance(inspected_response, dict) else {}
+            require(nonempty(source_id) and request.get('id') == source_id,
+                    'Retain the source history identity for rerun evidence.')
+            require(isinstance(history, dict) and inspection.get('outcome') == 'complete'
+                    and inspection.get('exit_code') == 0 and inspected_response.get('ok') is True
+                    and inspected_response.get('api_version') == 1 and history.get('id') == source_id
+                    and history.get('sql') == record['sql'], 'Retain the successful original history inspection and exact SQL.')
+            require(history.get('limits') == {'rows': request.get('max_rows'), 'bytes': request.get('max_bytes')},
+                    'Rerun limits must match the inspected execution.')
         require(all(type(request.get(k)) is int and request[k] > 0 for k in ('max_rows', 'max_bytes')), 'Retain actual request row and byte limits.')
         library = request.get('library')
         require(nonempty(library) and Path(library).is_absolute(), 'Supply the absolute contributing library path from the request.')
@@ -90,6 +105,8 @@ def validate(document):
         require(isinstance(response, dict) and response.get('ok') is True and response.get('api_version') == 1 and record.get('exit_code') == 0, 'Retain a successful version 1 query response and exit code.')
         data = response.get('data', {})
         require(isinstance(data, dict) and all(nonempty(data.get(k)) for k in ('run_id', 'snapshot_id')), 'Retain run_id and snapshot_id for every dataset.')
+        if rerun:
+            require(data['run_id'] != source_id, 'A rerun must have a new execution identity.')
         columns, rows = data.get('columns'), data.get('rows')
         require(isinstance(columns, list) and isinstance(rows, list), 'Retain ordered columns and row arrays.')
         count += len(rows)
