@@ -25,7 +25,30 @@ struct Args {
     command: Option<Command>,
 }
 #[derive(Subcommand)]
+enum NamesCommand {
+    Prepare,
+    Discover {
+        #[arg(long)]
+        robot: Option<String>,
+    },
+    Edit {
+        #[arg(value_parser=["robot","field"])]
+        kind: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        expected_revision: i64,
+        #[arg(long)]
+        name: String,
+    },
+}
+#[derive(Subcommand)]
 enum Command {
+    /// Prepare, discover or edit durable readable query names.
+    Names {
+        #[command(subcommand)]
+        command: NamesCommand,
+    },
     /// Search, inspect and explicitly reuse query history.
     History {
         #[command(subcommand)]
@@ -583,6 +606,24 @@ fn dispatch(
         }
         let library = Library::open(library_path)?;
         match command {
+            Command::Names { command } => match command {
+                NamesCommand::Prepare => {
+                    library.prepare_names(&control)?;
+                    Ok(json!({"status":"prepared"}))
+                }
+                NamesCommand::Discover { robot } => {
+                    value(library.readable_names(robot.as_deref(), &control)?)
+                }
+                NamesCommand::Edit {
+                    kind,
+                    id,
+                    expected_revision,
+                    name,
+                } => {
+                    library.set_query_name(&kind, &id, expected_revision, &name, &control)?;
+                    Ok(json!({"status":"updated"}))
+                }
+            },
             Command::Knowledge { command } => {
                 use hawk_scope::core::knowledge::SaveRequest;
                 let update = matches!(&command, KnowledgeCommand::Update { .. });

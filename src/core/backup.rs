@@ -169,16 +169,17 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if ![5, 6, 7].contains(&result.1) {
+    if ![5, 6, 7, 8].contains(&result.1) {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schemas 5, 6 and 7 are supported",
+            "Only library schemas 5, 6, 7 and 8 are supported",
         ));
     }
     Ok(result)
 }
 pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Result<()> {
     super::mappings::validate_mappings(conn)?;
+    super::names::validate(conn)?;
     super::knowledge::validate(conn)?;
     super::history::validate(conn)?;
     let descriptor = conn
@@ -665,7 +666,7 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || ![5, 6, 7].contains(&manifest.schema_version) {
+    if manifest.format_version != FORMAT || ![5, 6, 7, 8].contains(&manifest.schema_version) {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -736,6 +737,13 @@ fn restore_inner(
         }
         let required = tables(&conn)?;
         for (schema, name) in &required {
+            if manifest.schema_version < 8
+                && schema == "catalog"
+                && ["name_bindings", "name_aliases", "signal_name_reservations"]
+                    .contains(&name.as_str())
+            {
+                continue;
+            }
             if manifest.schema_version < 7
                 && schema == "catalog"
                 && ["history", "history_operations"].contains(&name.as_str())
@@ -958,6 +966,7 @@ mod tests {
             conn.execute_batch("DROP TABLE catalog.practice_metadata")
                 .unwrap();
             conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)", [&robot]).unwrap();
+            super::super::names::publish(&conn, &c).unwrap();
         }
         let expected = library.discover("sessions", None, &c).unwrap().rows;
         let archive = root.path().join("archive");
@@ -997,6 +1006,11 @@ mod tests {
         assert_eq!(expected[0][9], false);
     }
 
+    fn prepare_fixture_names(conn: &duckdb::Connection, robot: &str, c: &Control) {
+        conn.execute_batch(&format!("INSERT INTO catalog.sessions VALUES ('session','{robot}','practice',NULL,NULL,NULL,'Payload',1); INSERT INTO catalog.recordings VALUES ('recording','session','source','unknown'); UPDATE catalog.sources SET recording_id='recording',original_path='fixture.wpilog',decoder='fixture',modified_sequence=1; UPDATE catalog.fields SET name='field',entry_id=1;")).unwrap();
+        super::super::names::publish(conn, c).unwrap();
+    }
+
     #[test]
     fn telemetry_validation_requires_catalog_field_columns() {
         let root = tempfile::tempdir().unwrap();
@@ -1015,6 +1029,7 @@ mod tests {
             [&robot],
         )
         .unwrap();
+        prepare_fixture_names(&conn, &robot, &c);
         // Schema 2 keeps logical aliases in the catalog, with no physical field column.
         validate_telemetry(&conn, &c).unwrap();
         conn.execute_batch(&format!(
@@ -1053,6 +1068,7 @@ mod tests {
             duckdb::params![field, robot],
         )
         .unwrap();
+        prepare_fixture_names(&conn, &robot, &c);
         validate_telemetry(&conn, &c).unwrap();
         for (source_value, field_value, values) in [
             ("unknown".to_string(), field.clone(), "NULL,1"),

@@ -120,7 +120,7 @@ fn version(conn: &Connection) -> Result<i64> {
 }
 pub(crate) fn prepare(conn: &Connection) -> Result<()> {
     let version = version(conn)?;
-    if version == 7 {
+    if version >= 7 {
         return Ok(());
     }
     if ![5, 6].contains(&version) {
@@ -194,7 +194,7 @@ pub(crate) fn validate_recovery_input(conn: &Connection, path: &Path) -> Result<
     if path.file_stem().and_then(|v| v.to_str()) != Some(op.operation_id.as_str()) {
         return Err(Error::new("invalid_history", "Recovery identity mismatch"));
     }
-    if version(conn)? == 7 {
+    if version(conn)? >= 7 {
         replay(conn, &op)?;
     }
     Ok(())

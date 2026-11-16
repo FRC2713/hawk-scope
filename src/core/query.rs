@@ -183,6 +183,7 @@ pub struct Snapshot {
     pub snapshot_id: String,
     raw_views: RefCell<HashSet<String>>,
     analytical_views: RefCell<HashSet<String>>,
+    readable_views: RefCell<HashSet<String>>,
 }
 
 /// Direct observation scans avoid constructing the wide compatibility view.
@@ -195,7 +196,7 @@ pub struct ObservationFilter<'a> {
 }
 
 #[derive(Default)]
-struct RawRelations(HashSet<String>, HashSet<String>);
+struct RawRelations(HashSet<String>, HashSet<String>, HashSet<String>);
 impl Visitor for RawRelations {
     type Break = ();
     fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
@@ -213,17 +214,28 @@ impl Visitor for RawRelations {
                 .collect();
             if let Some(parts) = parts {
                 let relation = match parts.as_slice() {
-                    [schema, relation] if schema == "raw" || schema == "analytical" => {
+                    [schema, relation]
+                        if schema == "raw"
+                            || schema == "analytical"
+                            || schema == "observations" =>
+                    {
                         Some((schema, relation))
                     }
                     [catalog, schema, relation]
-                        if catalog == "memory" && (schema == "raw" || schema == "analytical") =>
+                        if catalog == "memory"
+                            && (schema == "raw"
+                                || schema == "analytical"
+                                || schema == "observations") =>
                     {
                         Some((schema, relation))
                     }
                     _ => None,
                 };
                 if let Some((schema, relation)) = relation {
+                    if schema == "observations" {
+                        self.2.insert(relation.clone());
+                        return ControlFlow::Continue(());
+                    }
                     if let Some(robot) = relation.strip_prefix("robot_") {
                         if schema == "analytical" {
                             self.1.insert(robot.to_owned());
@@ -264,7 +276,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             c.check()?;
-            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical")?;
+            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical; CREATE SCHEMA memory.observations; SET search_path='lake.main,memory.observations,memory.raw,memory.analytical'")?;
             c.check()?;
             conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
             Ok(snapshot_id)
@@ -274,6 +286,7 @@ impl Library {
         Ok(Snapshot {
             raw_views: RefCell::new(HashSet::new()),
             analytical_views: RefCell::new(HashSet::new()),
+            readable_views: RefCell::new(HashSet::new()),
             conn,
             _spill: spill,
             _lifecycle: lifecycle,
@@ -342,6 +355,19 @@ impl Snapshot {
         for statement in statements {
             let _ = statement.visit(&mut requested);
         }
+        let mut readable = HashSet::new();
+        for name in requested.2 {
+            super::names::require(&self.conn)?;
+            let bindings=self.conn.prepare("SELECT a.entity_id FROM catalog.name_aliases a JOIN catalog.robots r ON r.id=a.entity_id WHERE a.kind='robot' AND a.scope='' AND a.folded=?")?.query_map([&name],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            if bindings.len() != 1 {
+                return Err(Error::new(
+                    "missing_entity",
+                    "Readable relation no longer exists; refresh name discovery",
+                ));
+            }
+            requested.0.insert(bindings[0].clone());
+            readable.insert(bindings[0].clone());
+        }
         for robot in requested.1 {
             self.prepare_analytical_view(&robot, c)?;
         }
@@ -394,6 +420,40 @@ impl Snapshot {
             self.raw_views.borrow_mut().insert(robot.clone());
             crate::diagnostics::log("DEBUG", json!({"event":"raw_view_created","robot_id":robot,"elapsed_seconds":started.elapsed().as_secs_f64()}).to_string());
         }
+        for robot in readable {
+            self.prepare_readable_view(&robot, c)?;
+        }
+        Ok(())
+    }
+
+    fn prepare_readable_view(&self, robot: &str, c: &Control) -> Result<()> {
+        if self.readable_views.borrow().contains(robot) {
+            return Ok(());
+        }
+        super::names::validate(&self.conn)?;
+        let title = super::names::session_title_sql(&self.conn)?;
+        let mut columns = String::new();
+        for row in self.conn.prepare("SELECT f.column_name,a.name FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id AND a.scope=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal,a.name")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
+            c.check()?;
+            let (column,name)=row?;
+            columns.push_str(&format!(",raw.{} AS {}",super::names::quote_identifier(&column),super::names::quote_identifier(&name)));
+        }
+        let projection = format!(
+            "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence{columns} FROM memory.raw.robot_{robot} raw JOIN lake.catalog.robots r ON r.id=raw._hs_robot_id JOIN lake.catalog.sessions s ON s.id=raw._hs_session_id JOIN lake.catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN lake.catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN lake.catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
+        );
+        let aliases = self
+            .conn
+            .prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=?")?
+            .query_map([robot], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for alias in aliases {
+            c.check()?;
+            self.conn.execute_batch(&format!(
+                "CREATE VIEW memory.observations.{} AS {projection}",
+                super::names::quote_identifier(&alias)
+            ))?;
+        }
+        self.readable_views.borrow_mut().insert(robot.to_owned());
         Ok(())
     }
 
@@ -779,6 +839,7 @@ mod tests {
             INSERT INTO catalog.raw_columns VALUES ('{array}','{robot}',0),('{integer}','{robot}',1);
             INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double_list,value_bigint) VALUES ('{source}','{array}',0,10,[NULL,2.5],NULL),('{source}','{integer}',1,20,NULL,7);")).unwrap();
         super::super::alignment::recompute(&conn, "session", &c).unwrap();
+        super::super::names::publish(&conn, &c).unwrap();
         conn.execute_batch("COMMIT").unwrap();
         drop(conn);
         let result=library.query(&format!("SELECT f_{array},f_{array}_origin_sequence,f_{array}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_sequence=1"),Limits::default(),&c).unwrap();
@@ -807,12 +868,12 @@ mod tests {
                 INSERT INTO telemetry.robot_{robot} (source_id,field_id,source_sequence,source_time_us,value_double) VALUES ('{source}','{field}',0,7,{sequence}.5);"));
             fields.push(field);
         }
-        sql.push_str("COMMIT;");
-        library
-            .connect(false, &c)
-            .unwrap()
-            .execute_batch(&sql)
-            .unwrap();
+        sql.push_str(&format!("INSERT INTO catalog.sessions VALUES ('session','{robot}','practice',NULL,NULL,NULL,'Growth',1);"));
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute_batch(&sql).unwrap();
+        super::super::names::publish(&conn, &c).unwrap();
+        conn.execute_batch("COMMIT").unwrap();
+        drop(conn);
         let snapshot = library.snapshot(&c).unwrap();
         let limits = Limits::default();
         let width = snapshot.execute(&format!("SELECT count(*) FROM information_schema.columns WHERE table_catalog='lake' AND table_schema='telemetry' AND table_name='robot_{robot}'"), limits, &c).unwrap();
@@ -876,7 +937,9 @@ mod tests {
                 ('{source}','{integer}',0,7,9007199254740993,NULL),
                 ('{source}','{list}',1,7,NULL,[]),
                 ('{source}','{integer}',2,7,9007199254740993,NULL),
-                ('{source}','{list}',3,8,NULL,[1.25,2.5]); COMMIT;")).unwrap();
+                ('{source}','{list}',3,8,NULL,[1.25,2.5]); INSERT INTO catalog.sessions VALUES ('session','{robot}','practice',NULL,NULL,NULL,'Payload',1);")).unwrap();
+            super::super::names::publish(&conn, &c).unwrap();
+            conn.execute_batch("COMMIT").unwrap();
         }
         let snapshot = library.snapshot(&c).unwrap();
         let limits = Limits::default();

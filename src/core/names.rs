@@ -1,0 +1,896 @@
+//! Durable readable names. All writes run inside the catalog writer transaction.
+use super::*;
+use duckdb::{Connection, params};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.name_bindings (kind VARCHAR, scope VARCHAR, entity_id VARCHAR, stable_key VARCHAR, preferred VARCHAR, revision BIGINT); CREATE TABLE catalog.name_aliases (kind VARCHAR, scope VARCHAR, entity_id VARCHAR, name VARCHAR, folded VARCHAR); CREATE TABLE catalog.signal_name_reservations (robot_id VARCHAR, signal_id VARCHAR, name VARCHAR, folded VARCHAR);";
+const METADATA: &[&str] = &[
+    "robot_key",
+    "robot_name",
+    "session_key",
+    "session_name",
+    "source_key",
+    "source_time_us",
+    "source_sequence",
+    "session_time_us",
+];
+pub(crate) const SUFFIXES: &[&str] = &[
+    "",
+    "_origin_field_id",
+    "_origin_source_id",
+    "_origin_sequence",
+    "_origin_time_us",
+    "_origin_session_time_us",
+];
+
+pub fn quote_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+pub fn session_title(
+    kind: &str,
+    match_type: &str,
+    number: &str,
+    name: &str,
+    explicit: bool,
+) -> String {
+    if kind == "match" {
+        format!(
+            "{} {number}",
+            match match_type {
+                "2" => "Qualification",
+                "3" => "Elimination",
+                _ => "Match",
+            }
+        )
+    } else if explicit {
+        name.to_owned()
+    } else {
+        name.strip_suffix(".wpilog").unwrap_or(name).to_owned()
+    }
+}
+pub(crate) fn session_title_sql(conn: &Connection) -> Result<String> {
+    let metadata:i64=conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='practice_metadata'",[],|r|r.get(0))?;
+    let explicit = if metadata == 1 {
+        "EXISTS(SELECT 1 FROM lake.catalog.practice_metadata m WHERE m.session_id=s.id)"
+    } else {
+        "false"
+    };
+    Ok(format!(
+        "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN {explicit} THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END"
+    ))
+}
+fn normalize(value: &str, kind: &str) -> String {
+    let mut name = String::new();
+    for ch in value.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            name.push(ch.to_ascii_lowercase());
+        } else if !name.ends_with('_') {
+            name.push('_');
+        }
+    }
+    let mut name = name.trim_matches('_').to_owned();
+    if name.is_empty() {
+        name = kind.to_owned();
+    }
+    if name.as_bytes()[0].is_ascii_digit() {
+        name = format!("{kind}_{name}");
+    }
+    name
+}
+pub(crate) fn prepared(conn: &Connection) -> Result<bool> {
+    Ok(
+        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
+            r.get::<_, i64>(0)
+        })? == 8,
+    )
+}
+pub(crate) fn require(conn: &Connection) -> Result<()> {
+    if !prepared(conn)? {
+        return Err(Error::new(
+            "names_not_prepared",
+            "Prepare readable names with `hawk-scope names prepare`, then retry",
+        ));
+    }
+    Ok(())
+}
+/// Include retired raw names and active canonical names and all origin columns.
+pub(crate) fn column_reservations(
+    conn: &Connection,
+    robot: &str,
+    exclude: Option<&str>,
+) -> Result<HashSet<String>> {
+    let mut names: HashSet<String> = METADATA.iter().map(|s| s.to_string()).collect();
+    if prepared(conn)? {
+        for name in conn
+            .prepare("SELECT folded FROM catalog.name_aliases WHERE kind='field' AND scope=?")?
+            .query_map([robot], |r| r.get::<_, String>(0))?
+        {
+            let name = name?;
+            for suffix in SUFFIXES {
+                names.insert(format!("{name}{suffix}"));
+            }
+        }
+    }
+    if prepared(conn)? {
+        for row in conn
+            .prepare(
+                "SELECT signal_id,folded FROM catalog.signal_name_reservations WHERE robot_id=?",
+            )?
+            .query_map([robot], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+        {
+            let (signal, name) = row?;
+            if exclude == Some(signal.as_str()) {
+                continue;
+            }
+            for suffix in SUFFIXES {
+                names.insert(format!("{name}{suffix}"));
+            }
+        }
+    }
+    for signal in mappings::read_signals(conn, Some(robot))? {
+        if exclude == Some(signal.id.as_str()) {
+            continue;
+        }
+        for name in std::iter::once(signal.name).chain(signal.aliases) {
+            for suffix in SUFFIXES {
+                names.insert(format!("{name}{suffix}").to_ascii_lowercase());
+            }
+        }
+    }
+    for column in conn
+        .prepare("SELECT column_name FROM catalog.fields WHERE robot_id=?")?
+        .query_map([robot], |r| r.get::<_, String>(0))?
+    {
+        for suffix in SUFFIXES {
+            names.insert(
+                format!(
+                    "{}{suffix}",
+                    column.as_ref().map_err(|e| Error::new("database", e))?
+                )
+                .to_ascii_lowercase(),
+            );
+        }
+    }
+    Ok(names)
+}
+#[derive(Default)]
+struct Allocation {
+    bound: HashSet<(String, String)>,
+    reserved: HashMap<(String, String), HashSet<String>>,
+}
+fn allocate(
+    conn: &Connection,
+    allocations: &mut Allocation,
+    kind: &str,
+    scope: &str,
+    entity: &str,
+    candidates: &[String],
+) -> Result<()> {
+    let identity = (kind.to_owned(), entity.to_owned());
+    if allocations.bound.contains(&identity) {
+        return Ok(());
+    }
+    let namespace = (kind.to_owned(), scope.to_owned());
+    if !allocations.reserved.contains_key(&namespace) {
+        let mut used: HashSet<String> = conn
+            .prepare("SELECT folded FROM catalog.name_aliases WHERE kind=? AND scope=?")?
+            .query_map(params![kind, scope], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        if kind == "field" {
+            used.extend(column_reservations(conn, scope, None)?);
+        }
+        allocations.reserved.insert(namespace.clone(), used);
+    }
+    let used = allocations.reserved.get_mut(&namespace).unwrap();
+    let candidates: Vec<_> = candidates.iter().map(|s| normalize(s, kind)).collect();
+    let available = |name: &str| {
+        if kind == "field" {
+            SUFFIXES
+                .iter()
+                .all(|suffix| !used.contains(&format!("{name}{suffix}")))
+        } else {
+            !used.contains(name)
+        }
+    };
+    let mut chosen = candidates.iter().find(|s| available(s)).cloned();
+    if chosen.is_none() {
+        let base = &candidates[0];
+        let mut i = 2;
+        loop {
+            let candidate = format!("{base}_{i}");
+            if available(&candidate) {
+                chosen = Some(candidate);
+                break;
+            }
+            i += 1;
+        }
+    }
+    let name = chosen.unwrap();
+    conn.execute(
+        "INSERT INTO catalog.name_bindings VALUES (?,?,?,?,?,1)",
+        params![kind, scope, entity, name, name],
+    )?;
+    conn.execute(
+        "INSERT INTO catalog.name_aliases VALUES (?,?,?,?,?)",
+        params![kind, scope, entity, name, name],
+    )?;
+    if kind == "field" {
+        for suffix in SUFFIXES {
+            used.insert(format!("{name}{suffix}"));
+        }
+    } else {
+        used.insert(name);
+    }
+    allocations.bound.insert(identity);
+    Ok(())
+}
+/// Record canonical names as reservations, even if a later mapping edit removes them.
+pub(crate) fn reserve_signals(conn: &Connection) -> Result<()> {
+    if !prepared(conn)? {
+        return Ok(());
+    }
+    let mut reserved: HashSet<(String, String, String)> = conn
+        .prepare("SELECT robot_id,signal_id,folded FROM catalog.signal_name_reservations")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    for signal in mappings::read_signals(conn, None)? {
+        for name in std::iter::once(signal.name).chain(signal.aliases) {
+            let folded = name.to_ascii_lowercase();
+            if reserved.insert((signal.robot_id.clone(), signal.id.clone(), folded.clone())) {
+                conn.execute(
+                    "INSERT INTO catalog.signal_name_reservations VALUES (?,?,?,?)",
+                    params![signal.robot_id, signal.id, name, folded],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Backfill in deterministic catalog order, or allocate just newly published identities.
+pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
+    if !prepared(conn)? {
+        return Ok(());
+    }
+    storage::validate_raw_columns(conn)?;
+    reserve_signals(conn)?;
+    let mut allocations = Allocation {
+        bound: conn
+            .prepare("SELECT kind,entity_id FROM catalog.name_bindings")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?,
+        ..Default::default()
+    };
+    let robots = conn
+        .prepare("SELECT id,name,season,team FROM catalog.robots ORDER BY created_sequence,id")?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i32>(2)?,
+                r.get::<_, Option<i32>>(3)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for (id, name, season, team) in robots {
+        c.check()?;
+        let mut candidates = vec![name.clone(), format!("{name}_{season}")];
+        if let Some(team) = team {
+            candidates.push(format!("{name}_{season}_{team}"));
+        }
+        allocate(conn, &mut allocations, "robot", "", &id, &candidates)?;
+    }
+    let title = session_title_sql(conn)?;
+    let sessions=conn.prepare(&format!("SELECT s.id,s.robot_id,{title},coalesce(s.event,'') FROM catalog.sessions s ORDER BY s.robot_id,s.modified_sequence,s.id"))?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    for (id, robot, title, event) in sessions {
+        c.check()?;
+        allocate(
+            conn,
+            &mut allocations,
+            "session",
+            &robot,
+            &id,
+            &[title.clone(), format!("{event}_{title}")],
+        )?;
+    }
+    let sources=conn.prepare("SELECT s.id,r.session_id,s.original_path,s.decoder,coalesce(p.bus,'') FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id ORDER BY s.robot_id,r.session_id,s.modified_sequence,s.id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    for (id, session, path, decoder, bus) in sources {
+        c.check()?;
+        let filename = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+        let stem = filename.rsplit_once('.').map(|s| s.0).unwrap_or(filename);
+        allocate(
+            conn,
+            &mut allocations,
+            "source",
+            &session,
+            &id,
+            &[stem.to_owned(), format!("{stem}_{decoder}_{bus}")],
+        )?;
+    }
+    let fields=conn.prepare("SELECT f.id,f.robot_id,f.name,n.stable_key,f.declared_type,f.entry_id FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_bindings n ON n.kind='source' AND n.entity_id=f.source_id ORDER BY f.robot_id,o.ordinal,f.id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,i64>(5)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    for (id, robot, path, source, declared, entry) in fields {
+        c.check()?;
+        allocate(
+            conn,
+            &mut allocations,
+            "field",
+            &robot,
+            &id,
+            &[
+                path.clone(),
+                format!("{source}_{path}"),
+                format!("{source}_{path}_{declared}_{entry}"),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate(conn: &Connection) -> Result<()> {
+    if !prepared(conn)? {
+        return Ok(());
+    }
+    let invalid = || {
+        Error::new(
+            "invalid_names",
+            "Readable name bindings are inconsistent; restore a valid backup",
+        )
+    };
+    // Read every relationship in one statement so connection-time validation also
+    // has one snapshot. Avoid planning a correlated subquery for every invariant.
+    let mut statement=conn.prepare("SELECT 'binding' AS row_kind,kind,scope,entity_id,stable_key AS name,preferred AS other,revision FROM catalog.name_bindings
+        UNION ALL SELECT 'alias',kind,scope,entity_id,name,folded,NULL FROM catalog.name_aliases
+        UNION ALL SELECT 'reservation','signal',robot_id,signal_id,name,folded,NULL FROM catalog.signal_name_reservations
+        UNION ALL SELECT 'identity','robot','',id,NULL,NULL,NULL FROM catalog.robots
+        UNION ALL SELECT 'identity','session',robot_id,id,NULL,NULL,NULL FROM catalog.sessions
+        UNION ALL SELECT 'identity','source',r.session_id,s.id,NULL,NULL,NULL FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id
+        UNION ALL SELECT 'identity','field',robot_id,id,NULL,NULL,NULL FROM catalog.fields")?;
+    // (kind, identity) -> (scope, stable key, preferred name).
+    let mut bindings = HashMap::new();
+    // (kind, scope, folded name) -> (identity, exact spelling).
+    let mut aliases = HashMap::new();
+    let mut reservations = HashSet::new();
+    let mut identities = Vec::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let row_kind: String = row.get(0)?;
+        let kind: String = row.get(1)?;
+        let scope: String = row.get(2)?;
+        let entity: String = row.get(3)?;
+        match row_kind.as_str() {
+            "binding" => {
+                let key: String = row.get(4)?;
+                let preferred: String = row.get(5)?;
+                let revision: i64 = row.get(6)?;
+                if !["robot", "session", "source", "field"].contains(&kind.as_str())
+                    || revision < 1
+                    || bindings
+                        .insert((kind, entity), (scope, key, preferred))
+                        .is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+            "alias" => {
+                let name: String = row.get(4)?;
+                let folded: String = row.get(5)?;
+                if name.to_ascii_lowercase() != folded
+                    || aliases
+                        .insert((kind, scope, folded), (entity, name))
+                        .is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+            "reservation" => {
+                let folded: Option<String> = row.get(5)?;
+                if !reservations.insert((scope, folded)) {
+                    return Err(invalid());
+                }
+            }
+            "identity" => identities.push((kind, scope, entity)),
+            _ => unreachable!("row kind is a literal in the validation statement"),
+        }
+    }
+    for ((kind, entity), (scope, key, preferred)) in &bindings {
+        for name in [key, preferred] {
+            if !aliases
+                .get(&(kind.clone(), scope.clone(), name.to_ascii_lowercase()))
+                .is_some_and(|(owner, spelling)| owner == entity && spelling == name)
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    for ((kind, scope, _), (entity, _)) in &aliases {
+        if !bindings
+            .get(&(kind.clone(), entity.clone()))
+            .is_some_and(|b| &b.0 == scope)
+        {
+            return Err(invalid());
+        }
+    }
+    for (kind, scope, entity) in identities {
+        if !bindings.get(&(kind, entity)).is_some_and(|b| b.0 == scope) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Binding {
+    pub kind: String,
+    pub entity_id: String,
+    pub scope: String,
+    pub key: String,
+    pub preferred: String,
+    pub revision: i64,
+    pub aliases: Vec<String>,
+    pub label: String,
+    pub robot_id: String,
+    pub season: Option<i32>,
+    pub team: Option<i32>,
+    pub session_id: Option<String>,
+    pub source_id: Option<String>,
+    pub original_path: Option<String>,
+    pub declared_type: Option<String>,
+    pub logical_type: Option<String>,
+    pub relation: Option<String>,
+    pub legacy_relation: Option<String>,
+    pub legacy_column: Option<String>,
+    pub raw_example: Option<String>,
+    pub full_history_example: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Discovery {
+    pub snapshot_id: String,
+    pub robots: Vec<Binding>,
+    pub sessions: Vec<Binding>,
+    pub sources: Vec<Binding>,
+    pub fields: Vec<Binding>,
+    pub semantics: String,
+}
+impl Library {
+    pub fn prepare_names(&self, c: &Control) -> Result<()> {
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        let conn = self.connect(false, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        if prepared(&conn)? {
+            return validate(&conn);
+        }
+        conn.execute_batch("BEGIN")?;
+        let result = (|| {
+            let version: i64 =
+                conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
+                    r.get(0)
+                })?;
+            if version == 5 {
+                conn.execute_batch(knowledge::SCHEMA)?;
+            }
+            if version < 7 {
+                conn.execute_batch(history::SCHEMA)?;
+            }
+            conn.execute_batch(SCHEMA)?;
+            conn.execute_batch(
+                "UPDATE catalog.library SET schema_version=8,modified_sequence=modified_sequence+1",
+            )?;
+            publish(&conn, c)?;
+            validate(&conn)?;
+            c.check()?;
+            conn.execute_batch("COMMIT")?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = conn.execute_batch("ROLLBACK");
+        }
+        result
+    }
+    pub fn set_query_name(
+        &self,
+        kind: &str,
+        entity: &str,
+        expected_revision: i64,
+        name: &str,
+        c: &Control,
+    ) -> Result<()> {
+        if !["robot", "field"].contains(&kind)
+            || name.is_empty()
+            || name.trim() != name
+            || name.chars().count() > 256
+            || name.chars().any(char::is_control)
+        {
+            return Err(Error::new(
+                "invalid_name",
+                "Choose robot or field and a name of 1–256 characters without surrounding spaces or control characters",
+            ));
+        }
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        let conn = self.connect(false, c)?;
+        let _interrupt = InterruptGuard::start(&conn, c)?;
+        conn.execute_batch("BEGIN")?;
+        require(&conn)?;
+        let table = if kind == "robot" { "robots" } else { "fields" };
+        let found: i64 = conn.query_row(
+            &format!("SELECT count(*) FROM catalog.{table} WHERE id=?"),
+            [entity],
+            |r| r.get(0),
+        )?;
+        if found != 1 {
+            return Err(Error::new(
+                "missing_entity",
+                "Name target no longer exists; refresh discovery",
+            ));
+        }
+        let (scope, revision): (String, i64) = conn.query_row(
+            "SELECT scope,revision FROM catalog.name_bindings WHERE kind=? AND entity_id=?",
+            params![kind, entity],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if revision != expected_revision {
+            return Err(Error::new(
+                "stale_revision",
+                "Name changed; refresh discovery and retry",
+            ));
+        }
+        let folded = name.to_ascii_lowercase();
+        let own:i64=conn.query_row("SELECT count(*) FROM catalog.name_aliases WHERE kind=? AND scope=? AND entity_id=? AND folded=?",params![kind,scope,entity,folded],|r|r.get(0))?;
+        let used: i64 = conn.query_row(
+            "SELECT count(*) FROM catalog.name_aliases WHERE kind=? AND scope=? AND folded=?",
+            params![kind, scope, folded],
+            |r| r.get(0),
+        )?;
+        let reserved = if kind == "field" {
+            column_reservations(&conn, &scope, None)?
+        } else {
+            HashSet::new()
+        };
+        if own == 0
+            && (used > 0
+                || SUFFIXES
+                    .iter()
+                    .any(|suffix| reserved.contains(&format!("{folded}{suffix}"))))
+        {
+            return Err(Error::new(
+                "ambiguous_name",
+                "This name is reserved; choose a different name",
+            ));
+        }
+        if own == 0 {
+            conn.execute(
+                "INSERT INTO catalog.name_aliases VALUES (?,?,?,?,?)",
+                params![kind, scope, entity, name, folded],
+            )?;
+        }
+        // Case-only edits retain the previously published spelling in the aliases list.
+        let preferred:String=conn.query_row("SELECT name FROM catalog.name_aliases WHERE kind=? AND scope=? AND entity_id=? AND folded=?",params![kind,scope,entity,folded],|r|r.get(0))?;
+        conn.execute("UPDATE catalog.name_bindings SET preferred=?,revision=revision+1 WHERE kind=? AND entity_id=?",params![preferred,kind,entity])?;
+        conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        c.check()?;
+        conn.execute_batch("COMMIT")?;
+        Ok(())
+    }
+    pub fn readable_names(&self, robot: Option<&str>, c: &Control) -> Result<Discovery> {
+        self.snapshot(c)?.readable_names(robot, c)
+    }
+}
+impl query::Snapshot {
+    pub fn readable_names(&self, robot: Option<&str>, c: &Control) -> Result<Discovery> {
+        let interrupt = InterruptGuard::start(&self.conn, c)?;
+        let result = (|| {
+            let conn = &self.conn;
+            require(conn)?;
+            c.check()?;
+            validate(conn)?;
+            c.check()?;
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let title = session_title_sql(conn)?;
+            let sql = format!(
+                "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
+            );
+            c.check()?;
+            let bindings = conn
+                .prepare(&sql)?
+                .query_map([], |r| {
+                    Ok(Binding {
+                        kind: r.get(0)?,
+                        entity_id: r.get(1)?,
+                        scope: r.get(2)?,
+                        key: r.get(3)?,
+                        preferred: r.get(4)?,
+                        revision: r.get(5)?,
+                        label: r.get(6)?,
+                        robot_id: r.get(7)?,
+                        season: None,
+                        team: None,
+                        session_id: r.get(8)?,
+                        source_id: r.get(9)?,
+                        original_path: r.get(10)?,
+                        declared_type: r.get(11)?,
+                        logical_type: None,
+                        relation: None,
+                        legacy_relation: None,
+                        legacy_column: None,
+                        aliases: vec![],
+                        raw_example: None,
+                        full_history_example: None,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            c.check()?;
+            let robot_context: HashMap<String, (i32, Option<i32>)> = conn
+                .prepare("SELECT id,season,team FROM catalog.robots")?
+                .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+                .collect::<std::result::Result<_, _>>()?;
+            for mut binding in bindings {
+                c.check()?;
+                if robot.is_some_and(|r| r != binding.robot_id) {
+                    continue;
+                }
+                if let Some((season, team)) = robot_context.get(&binding.robot_id) {
+                    binding.season = Some(*season);
+                    binding.team = *team;
+                }
+                if binding.kind == "robot" {
+                    binding.relation = Some(format!(
+                        "observations.{}",
+                        quote_identifier(&binding.preferred)
+                    ));
+                }
+                binding.aliases=conn.prepare("SELECT name FROM catalog.name_aliases WHERE kind=? AND entity_id=? ORDER BY name")?.query_map(params![binding.kind,binding.entity_id],|r|r.get(0))?.collect::<std::result::Result<Vec<_>,_>>()?;
+                match binding.kind.as_str() {
+                    "robot" => result.robots.push(binding),
+                    "session" => result.sessions.push(binding),
+                    "source" => result.sources.push(binding),
+                    _ => result.fields.push(binding),
+                }
+            }
+            if robot.is_some() && result.robots.is_empty() {
+                return Err(Error::new(
+                    "missing_entity",
+                    "Robot no longer exists; refresh discovery",
+                ));
+            }
+            for field in &mut result.fields {
+                c.check()?;
+                let rb = result
+                    .robots
+                    .iter()
+                    .find(|r| r.entity_id == field.robot_id)
+                    .ok_or_else(|| Error::new("invalid_names", "Missing robot binding"))?;
+                let session = result
+                    .sessions
+                    .iter()
+                    .find(|s| Some(&s.entity_id) == field.session_id.as_ref())
+                    .ok_or_else(|| Error::new("invalid_names", "Missing session binding"))?;
+                let source = result
+                    .sources
+                    .iter()
+                    .find(|s| Some(&s.entity_id) == field.source_id.as_ref())
+                    .ok_or_else(|| Error::new("invalid_names", "Missing source binding"))?;
+                field.logical_type = field
+                    .declared_type
+                    .as_deref()
+                    .map(import::sql_type)
+                    .map(str::to_owned);
+                field.relation = Some(format!("observations.{}", quote_identifier(&rb.preferred)));
+                field.legacy_relation = Some(format!("memory.raw.robot_{}", field.robot_id));
+                field.legacy_column = Some(conn.query_row(
+                    "SELECT column_name FROM catalog.fields WHERE id=?",
+                    [&field.entity_id],
+                    |r| r.get(0),
+                )?);
+                c.check()?;
+                let prefix = format!(
+                    "SELECT source_time_us, {} FROM observations.{} WHERE session_key={} AND source_key={}",
+                    quote_identifier(&field.preferred),
+                    quote_identifier(&rb.preferred),
+                    literal(&session.key),
+                    literal(&source.key)
+                );
+                field.raw_example = Some(format!(
+                    "{prefix} AND {} IS NOT NULL ORDER BY source_sequence",
+                    quote_identifier(&field.preferred)
+                ));
+                field.full_history_example = Some(format!("{prefix} ORDER BY source_sequence"));
+            }
+            Ok(result)
+        })();
+        drop(interrupt);
+        c.check().and(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn readable_discovery_rejects_cancelled_and_expired_controls() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path()).unwrap();
+        let control = Control::new(Duration::from_secs(30));
+        let robot = library
+            .create_robot("Discovery", 2026, None, &control)
+            .unwrap();
+        let snapshot = library.snapshot(&control).unwrap();
+        let expected =
+            serde_json::to_value(snapshot.readable_names(Some(&robot), &control).unwrap()).unwrap();
+        let cancelled = Control::new(Duration::from_secs(30));
+        cancelled.cancel();
+        assert_eq!(
+            snapshot
+                .readable_names(Some(&robot), &cancelled)
+                .unwrap_err()
+                .code,
+            "cancelled"
+        );
+        let expired = Control::new(Duration::ZERO);
+        assert_eq!(
+            snapshot
+                .readable_names(Some(&robot), &expired)
+                .unwrap_err()
+                .code,
+            "timeout"
+        );
+        assert_eq!(
+            serde_json::to_value(snapshot.readable_names(Some(&robot), &control).unwrap()).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn readable_discovery_interrupts_sql_on_cancellation_and_deadline() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path()).unwrap();
+        let control = Control::new(Duration::from_secs(30));
+        let robot = library
+            .create_robot("Interrupt discovery", 2026, None, &control)
+            .unwrap();
+        let expected =
+            serde_json::to_value(library.readable_names(Some(&robot), &control).unwrap()).unwrap();
+        for cancel in [true, false] {
+            let snapshot = library.snapshot(&control).unwrap();
+            // Shadow only the first discovery query with expensive read-only SQL.
+            // No large fixture or telemetry materialization is needed.
+            snapshot.conn.execute_batch("CREATE SCHEMA memory.catalog; CREATE VIEW memory.catalog.library AS SELECT CAST(sum(i)%2+8 AS BIGINT) AS schema_version FROM range(10000000000) t(i); SET search_path='memory.catalog'").unwrap();
+            let operation = Control::new(if cancel {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_millis(50)
+            });
+            let fallback = snapshot.conn.interrupt_handle();
+            let (done, receiver) = std::sync::mpsc::channel();
+            let started = Instant::now();
+            std::thread::scope(|scope| {
+                // Bound the regression test itself if the operation guard is absent.
+                scope.spawn(move || {
+                    if receiver.recv_timeout(Duration::from_secs(2)).is_err() {
+                        fallback.interrupt();
+                    }
+                });
+                if cancel {
+                    let operation = operation.clone();
+                    scope.spawn(move || {
+                        std::thread::sleep(Duration::from_millis(50));
+                        operation.cancel();
+                    });
+                }
+                let result = snapshot.readable_names(Some(&robot), &operation);
+                done.send(()).unwrap();
+                assert_eq!(
+                    result.unwrap_err().code,
+                    if cancel { "cancelled" } else { "timeout" }
+                );
+                assert!(
+                    started.elapsed() < Duration::from_secs(1),
+                    "discovery must interrupt SQL before the test fallback"
+                );
+            });
+            drop(snapshot);
+            assert_eq!(
+                serde_json::to_value(library.readable_names(Some(&robot), &control).unwrap())
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn registry_validation_preserves_relationship_and_reservation_checks() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(8);
+            CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.sessions(id VARCHAR,robot_id VARCHAR);
+            CREATE TABLE catalog.recordings(id VARCHAR,session_id VARCHAR); CREATE TABLE catalog.sources(id VARCHAR,recording_id VARCHAR);
+            CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR);
+            INSERT INTO catalog.robots VALUES('r'); INSERT INTO catalog.sessions VALUES('session','r');
+            INSERT INTO catalog.recordings VALUES('recording','session'); INSERT INTO catalog.sources VALUES('source','recording');
+            INSERT INTO catalog.fields VALUES('field','r');").unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        for (kind, scope, entity, key) in [
+            ("robot", "", "r", "robot"),
+            ("session", "r", "session", "session"),
+            ("source", "session", "source", "source"),
+            ("field", "r", "field", "field"),
+            ("robot", "", "retired", "retired"),
+        ] {
+            conn.execute(
+                "INSERT INTO catalog.name_bindings VALUES(?,?,?,?,?,1)",
+                params![kind, scope, entity, key, key],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO catalog.name_aliases VALUES(?,?,?,?,?)",
+                params![kind, scope, entity, key, key],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("INSERT INTO catalog.name_aliases VALUES('robot','','r','preferred','preferred'); UPDATE catalog.name_bindings SET preferred='preferred' WHERE entity_id='r'; INSERT INTO catalog.signal_name_reservations VALUES('r','removed-signal','speed','speed')").unwrap();
+        validate(&conn).unwrap();
+        for mutation in [
+            "INSERT INTO catalog.name_bindings SELECT * FROM catalog.name_bindings WHERE entity_id='r'",
+            "INSERT INTO catalog.name_aliases SELECT * FROM catalog.name_aliases WHERE entity_id='r'",
+            "UPDATE catalog.name_bindings SET kind='unknown' WHERE entity_id='r'",
+            "UPDATE catalog.name_bindings SET revision=0 WHERE entity_id='r'",
+            "DELETE FROM catalog.name_aliases WHERE name='robot'",
+            "DELETE FROM catalog.name_aliases WHERE name='preferred'",
+            "INSERT INTO catalog.name_aliases VALUES('robot','','missing','orphan','orphan')",
+            "UPDATE catalog.name_aliases SET scope='wrong' WHERE entity_id='r'",
+            "DELETE FROM catalog.name_bindings WHERE entity_id='r'",
+            "UPDATE catalog.sessions SET robot_id='wrong'",
+            "UPDATE catalog.recordings SET session_id='wrong'",
+            "UPDATE catalog.fields SET robot_id='wrong'",
+            "INSERT INTO catalog.signal_name_reservations SELECT * FROM catalog.signal_name_reservations",
+            "UPDATE catalog.name_aliases SET folded='WRONG' WHERE name='robot'",
+        ] {
+            conn.execute_batch("BEGIN").unwrap();
+            conn.execute_batch(mutation).unwrap();
+            assert_eq!(
+                validate(&conn).unwrap_err().code,
+                "invalid_names",
+                "{mutation}"
+            );
+            conn.execute_batch("ROLLBACK").unwrap();
+        }
+        // Removed identities keep their reservations without making the library invalid.
+        validate(&conn).unwrap();
+    }
+
+    #[test]
+    fn normalization_and_display_titles_are_explicit() {
+        for (input, kind, expected) in [
+            ("  Drive///Speed  ", "field", "drive_speed"),
+            ("机器人", "robot", "robot"),
+            ("123 Test", "session", "session_123_test"),
+            ("SELECT", "field", "select"),
+            ("a\"b';--c", "field", "a_b_c"),
+        ] {
+            assert_eq!(normalize(input, kind), expected);
+        }
+        assert_eq!(quote_identifier("a\"b"), "\"a\"\"b\"");
+        assert_eq!(
+            session_title("match", "2", "48", "ignored", false),
+            "Qualification 48"
+        );
+        assert_eq!(
+            session_title("match", "3", "2", "ignored", false),
+            "Elimination 2"
+        );
+        assert_eq!(
+            session_title("match", "0", "4", "ignored", false),
+            "Match 4"
+        );
+        assert_eq!(
+            session_title("practice", "", "", "test.wpilog", false),
+            "test"
+        );
+        assert_eq!(
+            session_title("practice", "", "", "test.wpilog", true),
+            "test.wpilog"
+        );
+    }
+}

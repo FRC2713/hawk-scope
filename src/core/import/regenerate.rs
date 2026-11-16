@@ -33,12 +33,12 @@ fn compatible(conn: &duckdb::Connection, state: &Source) -> Result<bool> {
         r.get(0)
     })?;
     let hoot = state.decoder == HOOT_DECODER;
-    if ![5, 6, 7].contains(&schema)
+    if ![5, 6, 7, 8].contains(&schema)
         || !(hoot && state.format == 19 || state.decoder == DECODER && state.format == 256)
     {
         return Err(Error::new(
             "incompatible_source",
-            "Regeneration requires catalog schema 5, 6 or 7 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
+            "Regeneration requires catalog schema 5, 6, 7 or 8 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
         ));
     }
     if state.robot.len() != 32 || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {

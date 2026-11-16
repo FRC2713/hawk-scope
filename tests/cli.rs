@@ -1536,3 +1536,146 @@ fn history_cli_failed_start_retains_sql_and_retry_does_not_run() {
     assert_eq!(page.records[0].outcome, "not_run");
     assert!(page.records[0].snapshot_id.is_none());
 }
+
+#[test]
+fn cli_readable_discovery_executes_emitted_sql_and_retains_aliases() {
+    use common::interpretation_fixture as fixture;
+    use hawk_scope::core::{Library, import::ImportDestination};
+    let directory = tempfile::tempdir().unwrap();
+    let library = Library::open(directory.path().join("library")).unwrap();
+    let robot = library
+        .create_robot("Tracer", 2026, None, &fixture::control())
+        .unwrap();
+    let path = directory.path().join("trace.wpilog");
+    fixture::session_a(&path);
+    fixture::import(
+        &library,
+        &path,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Exact session".into(),
+        },
+    );
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(&library.root)
+            .args(["--timeout-seconds", "30"])
+            .args(args)
+            .output()
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+        assert!(output.status.success(), "{json}");
+        json
+    };
+    let prepared = run(&["names", "prepare"]);
+    assert_eq!(prepared["data"]["status"], "prepared");
+    let discovery = run(&["names", "discover", "--robot", &robot]);
+    let fields = discovery["data"]["fields"].as_array().unwrap();
+    let field = fields.iter().find(|f| f["original_path"] == "x").unwrap();
+    let sql = field["raw_example"].as_str().unwrap();
+    assert!(sql.contains("observations.\"tracer\""));
+    assert!(sql.contains("session_key='exact_session'"));
+    assert!(sql.contains("source_key='trace'"));
+    for forbidden in [&robot, "SELECT *", "_hs_", "raw.robot_"] {
+        assert!(!sql.contains(forbidden));
+    }
+    let result = run(&["query", "--sql", sql]);
+    assert_eq!(
+        result["data"]["rows"],
+        serde_json::json!([["10", "9007199254740993"], ["10", "42"], ["3", "5"]])
+    );
+    let full = run(&[
+        "query",
+        "--sql",
+        field["full_history_example"].as_str().unwrap(),
+    ]);
+    assert_eq!(full["data"]["rows"].as_array().unwrap().len(), 6);
+    run(&[
+        "names",
+        "edit",
+        "robot",
+        "--id",
+        &robot,
+        "--expected-revision",
+        "1",
+        "--name",
+        "select ' robot",
+    ]);
+    run(&[
+        "names",
+        "edit",
+        "field",
+        "--id",
+        field["entity_id"].as_str().unwrap(),
+        "--expected-revision",
+        "1",
+        "--name",
+        "x \" raw",
+    ]);
+    let after = run(&["names", "discover", "--robot", &robot]);
+    let renamed = after["data"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["entity_id"] == field["entity_id"])
+        .unwrap();
+    assert_eq!(
+        run(&["query", "--sql", renamed["raw_example"].as_str().unwrap()])["data"]["rows"],
+        result["data"]["rows"]
+    );
+    assert_eq!(
+        run(&["query", "--sql", sql])["data"]["rows"],
+        result["data"]["rows"]
+    );
+}
+
+#[test]
+fn cli_readable_competing_writers_allocate_unique_names() {
+    use std::process::Stdio;
+    let (_dir, library, _) = common::setup();
+    let children = (0..2)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+                .arg("--library")
+                .arg(&library.root)
+                .args([
+                    "--timeout-seconds",
+                    "30",
+                    "robot",
+                    "create",
+                    "--name",
+                    "Competing",
+                    "--season",
+                    "2026",
+                ])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let names = library
+        .readable_names(None, &common::interpretation_fixture::control())
+        .unwrap();
+    let keys = names
+        .robots
+        .iter()
+        .filter(|r| r.label == "Competing")
+        .map(|r| r.key.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(
+        keys,
+        std::collections::HashSet::from(["competing", "competing_2026"])
+    );
+}

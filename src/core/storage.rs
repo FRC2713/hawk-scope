@@ -264,14 +264,14 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7])
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8])
         {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8]}),
             );
             return Err(error);
         }
@@ -294,6 +294,7 @@ impl Library {
         validate_session_references(conn)?;
         super::alignment::validate(conn)?;
         super::mappings::validate_mappings(conn)?;
+        super::names::validate(conn)?;
         Ok(())
     }
     pub fn initialize(&self, c: &Control) -> Result<()> {
@@ -362,9 +363,10 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,7,?)",
+                "INSERT INTO catalog.library VALUES (?,8,?)",
                 params![library_id, modified_sequence],
             )?;
+            conn.execute_batch(super::names::SCHEMA)?;
             conn.execute_batch("COMMIT")?;
         }
         Ok(conn)
@@ -385,15 +387,15 @@ impl Library {
                 "Robot requires a name, season (1900–9999), and optional positive team",
             ));
         }
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        c.check()?;
         let existing = self.root.join("catalog.sqlite").exists();
         let conn = if existing {
             Some(self.connect(false, c)?)
         } else {
             None
         };
-        let _life = self.lifecycle(c)?;
-        let _writer = self.writer(c)?;
-        c.check()?;
         let conn = match conn {
             Some(conn) => conn,
             None => self.initialize_catalog(c, false, &id(), 0)?,
@@ -406,7 +408,10 @@ impl Library {
             "INSERT INTO catalog.robots SELECT ?,?,?,?,modified_sequence,1 FROM catalog.library",
             params![robot, name.trim(), season, team],
         )?;
-        conn.execute_batch(&format!("{}; COMMIT;", create_payload_table_sql(&robot)))?;
+        conn.execute_batch(&create_payload_table_sql(&robot))?;
+        super::names::publish(&conn, c)?;
+        c.check()?;
+        conn.execute_batch("COMMIT")?;
         Ok(robot)
     }
     /// Change only analyst-owned practice metadata in one publication transaction.
@@ -888,6 +893,7 @@ mod tests {
             conn.execute_batch("DROP TABLE catalog.practice_metadata")
                 .unwrap();
             conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)",[&robot]).unwrap();
+            super::super::names::publish(&conn, &c).unwrap();
         }
         let reopened = Library::open(dir.path()).unwrap();
         let sessions = reopened.discover("sessions", None, &c).unwrap();

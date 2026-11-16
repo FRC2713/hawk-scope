@@ -51,7 +51,7 @@ pub fn field_evidence(metadata: &str) -> Result<FieldEvidence> {
     })
 }
 pub(crate) fn quote_name(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
+    super::names::quote_identifier(name)
 }
 pub(crate) fn read_signals(conn: &Connection, robot: Option<&str>) -> Result<Vec<Signal>> {
     let filter = robot
@@ -293,6 +293,28 @@ impl Library {
         }
         let signals = read_signals(&conn, Some(robot))?;
         validate_input(&conn, robot, input, existing.map(|v| v.0), &signals)?;
+        let reserved = super::names::column_reservations(&conn, robot, existing.map(|v| v.0))?;
+        let retained: HashSet<String> = signals
+            .iter()
+            .filter(|signal| existing.is_some_and(|(id, _)| id == signal.id))
+            .flat_map(|signal| std::iter::once(&signal.name).chain(&signal.aliases))
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        for name in std::iter::once(&input.name).chain(&input.aliases) {
+            // Existing canonical aliases predate public metadata; preserve them.
+            if retained.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
+            if super::names::SUFFIXES
+                .iter()
+                .any(|suffix| reserved.contains(&format!("{name}{suffix}").to_ascii_lowercase()))
+            {
+                return Err(Error::new(
+                    "ambiguous_name",
+                    "A name or its origin column is reserved; choose a different name",
+                ));
+            }
+        }
         let signal = existing.map(|v| v.0.to_owned()).unwrap_or_else(id);
         let revision = existing.map(|v| v.1 + 1).unwrap_or(1);
         if existing.is_some() {
@@ -314,6 +336,7 @@ impl Library {
                 params![signal, name],
             )?;
         }
+        super::names::reserve_signals(&conn)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         c.check()?;
         conn.execute_batch("COMMIT")?;

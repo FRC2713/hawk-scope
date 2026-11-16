@@ -15,6 +15,7 @@ pub mod knowledge;
 pub mod locking;
 pub mod maintenance;
 pub mod mappings;
+pub mod names;
 pub mod query;
 pub mod storage;
 pub use storage::Library;

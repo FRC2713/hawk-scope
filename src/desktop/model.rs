@@ -30,22 +30,15 @@ pub struct Session {
 }
 impl Session {
     pub fn title(&self) -> String {
-        if self.kind == "match" {
-            let kind = match self.match_type.as_str() {
-                "2" => "Qualification",
-                "3" => "Elimination",
-                _ => "Match",
-            };
-            format!("{kind} {}", self.number)
-        } else if self.explicit_name {
-            self.name.clone()
-        } else {
-            self.name
-                .strip_suffix(".wpilog")
-                .unwrap_or(&self.name)
-                .to_owned()
-        }
+        crate::core::names::session_title(
+            &self.kind,
+            &self.match_type,
+            &self.number,
+            &self.name,
+            self.explicit_name,
+        )
     }
+
     pub fn group(&self) -> &str {
         if self.kind == "match" {
             &self.event

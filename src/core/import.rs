@@ -220,7 +220,7 @@ fn metadata_topic(name: &str) -> Option<&str> {
     .iter()
     .find_map(|prefix| name.strip_prefix(prefix))
 }
-fn sql_type(t: &str) -> &'static str {
+pub(crate) fn sql_type(t: &str) -> &'static str {
     match t {
         "boolean" => "BOOLEAN",
         "int64" => "BIGINT",
@@ -921,6 +921,7 @@ impl Library {
                 completed: fields.len() as u64,
                 total: fields.len() as u64,
             })?;
+            super::names::publish(conn, c)?;
             #[cfg(test)]
             tests::run_publication_probe(conn, c)?;
             write_telemetry(
