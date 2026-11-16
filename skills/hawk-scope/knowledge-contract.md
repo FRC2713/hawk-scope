@@ -22,6 +22,11 @@ interruption or unparseable response is uncertain: inspect the operation identit
 Missing operation means no committed operation was observed, not proof an active
 writer has finished. Once that writer has finished, identical input may be retried
 with the same identity. Never change input under an existing operation identity.
+The helper binds each submitted operation's input in the same evidence directory before dispatch.
+Keep that evidence directory for retries; after correcting rejected input, assign
+a fresh operation ID. A local refusal means no CLI operation was dispatched.
+This local guard covers identities submitted through this helper version; it does
+not reconstruct bindings from older helpers or other evidence directories.
 On `stale_revision`, inspect both current record and retained request, explain the
 conflict, then deliberately reconcile with a fresh operation ID and current revision.
 Never blind-retry, overwrite, or report a rejected/uncertain request as saved.
@@ -46,7 +51,7 @@ Requests are JSON, at most 1 MiB. Unknown fields fail. Create omits `id` and
       "kind": "user_statement",
       "excerpt": "For this robot, speed is measured at the wheel.",
       "attribution": "User, current conversation",
-      "captured_at": "2026-11-15T12:00:00Z",
+      "captured_at": "<actual UTC capture time in RFC 3339 format>",
       "limits": "Definition only; not a calibration test.",
       "reference": null,
       "telemetry": null
@@ -71,6 +76,26 @@ values, nulls, encodings, duplicate column labels and row order. Mark selected r
 as `is_excerpt: true`; never imply completeness or a reproducible historical rerun.
 Capture contributing identities separately for aggregates. Never execute saved SQL
 on recall. Historical evidence is not newly verified telemetry.
+
+For new evidence, obtain the current UTC time from the system clock, for example
+`python -c "from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())"`.
+Use that actual capture time; never copy an example date or a prior note's time.
+Preserve timestamps of retained historical evidence. For a new user confirmation,
+use the actual attestation time if supplied, otherwise the current capture time;
+do not infer an earlier `confirmed_at` from the original note or fixture dates.
+
+Match each claim to evidence that actually bears on it. Clock alignment describes
+timing, and a signal registry describes naming/equivalence; neither establishes
+wheel-speed sensor calibration. An inferred user definition saying calibration
+is unverified remains an attributed claim, not independently measured proof that
+no calibration exists. Say what the retained evidence establishes and what remains
+unknown; unrelated metadata is not a second corroborating source.
+Empty metadata, null provenance headers or missing catalog entries only establish
+absence in those inspected fields. They do not prove that no calibration data
+exists elsewhere in the library or that a physical calibration never occurred.
+For example: "The retained user definition says wheel measurement; calibration
+is unverified in that source. This is an inferred statement, not a calibration
+test." Do not upgrade this to "two independent sources confirm no calibration."
 
 New conclusions remain `inferred` unless the user explicitly confirms the resulting
 claim and scope. `confirmed` requires `confirmation` with `statement` (actual user

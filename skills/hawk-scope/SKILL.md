@@ -17,8 +17,13 @@ Choose the requested action before following the analysis steps below:
   for the answer/report. Skip the new-analysis query step below. The historical
   count is known only from retained earlier evidence, not from a new baseline.
 - **Recall or refine knowledge:** use scoped knowledge search/get and the existing
-  update workflow. Recalled claims do not require a telemetry query; new telemetry
-  claims do require current executed evidence.
+  update workflow in [knowledge-contract.md](knowledge-contract.md). Verify setup,
+  discover the robot identity/season, then search/get applicable notes. Answer the
+  recalled claim with its attribution, status and limits; for refinement, update
+  the matching note with the supplied attestation. Stop there. Do not continue
+  through the telemetry-analysis catalog/query/save steps below unless the user
+  also requests new telemetry analysis. Missing calibration evidence means it is
+  not established by the retained sources, not that no calibration exists.
 - **Answer a new telemetry question:** follow the analysis steps below.
 
 1. Verify a working Python 3.11+ interpreter as described in setup.md, then confirm

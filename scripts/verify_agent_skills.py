@@ -45,10 +45,37 @@ def fixture(path, name, rows):
 
 
 def check_package(path):
+    path = path.resolve(strict=True)
     manifest = json.loads((path / 'package-manifest.json').read_text(encoding='utf-8'))
-    for name, expected in manifest['files'].items():
+    files = manifest.get('files')
+    if not isinstance(files, dict) or not files:
+        raise ValueError('Package manifest must contain files')
+    actual = set()
+    for item in path.rglob('*'):
+        if item.is_symlink() or (hasattr(item, 'is_junction') and item.is_junction()):
+            raise ValueError(f'Package links are not permitted: {item}')
+        if item.is_file() and item != path / 'package-manifest.json':
+            actual.add(item.relative_to(path).as_posix())
+    if actual != set(files):
+        raise ValueError('Package file membership mismatch')
+    if 'platform' in manifest:
+        executable = 'hawk-scope.exe' if manifest['platform'] == 'windows_amd64' else 'hawk-scope'
+        required = {executable, *(f"runtime/{manifest['platform']}/{name}" for name in
+                    ('manifest.json', 'ducklake.duckdb_extension', 'sqlite_scanner.duckdb_extension'))}
+        if manifest['platform'] == 'windows_amd64':
+            required.update(('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'))
+    else:
+        required = {'hawk-scope/' + name for name in ('SKILL.md', 'query-contract.md',
+            'setup.md', 'import-contract.md', 'history-contract.md', 'knowledge-contract.md',
+            'report-contract.md', 'scripts/run_query.py',
+            'scripts/run_import.py', 'scripts/run_history.py', 'scripts/run_knowledge.py',
+            'scripts/write_report.py')}
+    if not required <= set(files):
+        raise ValueError(f'Package missing essential resources: {sorted(required - set(files))}')
+    for name, expected in files.items():
         candidate = (path / name).resolve()
-        if path not in candidate.parents or digest(candidate) != expected:
+        if ('\\' in name or Path(name).is_absolute() or '..' in Path(name).parts
+                or path not in candidate.parents or digest(candidate) != expected):
             raise ValueError(f'Package hash mismatch: {name}')
     return manifest
 

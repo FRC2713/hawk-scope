@@ -55,7 +55,15 @@ and decimals encoded as decimal strings must stay exact (for example,
 `9007199254740993`); never pass them through floating point. JSON null is absence,
 not zero. Preserve arrays, base64 blobs and nonfinite float encodings.
 
-Raw rows represent observations. Analytical values can be carried. Include the
+Raw rows represent observations. Include the
+full scoped observation sequence when explaining raw history or raw versus
+interpreted values, including rows where the selected raw field is NULL. A NULL
+means no new value for that field on that row; do not drop it with `IS NOT NULL`
+and then call the result the entire history. If the question explicitly asks for
+non-null samples, disclose that filter and describe only that subset. Successful
+query completion means complete for its SQL, not complete for a broader question.
+
+Analytical values can be carried. Include the
 actual origin field/source/sequence/source time/session time from discovered origin
 columns, not the current event's identity as an invented origin. Local carry is
 bounded by robot/session/recording/source/continuity segment. Keep equal-time

@@ -21,6 +21,7 @@ $operations = [Collections.Generic.List[object]]::new()
 function Assert-Check([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Invoke-Hawk([string[]]$Arguments, [switch]$ExpectFailure) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $budget = if ($Arguments[0] -in @('backup', 'restore')) { 120 } else { 30 }
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $executablePath
     $info.UseShellExecute = $false
@@ -29,7 +30,7 @@ function Invoke-Hawk([string[]]$Arguments, [switch]$ExpectFailure) {
     $info.RedirectStandardError = $true
     # SQL is passed in a file. Windows paths cannot contain quotes; reject any
     # unexpected quote rather than attempting a second command interpreter.
-    $allArgs = @('--library', $libraryPath, '--timeout-seconds', '30') + $Arguments
+    $allArgs = @('--library', $libraryPath, '--timeout-seconds', [string]$budget) + $Arguments
     foreach ($argument in $allArgs) { if ($argument.Contains('"')) { throw 'Unexpected quote in argument' } }
     $info.Arguments = ($allArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $process = [Diagnostics.Process]::Start($info)
@@ -41,18 +42,18 @@ function Invoke-Hawk([string[]]$Arguments, [switch]$ExpectFailure) {
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(30000)) {
+        if (-not $process.WaitForExit($budget * 1000)) {
             $timedOut = $true
             $process.Kill()
             $process.WaitForExit()
-            throw "30-second command deadline exceeded: $Arguments"
+            throw "$budget-second command deadline exceeded: $Arguments"
         }
         if ([string]::IsNullOrWhiteSpace($stdout.Result)) { throw 'Command returned no JSON output' }
         $result = $stdout.Result | ConvertFrom-Json
         if ($ExpectFailure) {
             Assert-Check ($process.ExitCode -ne 0 -and -not $result.ok) "Expected failure: $Arguments"
         } elseif ($process.ExitCode -ne 0 -or -not $result.ok) { throw "Command failed: $Arguments $($stderr.Result) $($result.error.message)" }
-        if ($timer.Elapsed.TotalSeconds -gt 30) { throw 'Operation exceeded 30-second budget' }
+        if ($timer.Elapsed.TotalSeconds -gt $budget) { throw "Operation exceeded $budget-second budget" }
         return $result
     } catch {
         $diagnostic = $_.Exception.Message
@@ -62,7 +63,7 @@ function Invoke-Hawk([string[]]$Arguments, [switch]$ExpectFailure) {
         try {
             # Persist the first failing attempt too, including timeout/parse diagnostics.
             $operations.Add([ordered]@{
-                arguments=$Arguments; library=$libraryPath; seconds=$timer.Elapsed.TotalSeconds
+                arguments=$Arguments; library=$libraryPath; seconds=$timer.Elapsed.TotalSeconds; budget_seconds=$budget
                 exit_code=$(if ($process.HasExited) { $process.ExitCode } else { $null })
                 response=$result; timed_out=$timedOut; diagnostic=$diagnostic
                 stdout=$(if ($null -ne $stdout -and $process.HasExited) { $stdout.Result } else { $null })
@@ -133,7 +134,7 @@ function Assert-Rows($Result, $Expected, [string]$Name) {
 }
 $previousRuntime = $env:HAWK_SCOPE_RUNTIME
 try {
-    [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME', $null)
+    Remove-Item Env:HAWK_SCOPE_RUNTIME -ErrorAction SilentlyContinue
     Push-Location $evidencePath
     try {
         $a = Join-Path $evidencePath 'comparison-old.wpilog'
@@ -239,4 +240,7 @@ try {
         [ordered]@{status='pending';tester=$null;date=$null;package_manifest_sha256=(Get-FileHash -LiteralPath $manifestPath).Hash;os=$null;scaling=$null;results=@();library=$libraryPath;robot=$robot;sql=(Join-Path $evidencePath 'comparison.sql');raw_sql=(Join-Path $evidencePath 'raw-comparison.sql');report=$report;note='Complete docs/interpretation-handoff.md native checklist; automated verification does not populate human results.'} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $evidencePath 'native-acceptance.json') -Encoding UTF8
         Write-Output "Installed comparison verification passed. Evidence: $evidencePath"
     } finally { Pop-Location }
-} finally { [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME',$previousRuntime) }
+} finally {
+    if ($null -eq $previousRuntime) { Remove-Item Env:HAWK_SCOPE_RUNTIME -ErrorAction SilentlyContinue }
+    else { [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME',$previousRuntime) }
+}

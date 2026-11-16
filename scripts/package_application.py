@@ -11,8 +11,12 @@ import platform
 import shutil
 import subprocess
 from pathlib import Path
+from package_agent_skills import source_state
 
 ROOT = Path(__file__).resolve().parents[1]
+VERIFICATION_SCRIPTS = ('package_agent_skills.py', 'verify_agent_skills.py',
+    'verify_agent_journeys.py', 'verify_reports.py', 'verify_knowledge.py',
+    'verify_knowledge_viewer.py', 'verify_release.py', 'verify_release_recovery.py')
 PLATFORMS = {
     ("Windows", "AMD64"): "windows_amd64",
     ("Linux", "x86_64"): "linux_amd64",
@@ -43,11 +47,15 @@ def main():
     parser.add_argument("--binary", type=Path, required=True, help="Built hawk-scope executable")
     parser.add_argument("--output", type=Path, required=True, help="New application directory")
     parser.add_argument("--crt-dir", type=Path, help="Windows x64 Microsoft.VC143.CRT directory")
+    parser.add_argument('--build-evidence', type=Path, help='Build record identifying this executable (separate from packaging source)')
     args = parser.parse_args()
     target = PLATFORMS.get((platform.system(), platform.machine()))
     if target is None:
         raise RuntimeError(f"Unsupported package host: {platform.system()} {platform.machine()}")
     binary = args.binary.resolve(strict=True)
+    build = json.loads(args.build_evidence.read_text(encoding='utf-8')) if args.build_evidence else None
+    if build is not None and build.get('executable_sha256') != digest(binary):
+        raise ValueError('Build evidence executable hash mismatch')
     runtime = ROOT / "runtime" / target
     manifest = json.loads((runtime / "manifest.json").read_text())
     if manifest["platform"] != target:
@@ -78,9 +86,15 @@ def main():
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
         shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
     (output / "docs").mkdir()
-    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md"]:
+    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md", "release-handoff.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
     (output / "verification").mkdir()
+    (output / 'verification/scripts').mkdir()
+    for name in VERIFICATION_SCRIPTS:
+        shutil.copy2(ROOT / 'scripts' / name, output / 'verification/scripts' / name)
+    (output / 'verification/tests/fixtures').mkdir(parents=True)
+    shutil.copy2(ROOT / 'tests/fixtures/comparison-expected.json',
+                 output / 'verification/tests/fixtures/comparison-expected.json')
     shutil.copy2(ROOT / "tests/fixtures/synthetic-two-double.hoot", output / "verification/synthetic-two-double.hoot")
     shutil.copy2(ROOT / "tests/fixtures/comparison-expected.json", output / "verification/comparison-expected.json")
     if platform.system() == "Windows":
@@ -90,6 +104,8 @@ def main():
              for path in sorted(output.rglob("*")) if path.is_file()}
     (output / "package-manifest.json").write_text(json.dumps({
         "platform": target,
+        "build_evidence": build,
+        "packaging_source_state": source_state(),
         "packaging_source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "packaging_source_modified": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
         "files": files,

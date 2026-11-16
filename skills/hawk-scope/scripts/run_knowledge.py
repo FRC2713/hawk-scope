@@ -1,5 +1,6 @@
 """Knowledge CLI runner: fsync complete mutation input before dispatch; never blind-retry."""
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -33,6 +34,30 @@ def durable(path, value):
         output.write('\n')
         output.flush()
         os.fsync(output.fileno())
+
+
+def bind_operation(evidence, library, action, request):
+    """Bind each submitted operation atomically within this evidence directory."""
+    identity = request['operation_id']
+    library_key = os.path.normcase(str(library))
+    binding = dict(library=library_key, action=action, request=request)
+    key = hashlib.sha256(json.dumps([library_key, identity]).encode()).hexdigest()
+    bindings = evidence / '.knowledge-operations'
+    bindings.mkdir(exist_ok=True)
+    path = bindings / (key + '.json')
+    def check_binding():
+        retained = json.loads(path.read_text(encoding='utf-8'))
+        # JSON booleans and numbers are different inputs, unlike Python's True == 1.
+        if json.dumps(retained, sort_keys=True) != json.dumps(binding, sort_keys=True):
+            raise ValueError('Operation input changed. Use a new operation_id for corrected input; retain earlier attempts.')
+    if path.exists():
+        check_binding()
+        return
+    try:
+        durable(path, binding)
+    except FileExistsError:
+        # An incomplete concurrent write fails closed; it cannot authorize dispatch.
+        check_binding()
 
 
 def run(args):
@@ -72,6 +97,13 @@ def run(args):
         if args.all: command += ['--all']
     record = dict(command=command, request=request, outcome='uncertain' if mutation else 'error', response=None, stdout='', stderr='', exit_code=None)
     durable(attempt / 'dispatch.json', record)
+    if mutation:
+        try:
+            bind_operation(evidence, library, args.command, request)
+        except (OSError, ValueError, IndexError) as error:
+            record.update(outcome='rejected', dispatched=False, diagnostic=str(error))
+            durable(attempt / 'response.json', record)
+            return record, attempt
     env = os.environ.copy()
     env.pop('HAWK_SCOPE_RUNTIME', None)
     try:

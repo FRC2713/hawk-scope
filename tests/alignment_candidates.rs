@@ -8,6 +8,74 @@ fn rows(lib: &Library, sql: &str) -> Vec<Vec<Value>> {
         .rows
 }
 #[test]
+fn singleton_series_remain_visible_when_aligned() {
+    let (dir, lib, robot) = common::setup();
+    let reference_path = dir.path().join("single-reference.wpilog");
+    let target_path = dir.path().join("single-target.wpilog");
+    for (path, time) in [(&reference_path, 10), (&target_path, 110)] {
+        base::write(
+            path,
+            &[("speed", "int64")],
+            &[(1, time, 42i64.to_le_bytes().to_vec())],
+        );
+    }
+    let reference = base::import(
+        &lib,
+        &reference_path,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Singleton".into(),
+        },
+    );
+    let session = rows(&lib, "SELECT id FROM catalog.sessions")[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let target = base::import(
+        &lib,
+        &target_path,
+        &robot,
+        ImportDestination::AttachSession {
+            session_id: session.clone(),
+        },
+    );
+    let report = lib
+        .preview_alignment_candidate(
+            &CandidateRequest {
+                session,
+                source: target.clone(),
+                segment: 0,
+                field: base::field(&lib, &target, "speed")[2..].into(),
+                reference_source: reference.clone(),
+                reference_segment: 0,
+                reference_field: base::field(&lib, &reference, "speed")[2..].into(),
+                proposal: Proposal::ManualOffset { offset_us: -100 },
+            },
+            &base::control(),
+        )
+        .unwrap();
+    assert_eq!(report.offset_us, -100);
+    // Both plots have visible reference/target marks; coincident marks have
+    // different radii so the smaller target does not conceal the reference.
+    assert_eq!(report.html.matches("<circle ").count(), 4);
+    assert_eq!(report.html.matches("r=\"6\" fill=\"#1264a3\"").count(), 2);
+    assert_eq!(report.html.matches("r=\"3\" fill=\"#cc5500\"").count(), 2);
+    assert!(
+        report
+            .html
+            .contains("<td>Reference</td><td>0</td><td>10</td><td>10</td><td>10</td><td>42</td>")
+    );
+    assert!(
+        report.html.contains(
+            "<td>Target</td><td>0</td><td>110</td><td>Unknown</td><td>10</td><td>42</td>"
+        )
+    );
+    std::fs::write("target/alignment-singleton-review.html", &report.html).unwrap();
+    lib.apply_alignment_candidate(&report.html, &report.digest, &base::control())
+        .unwrap();
+}
+
+#[test]
 fn preview_apply_exact_rows_and_snapshot() {
     let (dir, lib, robot) = common::setup();
     let a = dir.path().join("reference.wpilog");

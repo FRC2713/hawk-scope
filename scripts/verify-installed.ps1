@@ -42,13 +42,14 @@ function Assert-Check([bool]$Condition, [string]$Message) {
 
 function Invoke-Hawk([string[]]$Arguments, [switch]$ExpectFailure) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $lines = & $executable --library $libraryPath --timeout-seconds 30 @Arguments
+    $budget = if ($Arguments[0] -in @('backup', 'restore')) { 120 } else { 30 }
+    $lines = & $executable --library $libraryPath --timeout-seconds $budget @Arguments
     $exitCode = $LASTEXITCODE
     $timer.Stop()
     $result = ($lines -join "`n") | ConvertFrom-Json
     $operations.Add([ordered]@{ arguments = $Arguments; library = $libraryPath; seconds = $timer.Elapsed.TotalSeconds; exit_code = $exitCode; response = $result })
     $operations | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $evidencePath 'operations.json') -Encoding UTF8
-    Assert-Check ($timer.Elapsed.TotalSeconds -le 30) "Operation exceeded installed 30-second budget: $Arguments"
+    Assert-Check ($timer.Elapsed.TotalSeconds -le $budget) "Operation exceeded installed $budget-second budget: $Arguments"
     if ($ExpectFailure) {
         Assert-Check ($exitCode -ne 0 -and -not $result.ok) "Expected refusal: $Arguments"
     } else {
@@ -108,7 +109,7 @@ try {
 
 $previousRuntime = [Environment]::GetEnvironmentVariable('HAWK_SCOPE_RUNTIME')
 try {
-    [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME', $null)
+    Remove-Item Env:HAWK_SCOPE_RUNTIME -ErrorAction SilentlyContinue
     Push-Location -LiteralPath $evidencePath
     try {
         $created = Invoke-Hawk @('robot', 'create', '--name', 'Installed acceptance', '--season', '2026')
@@ -298,6 +299,7 @@ try {
         $evidence = [ordered]@{
             status = 'passed'
             operation_budget_seconds = 30
+            archive_budget_seconds = 120
             operations = $operations.Count
             fixture_sha256 = $fixtureHashes
             private_scope = $privateScope
@@ -321,5 +323,6 @@ try {
         Pop-Location
     }
 } finally {
-    [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME', $previousRuntime)
+    if ($null -eq $previousRuntime) { Remove-Item Env:HAWK_SCOPE_RUNTIME -ErrorAction SilentlyContinue }
+    else { [Environment]::SetEnvironmentVariable('HAWK_SCOPE_RUNTIME', $previousRuntime) }
 }

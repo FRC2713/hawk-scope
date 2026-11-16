@@ -435,8 +435,17 @@ fn render(candidate: &Candidate) -> Result<CandidateReport> {
                             200.0 - 180.0 * (p.1 - miny) / (maxy - miny).max(1.0)
                         )
                     })
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                    .collect::<Vec<_>>();
+                // A one-point polyline has no visible stroke. Different marker sizes
+                // keep both series visible when the proposed placement coincides.
+                if let [point] = coords.as_slice() {
+                    let (x, y) = point.split_once(',').expect("formatted coordinate pair");
+                    let radius = if id == 0 { 6 } else { 3 };
+                    html.push_str(&format!(
+                        "<circle cx=\"{x}\" cy=\"{y}\" r=\"{radius}\" fill=\"{color}\"/>"
+                    ));
+                }
+                let coords = coords.join(" ");
                 html.push_str(&format!(
                     "<polyline stroke=\"{color}\" points=\"{coords}\"/>"
                 ));

@@ -218,6 +218,60 @@ class WorkflowRunners(unittest.TestCase):
 knowledge_runner = module('knowledge_runner', 'skills/hawk-scope/scripts/run_knowledge.py')
 
 class KnowledgeRunner(unittest.TestCase):
+    def test_changed_operation_input_is_retained_but_never_dispatched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); cli=root/'cli'; cli.touch()
+            library=root/'library'; library.mkdir(); (library/'catalog.sqlite').touch()
+            request=root/'request.json'; payload={'operation_id':'stable','note':{'claim':'original'}}
+            request.write_text(json.dumps(payload))
+            evidence=root/'evidence'
+            args=knowledge_runner.parser().parse_args(['--cli',str(cli),'--library',str(library),'--evidence',str(evidence),'create','--request',str(request)])
+            rejection=subprocess.CompletedProcess([],1,'{"api_version":1,"ok":false,"error":{"code":"invalid_arguments"}}','')
+            with patch.object(knowledge_runner.subprocess,'run',return_value=rejection) as execute:
+                original,first=knowledge_runner.run(args)
+                self.assertEqual(original['outcome'],'rejected')
+                knowledge_runner.run(args)  # Identical input may be reconciled/retried.
+                self.assertEqual(execute.call_count,2)
+                payload['note']['claim']='corrected'; request.write_text(json.dumps(payload))
+                record,attempt=knowledge_runner.run(args)
+                self.assertEqual(execute.call_count,2)
+                self.assertFalse(record['dispatched'])
+                self.assertEqual(record['outcome'],'rejected')
+                self.assertIn('new operation_id',record['diagnostic'])
+                self.assertEqual(json.loads((attempt/'request.json').read_text()),payload)
+                self.assertEqual(json.loads((first/'request.json').read_text())['note']['claim'],'original')
+                request.write_text((first/'request.json').read_text())
+                knowledge_runner.run(args)  # A refused change cannot poison the original retry.
+                self.assertEqual(execute.call_count,3)
+                payload['operation_id']='corrected-operation'; request.write_text(json.dumps(payload))
+                knowledge_runner.run(args)
+                self.assertEqual(execute.call_count,4)
+
+    def test_operation_binding_is_exclusive_and_unrelated_damage_is_isolated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); library=root/'library'; evidence=root/'evidence'; evidence.mkdir()
+            request={'operation_id':'same','note':{'claim':'original'}}
+            knowledge_runner.bind_operation(evidence,library,'create',request)
+            knowledge_runner.bind_operation(evidence,library,'create',dict(request))
+            with self.assertRaisesRegex(ValueError,'new operation_id'):
+                knowledge_runner.bind_operation(evidence,library,'update',request)
+            legacy=evidence/'legacy';legacy.mkdir()
+            (legacy/'dispatch.json').write_text('{interrupted')
+            knowledge_runner.bind_operation(evidence,library,'create',{'operation_id':'fresh','note':{}})
+            knowledge_runner.bind_operation(evidence,root/'other-library','update',request)
+            knowledge_runner.bind_operation(evidence,library,'update',{'operation_id':'typed','expected_revision':True})
+            with self.assertRaisesRegex(ValueError,'new operation_id'):
+                knowledge_runner.bind_operation(evidence,library,'update',{'operation_id':'typed','expected_revision':1})
+            from concurrent.futures import ThreadPoolExecutor
+            def bind(claim):
+                try:
+                    knowledge_runner.bind_operation(evidence,library,'create',{'operation_id':'race','note':{'claim':claim}})
+                    return True
+                except ValueError:
+                    return False
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(sum(pool.map(bind,['first','second'])),1)
+
     def test_request_is_durable_before_dispatch_and_timeout_is_uncertain(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); cli=root/'cli.exe'; cli.touch(); library=root/'library'; library.mkdir(); (library/'catalog.sqlite').touch()
