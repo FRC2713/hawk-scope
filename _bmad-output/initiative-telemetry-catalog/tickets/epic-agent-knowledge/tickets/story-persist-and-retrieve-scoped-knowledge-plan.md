@@ -3,7 +3,7 @@ title: 'Persist and retrieve scoped knowledge'
 type: 'feature'
 ticket: 2
 created: '2026-11-15'
-status: built
+status: done
 baseline_revision: '9932a58d34679722f7face000642e8735407f5c1'
 route: 'full'
 route_source: 'auto'
@@ -143,3 +143,7 @@ Verification: five patched knowledge unit tests and knowledge CLI contract passe
 Residual limits: Claude correctly recalled the scoped confirmed definition but overstated the absence of other retained telemetry and read an external prior-query file for its detailed table. This is retained as an answer-quality caveat, not an exhaustive knowledge claim. Existing person-performed 3.7 acceptance and Linux/macOS release checks remain pending. v3 installed-agent conversations were not repeated; targeted core regressions and the packaged oracle cover the subsequent validator fixes. No push is performed.
 
 Final status: built. Local reviewed commit; no push.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.

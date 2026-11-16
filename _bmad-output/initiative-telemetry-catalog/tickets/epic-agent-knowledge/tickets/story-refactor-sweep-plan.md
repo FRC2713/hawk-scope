@@ -3,7 +3,7 @@ title: 'Refactor sweep'
 type: 'chore'
 ticket: 5
 created: '2026-11-15'
-status: 'built'
+status: done
 baseline_revision: 'e4b51164423c146ec7aa31852092166d1f6c4e10'
 route: 'oneshot'
 route_source: 'auto'
@@ -127,3 +127,7 @@ Quick review: one medium verification-completion finding resolved, zero high/low
 Verification: 59 distinct tests passed, zero failed/ignored across the seven commands; Python package checks included a fresh 12-resource bundle. Query/knowledge/history outer CLI checks and strict isolated desktop cancellation passed. All required checks are complete. No runtime inputs changed after these runs, so no repeated broad suite is justified. No I/O matrix is applicable to this documentation-only outcome; the story criteria are covered by the ledger, existing regressions and explicit conditional packaging/acceptance distinctions.
 
 Residual obligations retain their owners/status in Unresolved handoff to 5.6. In particular, this sweep neither passes human/platform acceptance nor resolves the separately reported untyped NULL decoder bug. No fresh installed-agent/browser/native acceptance was claimed. Initial branch-mismatch halt is resolved by the user's explicit instruction; original clean-tree/metadata evidence is retained above. Commit locally; do not push.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.

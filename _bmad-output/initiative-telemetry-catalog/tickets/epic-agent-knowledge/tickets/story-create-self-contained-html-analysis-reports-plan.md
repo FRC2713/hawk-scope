@@ -3,7 +3,7 @@ title: 'Create self-contained HTML analysis reports'
 type: 'feature'
 ticket: 7
 created: '2026-11-15'
-status: 'built'
+status: done
 baseline_revision: 'f0b3bdfe06c3075add70e4047b1bd8d827170f42'
 route: 'full'
 route_source: 'auto'
@@ -149,3 +149,7 @@ Final verification after review repair:
 Final evidence is summarized in `../../../evidence/reports-2026-11-15.json`, with full raw artifacts under `C:/Users/wtoth/AppData/Local/Temp/hawk-reports-evidence-v2/reviewer`. Earlier v1/v2/v4 verification above is chronological; the final v5 package and v2 evidence are the release evidence for this run.
 
 Residual limits: ordinary filesystem hard-link support is required; power-loss durability is not promised. These agent-operated checks do not complete existing 5.1/3.7 person-performed acceptance. No push performed.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.

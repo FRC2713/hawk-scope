@@ -3,7 +3,7 @@ title: 'Search and reuse execution history safely'
 type: 'feature'
 ticket: 8
 created: '2026-11-15'
-status: 'built'
+status: done
 baseline_revision: '2ccfd52815bf3f5614021c1b3395a502c68c34f9'
 route: 'full'
 route_source: 'auto'
@@ -195,3 +195,6 @@ Final parent verification after patches:
 Residual limits: the existing untyped SQL NULL decoding panic was observed during implementation; typed NULL::BIGINT uses the established lossless contract and passes. This pre-existing decoder issue was not changed. Fresh installed-agent history journeys remain assigned to 5.3, release acceptance to 5.6, and the existing 3.7 person-performed acceptance and other-platform checks remain pending. No result-row archive or historical snapshot retention is introduced.
 
 Local reviewed commit only; no push.
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.

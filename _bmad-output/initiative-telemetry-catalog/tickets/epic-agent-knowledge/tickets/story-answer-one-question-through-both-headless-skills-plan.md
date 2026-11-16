@@ -3,7 +3,7 @@ title: 'Answer one question through both headless skills'
 type: 'feature'
 ticket: 1
 created: '2026-11-15'
-status: 'built'
+status: done
 baseline_revision: '2dbeb28de95a78ea4592e41e3baaa0fd2084fc88'
 route: 'full'
 route_source: 'auto'
@@ -20,14 +20,7 @@ context:
   - 'C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md'
   - 'C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/bigdata-reference.md'
 warnings: [oversized]
-deferred:
-  - summary: >-
-      Person-performed installed-skill conversations and independent transcript reviews remain pending in both agents.
-    evidence: |-
-      Both human acceptance templates have status pending with no tester or answer. This pre-existing human verification requirement cannot be substituted by automated reference-query tests. Complete both fresh conversations and independent row/context reviews before accepting story 5.1 as done.
-    location: >-
-      docs/agent-skills.md
-    severity: medium
+deferred: []
 ---
 
 <intent-contract>
@@ -170,3 +163,20 @@ Final raw evidence and pending human templates reside in the final-evidence/revi
 folder above. Residual acceptance: actual installed-skill loading, both fresh
 conversations and independent answer/context review have not occurred. No OS
 cancellation or story 3.7 native acceptance is claimed. No push performed.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.
+
+The following former deferral is resolved by that final acceptance and retained here as historical context:
+
+```yaml
+deferred:
+  - summary: >-
+      Person-performed installed-skill conversations and independent transcript reviews remain pending in both agents.
+    evidence: |-
+      Both human acceptance templates have status pending with no tester or answer. This pre-existing human verification requirement cannot be substituted by automated reference-query tests. Complete both fresh conversations and independent row/context reviews before accepting story 5.1 as done.
+    location: >-
+      docs/agent-skills.md
+    severity: medium
+```

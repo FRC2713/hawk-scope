@@ -1,5 +1,6 @@
 ---
 type: epic
+status: done
 title: "Answer questions with agent queries and local reports"
 parent: initiative-telemetry-catalog
 covers: ["R4", "R5", "R6", "R10", "R12", "R14", "R19", "R27", "R29", "R31"]
@@ -97,3 +98,12 @@ With the desktop closed, either supported agent discovers local telemetry, answe
 | Mutation/revision/retry and backup compatibility | 5.2 knowledge; 5.8 history | Safety from first write, conflict/failure input retention, atomic committed state, round-trip new durable records. No saved-analysis schema dependency. |
 | Desktop SQL/previous-result/cancellation and edit protection | Every touching story; 5.8 integration; 5.6 delivery | Existing behavior remains functional; history draft replacement protects unexported edits; changed inputs require explicit rerun. |
 | Saved SQL/chart configuration, native rendering and repair | Deferred Epic 4 | Preserved R13/R26, not moved into reports or required by 5.1. |
+
+## Completion — 2026-11-16
+
+Epic 5 is **done — passed**. All eight story plans (5.1–5.8) are done. The final installed delivery is app-08 plus skills-11. Story 5.6 consolidates implementation, independent review, automated and agent-operated verification, fixes, and the user's final acceptance of the remaining checks.
+
+- [Final acceptance record](tickets/story-verify-the-first-release-handoff-acceptance.json) records the user's confirmation and evidence limits.
+- [Release handoff plan](tickets/story-verify-the-first-release-handoff-plan.md) retains the complete evidence ledger, including earlier failures and their resolutions.
+
+The user explicitly requested this status reconciliation. Earlier pending-acceptance and implementation-state notes above are historical and superseded by this completion record. Deferred Epic 4 features remain outside Epic 5's scope. No statuses outside Epic 5 are changed.

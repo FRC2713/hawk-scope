@@ -3,7 +3,7 @@ title: 'Inspect knowledge on demand'
 type: 'feature'
 ticket: 4
 created: '2026-11-15'
-status: 'built'
+status: done
 baseline_revision: '6cf9ea6b929ec7cf259aab58c5a0d7e0c3c033f0'
 route: 'full'
 route_source: 'auto'
@@ -297,3 +297,7 @@ narrow-search message; it is not pagination or revision history. Native evidence
 covers the exercised Windows display and UI zoom sizes, not a screen-reader,
 multi-monitor or cross-platform certification. Human release acceptance stays in
 5.6 alongside the pre-existing 3.7 gate. Local reviewed commit only; no push.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.

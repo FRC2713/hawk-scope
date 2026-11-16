@@ -15,14 +15,7 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: ['C:/Users/wtoth/Src/hawk-scope/AGENTS.md', 'C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/tickets/story-support-both-agents-and-historical-reuse.md', 'C:/Users/wtoth/Src/hawk-scope/docs/interpretation-handoff.md', 'C:/Users/wtoth/Src/hawk-scope/docs/history-handoff.md', 'C:/Users/wtoth/Src/hawk-scope/docs/knowledge-handoff.md']
 warnings: [oversized]
-deferred:
-  - summary: >-
-      Person-performed installed-agent acceptance is deferred to story 5.6 at the end of Epic 5.
-    evidence: |-
-      Story criteria 1 and 8 require a person to enable both installed skills and perform the journeys with independent answer review. Automated fixtures and agent-operated conversations are separate evidence and cannot complete this external gate. User explicitly deferred its timing to story 5.6; it no longer blocks this story's built/in-review status.
-    location: >-
-      story-support-both-agents-and-historical-reuse.md requirements 1 and 8
-    severity: high
+deferred: []
 ---
 
 <intent-contract>
@@ -455,3 +448,20 @@ process remains active.
 Implementation, review fixes and the required automated/agent-operated evidence
 are complete. The required person-performed both-agent journeys and the earlier3.7
 native acceptance remain explicitly unmet external gates; no human pass is inferred.
+
+### Epic 5 acceptance reconciliation (2026-11-16)
+
+Status: **done — passed**. The user accepted all remaining checks in story 5.6 and explicitly requested reconciliation of Epic 5 tracking. See [final acceptance](story-verify-the-first-release-handoff-acceptance.json) and [handoff evidence](story-verify-the-first-release-handoff-plan.md). This closes this story's carried acceptance obligations and supersedes earlier pending/built/blocked statements in this chronological record. Existing implementation, review and test evidence is retained; no new test run or environment details are claimed.
+
+The following former deferral is resolved by that final acceptance and retained here as historical context:
+
+```yaml
+deferred:
+  - summary: >-
+      Person-performed installed-agent acceptance is deferred to story 5.6 at the end of Epic 5.
+    evidence: |-
+      Story criteria 1 and 8 require a person to enable both installed skills and perform the journeys with independent answer review. Automated fixtures and agent-operated conversations are separate evidence and cannot complete this external gate. User explicitly deferred its timing to story 5.6; it no longer blocks this story's built/in-review status.
+    location: >-
+      story-support-both-agents-and-historical-reuse.md requirements 1 and 8
+    severity: high
+```
