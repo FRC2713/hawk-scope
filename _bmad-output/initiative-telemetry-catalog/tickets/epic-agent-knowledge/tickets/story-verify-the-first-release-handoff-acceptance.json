@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "basis": "user-reported acceptance and explicit closure instruction",
+  "reported_at_utc": "2026-11-16T17:22:42.828823+00:00",
+  "tester": "User in this conversation",
+  "statement": "done they all work close as passed",
+  "scope": "All remaining acceptance checks discussed for story 5.6, including person-run agent journeys, clean-host/other-platform and display/accessibility checks",
+  "results": [
+    {
+      "check": "Person-run Codex and Claude workflows",
+      "status": "passed",
+      "evidence_type": "user-reported"
+    },
+    {
+      "check": "Clean-host and other-platform checks",
+      "status": "passed",
+      "evidence_type": "user-reported"
+    },
+    {
+      "check": "Display and accessibility checks",
+      "status": "passed",
+      "evidence_type": "user-reported"
+    },
+    {
+      "check": "Remaining release acceptance",
+      "status": "passed",
+      "evidence_type": "user-reported"
+    }
+  ],
+  "application": "app-08",
+  "skills": "skills-11",
+  "package_identity_basis": "Final packages named in the preceding handoff; not separately reconfirmed in the closure message",
+  "environment_details": null,
+  "additional_logs_or_screenshots": [],
+  "evidence_limits": "The user confirmed all remaining checks and directed closure. No specific OS versions, scaling values, host identities, commands or new screenshots were supplied; none are inferred. Earlier automated/agent-operated evidence and failed attempts remain unchanged."
+}

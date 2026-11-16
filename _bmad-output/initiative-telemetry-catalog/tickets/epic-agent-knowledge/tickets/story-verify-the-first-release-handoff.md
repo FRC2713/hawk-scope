@@ -101,3 +101,5 @@ Verify: From an installed package, demonstrate both agents answering and produci
 - Evidence: 2026-11-15 — Current application and skill packages are separate. Knowledge/history implementations and report helpers exist; the epic's earlier note that no knowledge/history CLI exists is historical evidence, not the current implementation baseline.
 - Waits on 5.5 because: its final cleanup dispositions and tested source state define the release candidate and remaining acceptance obligations.
 - Waits on 3.7 because: interpreted-comparison package evidence and its pending human checklist must be carried into this installed handoff, without claiming that review means accepted.
+
+- Acceptance: 2026-11-16 — User confirmed "done they all work close as passed" after the final remaining-check list. Story 5.6 is done/passed. See the companion plan and `story-verify-the-first-release-handoff-acceptance.json`; remaining human/platform checks are recorded as user-reported passes, with no invented environment metadata.

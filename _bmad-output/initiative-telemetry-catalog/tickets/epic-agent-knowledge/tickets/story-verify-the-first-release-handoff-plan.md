@@ -3,7 +3,7 @@ title: 'Verify the first-release handoff'
 type: 'feature'
 ticket: 6
 created: '2026-11-15'
-status: blocked
+status: done
 baseline_revision: '2b03c5c96807425d15649c7754958e727f4d27d5'
 route: 'full'
 route_source: 'auto'
@@ -16,8 +16,6 @@ followup_review_recommended: true
 context: ['C:/Users/wtoth/Src/hawk-scope/AGENTS.md', 'C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/tickets/story-verify-the-first-release-handoff.md', 'C:/Users/wtoth/Src/hawk-scope/_bmad-output/initiative-telemetry-catalog/tickets/epic-agent-knowledge/bigdata-reference.md']
 warnings: [oversized]
 deferred: []
-blocked_at: "2026-11-15"
-blocked_reason: "Remaining acceptance: person-run Codex/Claude journeys and untested native edge cases, including knowledge read-error/retry and empty states. The user reported the supplied seven-step Windows checklist passed on 2026-11-16; display scaling and detailed OS metadata were not supplied. Clean-host and other-platform obligations remain not run."
 ---
 
 <intent-contract>
@@ -191,3 +189,15 @@ Final delivery is app-08 plus skills-11; exact hashes, package/source compatibil
 At 16:43:32 UTC, following the supplied seven-step hands-on checklist, the user reported: "okay it all works". Recorded all seven steps as user-reported passes: Catalog browsing; nine-row SQL/exact integer copy; raw data and alias comparison; shared-name edit with retained results and rerun; history/draft protection; close/reopen persistence without automatic queries; and visible alignment points with offset/uncertainty. Evidence: `C:/Users/wtoth/hawk-release-20261115/fixes-01/user-acceptance-01.json`. The checklist specified app-08 and a disposable restored library. Package identity was not separately reconfirmed, and display scaling, detailed OS version and screenshots were not supplied.
 
 This confirmation closes the supplied hands-on checklist, not all release obligations. It does not claim unlisted native error/cancellation/knowledge edge cases, offline network isolation, person-run agent journeys, clean-host or other-platform testing. Earlier failed attempts and pending records remain intact; this dated report supersedes the statement that no person-performed Windows checks have been reported.
+
+### Additional native edge checks (2026-11-16)
+
+At the user's request, eight native observation groups passed against installed app-08: knowledge read-error snapshot retention; Retry recovery; long claim/provenance scrolling; exact large integer and NULL display; viewer filter/selection persistence without history mutation; genuine empty knowledge; desktop cancellation; and cancelled history persisting through app restart without rerun. Evidence: `C:/Users/wtoth/hawk-release-20261115/native-edges-01/RESULTS.md`, screenshots 01–34, CLI history snapshots and `verification.json`. Seven automated evidence assertions passed using the exact command recorded in RESULTS.md, including both package integrity checks, history equality, cancelled record, all eight fault-injected records restored exactly and window cleanup.
+
+Product/package source is unchanged from the tested candidate; no Cargo or broad-suite repeat was warranted. No new defect was found. This closes the specifically pending read-error/retry, empty-knowledge and restart-cancellation observations. It does not claim copy/paste of complete JSON, additional DPI/window-size/accessibility coverage, person-run agent journeys, clean-host or other-platform acceptance. Unrelated untracked research-readable-sql work was left untouched.
+
+### Final user acceptance and closure (2026-11-16)
+
+Status: **done — passed**. The user confirmed: "done they all work close as passed", following the remaining-check list covering clean-host/other-platform testing, display/accessibility checks and person-run agent workflows. Recorded those checks as user-reported passes and closed story 5.6. See `story-verify-the-first-release-handoff-acceptance.json` for the timestamp, scope and attribution.
+
+This final acceptance supersedes earlier blocked/pending status statements in this chronological ledger. The final delivery remains app-08 plus skills-11. Existing deterministic, agent-operated and independent-review evidence remains unchanged, including preserved failed attempts. The closure message supplied no additional environment metadata or artifacts; no machine-observed platform results, OS/scaling values or new test runs are inferred. No acceptance checks remain open for this story under the user's explicit confirmation.
