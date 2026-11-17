@@ -3,7 +3,7 @@ id: 12
 type: story
 title: "Verify and deliver readable SQL"
 parent: epic-trusted-analysis
-covers: [R1, R2, R3, R4, R5, R6, R7]
+covers: [R1, R2, R3, R4, R5, R6, R7, R8]
 after: [11, 7]
 refined: true
 hitl: true
@@ -14,11 +14,11 @@ risk: high
 
 ## Description
 
-Package the additive readable interface and verify the installed Windows desktop, CLI and both agents. A person performs readability and installed acceptance; preserve the separate 3.7 gate.
+Package the additive readable interface and verify the installed Windows desktop, CLI and both agents. Verify fresh external DuckDB attachment and the lifecycle evidence. A person performs readability and installed acceptance; preserve the separate 3.7 gate.
 
 ## Requirements
 
-Verify: On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence.
+Verify: On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence; a separate native DuckDB process discovers and queries both durable surfaces without application registration, with upgrade/restore and reader-safety evidence complete.
 
 
 1. **Installed four-task journey** (R1, R2, R3, R4, R6, R7)
@@ -44,12 +44,19 @@ Verify: On an installed Windows build a person completes all four tasks in deskt
    **When** the increment is reviewed for delivery,
    **Then** legacy SQL/discovery and history preservation, snapshots, recovery and performance records pass; 3.7 person-performed acceptance is explicitly reconciled by its owner rather than inferred from research or 5.6 closure; Windows evidence is recorded and Linux/macOS release checks remain honestly deferred.
 
+5. **Installed independent DuckDB access** (R8)
+   **Given** a packaged Windows library with verified compatible external engine/extensions and no Hawk Scope process running,
+   **When** a person follows the read-only attach instructions in a fresh native client, enumerates views/columns and runs raw and analytical task SQL,
+   **Then** results match the independent oracle without Hawk Scope libraries, registration or bootstrap DDL. Record versions, SQL, output and tester; repeat fresh attachment after the explicit fixture upgrade and relocated restore. Publication-failure, external-reader maintenance and repair evidence from 3.13–3.16 must pass before delivery; do not infer it from earlier cooperative-reader tests.
+
 ## Boundaries
 
 - Preserve the shared readable SQL contract and existing interpretation semantics, read-only SQL, explicit selection, exact-value encoding, limits and cancellation.
 - No production change is authorized by this planning task. Native charts, saved workspace, cloud publication and custom SQL rewriting remain out of scope.
 
 ## References
+
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md, runtime and full lifecycle acceptance.
 
 - parent — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/epic-trusted-analysis.md
 
@@ -62,3 +69,5 @@ Verify: On an installed Windows build a person completes all four tasks in deskt
 - Decision: 2026-11-16 - Refined and scheduled under the user request; implementation is a separate action.
 - Risk: high because a readable name that resolves to the wrong data can silently change a conclusion. Beyond these criteria, independently review the name-to-identity and expected-row manifests before accepting the implementation.
 - Verification: Follow the contract evidence policy: exact commands, tested source state, actual test counts and outputs; no zero-match pass or inferred human acceptance.
+
+- Decision: 2026-11-16 - Extend unstarted installed acceptance to direct read-only external clients; preserve 3.7 and all Epic 5 completion records.

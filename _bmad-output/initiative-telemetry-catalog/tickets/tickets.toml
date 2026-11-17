@@ -13,7 +13,7 @@ id = 3
 slug = "epic-trusted-analysis"
 title = "Compare recordings with trustworthy interpretation"
 description = "Consumes epic-local-catalog catalog/publication/raw-query contracts; owns R4 engine interpretation and full R7/R21 semantics, shared mappings/alignment and analytical query APIs for epic-agent-knowledge and the deferred epic-analysis-workspace."
-covers = ["R4", "R7", "R8", "R17", "R21", "R22", "R32"]
+covers = ["R4", "R7", "R8", "R17", "R21", "R22", "R32", "R33"]
 after = [{ epic = 2, needs = "Verified robot/catalog/import publication and minimal raw-query/CLI contracts" }]
 
 [[epic]]

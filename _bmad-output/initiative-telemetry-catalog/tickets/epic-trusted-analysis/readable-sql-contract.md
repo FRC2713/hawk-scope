@@ -2,6 +2,10 @@
 
 Adopted for planning on 2026-11-16 from research-readable-sql/research-readable-sql.md and the user's request to prioritize readable SQL. This supplements the existing interpretation contract; it does not claim implemented views or authorize production changes. Initiative R32 / Epic 3 R7 owns this increment. Research code evidence is pinned to fe88d30, not an acceptance run.
 
+## Direct-attachment extension, 2026-11-16
+
+[external-ducklake-contract.md](external-ducklake-contract.md) governs new R33 / Epic 3 R8 work in 3.13–3.16 and the remaining 3.10–3.12 acceptance. It supersedes per-query-only publication for that increment: views and their full dependencies must persist in DuckLake and support read-only fresh external clients. The snapshot-local delivery and registration measurements below remain the historical scope of built 3.8 and active 3.9; neither story or plan is reopened. Existing naming, task and semantic guarantees remain binding. No external support is claimed before lifecycle/upgrade acceptance.
+
 ## Published interface
 
 Use native DuckDB `observations.<robot_key>` for raw observations and `signals.<robot_key>` for analytical samples. Register ordinary projections over the existing raw/analytical relations in each query snapshot, including their dependencies. No custom name resolver, SQL rewrite language, materialized telemetry copy, universal wide relation or per-session view fleet. Existing read-only SQL validation remains binding. Clients consume published identifiers, never derive them from display names.

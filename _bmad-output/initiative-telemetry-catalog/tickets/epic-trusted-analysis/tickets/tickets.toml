@@ -1,5 +1,5 @@
 # Original sequence retained; readable SQL extension scheduled 2026-11-16. Table order is build order.
-next_id = 13
+next_id = 17
 
 [[entry]]
 id = 1
@@ -105,13 +105,65 @@ risk = "high"
 refine = true
 
 [[entry]]
+id = 13
+type = "story"
+title = "Publish raw views for direct DuckLake readers"
+description = "Prove the pinned native runtime supports persistent view dependencies, transactional replacement and read-only alias-portable attachment; publish raw views and SQL discovery atomically with identities and imports. Supplies the durable publication contract to 3.14; not a standalone external-support release."
+verify = "Using tiny disposable libraries, close Hawk Scope and query exact raw values/types/nulls/multiplicity through fresh ordinary DuckDB processes under two attachment aliases. Verify empty robots, new fields, names/aliases, discovery, rollback and no implicit migration; record exact native/extension versions and failing probes before choosing any runtime change."
+covers = ["R1", "R2", "R5", "R7", "R8"]
+after = [9]
+hitl = false
+risk = "high"
+refine = true
+references = ["_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md"]
+
+[[entry]]
+id = 14
+type = "story"
+title = "Publish analytical views with every interpretation change"
+description = "Extend 3.13 durable publication to analytical views and their dependency closure. Integrate import, mappings and removal, names, alignment/candidate application and regeneration with atomic SQL discovery/definition updates; reuse existing interpretation without a second engine."
+verify = "A fresh external client matches independent raw/analytical oracles including all value origins, equal-time/reset/unknown cases and predecessor carry. Exercise every contract mutation and inject failure around DDL/commit; obtain complete old or new publications only. Measure publication and fresh-client planning/query cost on bounded fixture sizes."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
+after = [13]
+hitl = false
+risk = "high"
+refine = true
+references = ["_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md"]
+
+[[entry]]
+id = 15
+type = "story"
+title = "Protect external readers during library maintenance"
+description = "Extend 3.14 publication to unregistered external-reader safety: verify native transactions and concurrent publishers, and guard maintenance, expiration, physical deletion and reset. Fail closed on reclamation without proven external-reader safety; no mandatory Hawk Scope reader registration."
+verify = "Hold a native external transaction without application locks through import, mapping/alignment/name changes, regeneration and attempted maintenance; old definitions/values/files survive, new transactions see commits, and cancellation/disconnect releases native resources. Verify unsafe cleanup/reset refuses, bounded writer conflicts preserve prior state, and storage retention is reported honestly."
+covers = ["R5", "R8"]
+after = [14]
+hitl = false
+risk = "high"
+refine = true
+references = ["_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md"]
+
+[[entry]]
+id = 16
+type = "story"
+title = "Upgrade and recover durable query views"
+description = "Using 3.15 lifecycle guards, version explicit existing-library publication upgrades, reject old writers, and extend archive restore/regeneration and explicit repair to reconstruct and validate durable views before publication. Preserve keys, aliases, interpretation and unsupported-version diagnostics."
+verify = "Upgrade supported old disposable libraries, interrupt and retry, reject unsupported writers, restore supported archives to a moved root without external originals, and query from a fresh read-only client. Inject missing/corrupt definitions, archive and commit failures; repair is idempotent, unrecognized objects remain untouched, and no partial restored/upgraded library is reported usable."
+covers = ["R2", "R5", "R7", "R8"]
+after = [15]
+hitl = false
+risk = "high"
+refine = true
+references = ["_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md"]
+
+[[entry]]
 id = 10
 type = "story"
 title = "Use readable SQL across desktop CLI and agents"
-description = "Make desktop generators, CLI discovery and both packaged agent skills consume the same readable bindings, retaining exact history and explicit SQL selection."
-verify = "Snapshot actual generated SQL for four tasks, run adapter parity fixtures and verify history export/rerun plus held-snapshot name and mapping edits."
-covers = ["R1", "R5", "R7"]
-after = [9]
+description = "Make desktop generators, CLI discovery and both packaged agent skills consume the same readable bindings, retaining exact history and explicit SQL selection; document and consume the verified durable direct-attachment interface."
+verify = "Snapshot actual generated SQL for four tasks, run adapter parity fixtures and verify history export/rerun plus held-snapshot name and mapping edits; verify SQL discovery and an offline read-only external attachment guide without application registration."
+covers = ["R1", "R5", "R7", "R8"]
+after = [16]
 hitl = false
 risk = "high"
 refine = true
@@ -123,7 +175,7 @@ title = "Refactor sweep"
 description = "Resolve cleanup recorded by the readable SQL feature reviews without adding omitted behavior or changing the published contract."
 verify = "Account for each cleanup finding and run affected regressions with identical SQL and expected results."
 covers = []
-after = [8, 9, 10]
+after = [8, 9, 13, 14, 15, 16, 10]
 hitl = false
 risk = "medium"
 refine = true
@@ -132,9 +184,9 @@ refine = true
 id = 12
 type = "story"
 title = "Verify and deliver readable SQL"
-description = "Package the additive readable interface and verify the installed Windows desktop, CLI and both agents. A person performs readability and installed acceptance; preserve the separate 3.7 gate."
-verify = "On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence."
-covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7"]
+description = "Package the additive readable interface and verify the installed Windows desktop, CLI and both agents. Verify fresh external DuckDB attachment and the lifecycle evidence. A person performs readability and installed acceptance; preserve the separate 3.7 gate."
+verify = "On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence; a separate native DuckDB process discovers and queries both durable surfaces without application registration, with upgrade/restore and reader-safety evidence complete."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
 after = [11, 7]
 hitl = true
 risk = "high"

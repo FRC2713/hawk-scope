@@ -3,8 +3,8 @@ id: 10
 type: story
 title: "Use readable SQL across desktop CLI and agents"
 parent: epic-trusted-analysis
-covers: [R1, R5, R7]
-after: [9]
+covers: [R1, R5, R7, R8]
+after: [16]
 refined: true
 hitl: false
 risk: high
@@ -14,11 +14,11 @@ risk: high
 
 ## Description
 
-Make desktop generators, CLI discovery and both packaged agent skills consume the same readable bindings, retaining exact history and explicit SQL selection.
+Make desktop generators, CLI discovery and both packaged agent skills consume the same readable bindings, retaining exact history and explicit SQL selection; document and consume the verified durable direct-attachment interface.
 
 ## Requirements
 
-Verify: Snapshot actual generated SQL for four tasks, run adapter parity fixtures and verify history export/rerun plus held-snapshot name and mapping edits.
+Verify: Snapshot actual generated SQL for four tasks, run adapter parity fixtures and verify history export/rerun plus held-snapshot name and mapping edits; verify SQL discovery and an offline read-only external attachment guide without application registration.
 
 
 1. **Four readable tasks** (R1, R7)
@@ -50,12 +50,19 @@ Verify: Snapshot actual generated SQL for four tasks, run adapter parity fixture
    **When** queries continue and subsequent explicit runs execute,
    **Then** held results retain their original bindings/labels; fresh queries see committed changes; stale discovery errors offer refresh without silent substitution or widening.
 
+6. **Direct-client discovery and instructions** (R8)
+   **Given** the verified 3.13–3.16 publication, runtime and lifecycle contracts,
+   **When** an analyst follows the packaged offline setup in a fresh native DuckDB process with Hawk Scope closed,
+   **Then** read-only ATTACH exposes SQL discovery and both readable surfaces without application registration; exact catalog qualification, compatible extensions, no automatic migration, transaction freshness and offline maintenance limitations are documented and executable. Existing application discovery agrees with the durable SQL interface; external query limits/history are not falsely attributed to Hawk Scope.
+
 ## Boundaries
 
 - Preserve the shared readable SQL contract and existing interpretation semantics, read-only SQL, explicit selection, exact-value encoding, limits and cancellation.
 - No production change is authorized by this planning task. Native charts, saved workspace, cloud publication and custom SQL rewriting remain out of scope.
 
 ## References
+
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md, direct attachment and lifecycle guarantees.
 
 - parent — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/epic-trusted-analysis.md
 
@@ -68,3 +75,5 @@ Verify: Snapshot actual generated SQL for four tasks, run adapter parity fixture
 - Decision: 2026-11-16 - Refined and scheduled under the user request; implementation is a separate action.
 - Risk: high because a readable name that resolves to the wrong data can silently change a conclusion. Beyond these criteria, independently review the name-to-identity and expected-row manifests before accepting the implementation.
 - Verification: Follow the contract evidence policy: exact commands, tested source state, actual test counts and outputs; no zero-match pass or inferred human acceptance.
+
+- Decision: 2026-11-16 - Unstarted consumer work now waits on 3.16 and includes direct-client documentation/discovery. Completed and active providers retain their original scope.

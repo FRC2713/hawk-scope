@@ -3,7 +3,7 @@ id: 11
 type: story
 title: "Refactor sweep"
 parent: epic-trusted-analysis
-after: [8, 9, 10]
+after: [8, 9, 13, 14, 15, 16, 10]
 refined: true
 hitl: false
 risk: medium
@@ -21,7 +21,7 @@ Verify: Account for each cleanup finding and run affected regressions with ident
 
 
 1. **Accounted cleanup** (R7)
-   **Given** the review findings and deferred cleanup from 3.8–3.10,
+   **Given** the review findings and deferred cleanup from 3.8–3.10 and 3.13–3.16,
    **When** each finding is triaged and relevant cleanup is completed,
    **Then** the record accounts for fixed or explicitly deferred items; omitted functionality receives separate work rather than being hidden in this sweep.
 
@@ -48,3 +48,5 @@ Verify: Account for each cleanup finding and run affected regressions with ident
 - Decision: 2026-11-16 - Refined and scheduled under the user request; implementation is a separate action.
 - Risk: medium because cleanup touches shared query/discovery code; preserve existing behavior and review the diff against the contract.
 - Verification: Follow the contract evidence policy: exact commands, tested source state, actual test counts and outputs; no zero-match pass or inferred human acceptance.
+
+- Decision: 2026-11-16 - Cleanup also consumes direct-access feature reviews; lifecycle functionality remains in 3.13–3.16, never hidden in this sweep.

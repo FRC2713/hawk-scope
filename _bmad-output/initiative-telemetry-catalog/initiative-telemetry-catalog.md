@@ -2,12 +2,14 @@
 type: initiative
 title: "Robot telemetry catalog and agent analysis"
 sources:
+  - _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md
   - _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md
   - _bmad-output/initiative-telemetry-catalog/intent.md
   - _bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md
   - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md
   - _bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md
 companions:
+  - _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md
   - _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md
   - _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md
   - _bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md
@@ -79,6 +81,8 @@ An FRC team member can find a robot's session and obtain a data-backed answer th
 
 - R32 (research-readable-sql: Bounded implementation sequence and acceptance; user 2026-11-16): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation, legacy SQL/discovery and exact history text.
 
+- R33 (external-ducklake-contract: Scope; user 2026-11-16): External DuckDB clients can attach read-only directly to the local DuckLake library and discover and query readable raw and analytical views without Hawk Scope registration code. Verify fresh-process parity and atomic publication/updates, concurrent readers, explicit upgrades, backup/restore, regeneration and recovery without weakening existing interpretation or reader safety.
+
 ## Constraints
 
 - (intent: Changes and continuity; Clarifications; architecture AD-9; user refinement 2026-11-10): Use the prior disk organization, input processing, CLI and skills as reference directions, without requiring backward compatibility or migration. DuckLake is the selected starting storage backend, queried through DuckDB. Reuse the completed comparison with plain Parquet as evidence; no parallel backend implementation is required. Use the accepted one-local-catalog SQLite-WAL topology and durable-record placement in architecture AD-9. Settle physical schema and shared publication/query implementation contracts before production persistence implementation; native packaging, recovery and cleanup still require validation.
@@ -102,6 +106,8 @@ First-release completion covers active R1-R12, R14-R15, R17-R22, R25 and R27-R31
 - Accepted UX journeys demonstrate practice naming/search, self-contained report creation/opening, separate execution-history reuse, sourced read-only knowledge, whole-batch review, retained partial imports, conflict/cancellation recovery and managed-path access (R25, R27-R31; adopted DESIGN.md and EXPERIENCE.md as scoped by the 2026-11-14 decision).
 
 - The next readable SQL increment passes the four task journeys on desktop, CLI and both agents, exact legacy-result comparisons and installed Windows acceptance (R32).
+
+- Direct read-only DuckDB attachment discovers and queries durable raw/analytical views without application registration; lifecycle, upgrade and recovery checks pass in fresh external processes (R33).
 
 ## Boundaries
 
@@ -136,7 +142,12 @@ First-release completion covers active R1-R12, R14-R15, R17-R22, R25 and R27-R31
 - research — _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md, adopted readable SQL findings and acceptance.
 - contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md, additive naming and compatibility contract.
 
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md, feasibility evidence, direct access and lifecycle acceptance.
+
 ## Notes
+
+- Decision: 2026-11-16 - User requested planning for direct external DuckDB access. Add R33 under Epic 3 and schedule 3.13–3.16 after active 3.9, before unstarted 3.10–3.12. Preserve all built/done work and 3.9 scope, files and status. No implementation or library migration is authorized. The new contract supplements the local architecture; its app-only reader assumptions do not establish external-reader safety.
+
 
 - Decision: 2026-11-16 - Prioritize R32 as the next additive offline increment, owned end to end by Epic 3 (3.8–3.12) before cloud follow-ons. Reuse Epic 5 agent/history/report implementations without rewriting their completed scope. Preserve 3.7 separately pending human acceptance and 5.6 done status; no production implementation is authorized. The new contract supplements AD-1/2/4/5/6/9/11/12 and current UX without changing those companions.
 

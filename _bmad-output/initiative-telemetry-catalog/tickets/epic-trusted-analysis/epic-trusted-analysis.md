@@ -2,9 +2,9 @@
 type: epic
 title: "Compare recordings with trustworthy interpretation"
 parent: initiative-telemetry-catalog
-covers: ["R4", "R7", "R8", "R17", "R21", "R22", "R32"]
+covers: ["R4", "R7", "R8", "R17", "R21", "R22", "R32", "R33"]
 sources: ["_bmad-output/initiative-telemetry-catalog/initiative-telemetry-catalog.md"]
-companions: ["_bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md", "_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "docs/catalog-handoff.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md"]
+companions: ["_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md", "_bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md", "_bmad-output/initiative-telemetry-catalog/architecture-telemetry-catalog/architecture-telemetry-catalog.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/DESIGN.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/EXPERIENCE.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/interpretation-contract.md", "docs/catalog-handoff.md", "_bmad-output/initiative-telemetry-catalog/ux-telemetry-catalog/deferred-scope.md", "_bmad-output/initiative-telemetry-catalog/tickets/epic-local-catalog/architecture-local-catalog/architecture-local-catalog.md"]
 after: []
 refined: true
 risk: high
@@ -36,6 +36,8 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 - R7 (parent R32): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation, legacy SQL/discovery and exact history text.
 
+- R8 (parent R33): External DuckDB clients can attach read-only directly to the local DuckLake library and discover and query readable raw and analytical views without Hawk Scope registration code. Verify fresh-process parity and atomic publication/updates, concurrent readers, explicit upgrades, backup/restore, regeneration and recovery without weakening existing interpretation or reader safety.
+
 ## Constraints
 
 - Inherit parent AD-1 through AD-6, AD-9 and AD-12 and local LC-1, LC-2 and LC-4: shared offline core, SQL-only selection, read-only analysis and one telemetry/interpretation snapshot. Preserve the implemented handoff in docs/catalog-handoff.md.
@@ -50,6 +52,8 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - Deliver an installed comparison increment demonstrating two sessions across a rename and alignment correction.
 
 - The installed readable SQL increment meets the four-task readability rubric and raw/analytical parity through desktop, CLI and both agents, with unchanged legacy SQL/history.
+
+- Fresh read-only external DuckDB processes discover and query durable readable views with exact semantic parity, atomic updates, retained reader inputs and verified upgrade/restore/repair behavior.
 
 ## Boundaries
 
@@ -74,7 +78,13 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 - research — _bmad-output/initiative-telemetry-catalog/research-readable-sql/research-readable-sql.md, naming, consumers and bounded acceptance.
 - contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/readable-sql-contract.md, shared readable interface and reconciliation.
 
+- contract — _bmad-output/initiative-telemetry-catalog/tickets/epic-trusted-analysis/external-ducklake-contract.md, direct-access lifecycle, evidence and ownership.
+
 ## Notes
+
+- Source conflict: 2026-11-16 - Existing readable SQL delivery registers views in memory per query; existing lifecycle locks cover cooperative application readers only. Neither meets new R8.
+- Decision: 2026-11-16 - Resolve R8 additively through external-ducklake-contract.md. Preserve 3.8 built/review and 3.9 in-progress scopes and plans. Schedule 3.13 raw fresh-client tracer/runtime gate, 3.14 analytical publication/update parity, 3.15 unregistered-reader safety and 3.16 upgrade/archive/repair, then 3.10 consumers, 3.11 cleanup and 3.12 installed acceptance. One shared-code lane; no new epic because this is one query/publication outcome. Architecture AD-6 and LC-9 still require safe retention; adopted companions remain intact for later architecture reconciliation. No external rollout precedes 3.15/3.16.
+
 
 - Decision: 2026-11-16 - Canonical robot/session/source predicate keys are immutable. Relation/column query-name changes retain direct native aliases; never duplicate rows or rewrite user predicates for compatibility.
 
