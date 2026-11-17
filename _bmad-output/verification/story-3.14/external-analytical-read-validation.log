@@ -1,0 +1,35 @@
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 10.63s
+     Running tests\external_analytical.rs (target\debug\deps\external_analytical-dc9a8a5f714f49f4.exe)
+
+running 3 tests
+test durable_analytical_exact_oracle_origins_bindings_and_regeneration ... publisher A: 5.3084684s
+publisher B: 5.3605937s
+adapter snapshot validation: 1.3852868s
+adapter preparation/query: 866.0944ms
+external attach/bind/query reader_a: 792.9989ms
+external attach/bind/query reader_b: 842.0912ms
+adapter preparation/query: 146.2275ms
+external attach/bind/query reader_a: 686.0002ms
+external attach/bind/query reader_b: 692.3903ms
+1794887876.937 DEBUG {"definitions":4,"elapsed_seconds":1.5494921000000001,"event":"raw_publication_generated","robot_id":"dbea097a65134c77a3fd17538354d239"}
+1794887882.143 DEBUG {"definitions":4,"elapsed_seconds":1.860646,"event":"raw_publication_generated","robot_id":"dbea097a65134c77a3fd17538354d239"}
+1794887887.338 DEBUG {"definitions":4,"elapsed_seconds":2.1826838,"event":"raw_publication_generated","robot_id":"dbea097a65134c77a3fd17538354d239"}
+1794887912.619 DEBUG {"definitions":4,"elapsed_seconds":2.1269295,"event":"raw_publication_generated","robot_id":"dbea097a65134c77a3fd17538354d239"}
+ok
+test held_external_prepared_interpretation_and_dynamic_alignment ... ok
+test mapping_changes_preserve_held_graph_and_reject_stale_edits ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 135.80s

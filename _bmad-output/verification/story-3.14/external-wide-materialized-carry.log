@@ -1,0 +1,31 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 29.14s
+     Running tests\external_raw.rs (target\debug\deps\external_raw-fd53b4770a963147.exe)
+
+running 1 test
+test wider_publication_keeps_unrelated_robots_stable ... 24 fields / 4 robots fresh attach, bind, query: 716.9953ms
+24 fields / 4 robots external analytical attach/bind/query: 1.5446229s
+24 fields / 4 robots adapter preparation: 2.0348224s
+1794887658.296 DEBUG {"elapsed_seconds":3.4951448,"event":"query_bind","success":true}
+1794887663.050 DEBUG {"elapsed_seconds":4.7545964,"event":"query_native_execute","success":true}
+24 fields / 4 robots adapter analytical bind/query: 8.5790763s
+1794887629.837 DEBUG {"definitions":4,"elapsed_seconds":1.5551898,"event":"raw_publication_generated","robot_id":"7e0ea6372bb244d98122d877ba8e46a6"}
+1794887633.035 DEBUG {"definitions":4,"elapsed_seconds":1.3325157,"event":"raw_publication_generated","robot_id":"80a5fb83dc0d40ceb28f8342c77f87d9"}
+1794887636.223 DEBUG {"definitions":4,"elapsed_seconds":1.3183458,"event":"raw_publication_generated","robot_id":"8e08affd6de04b168d02ea940a2d61b3"}
+1794887639.527 DEBUG {"definitions":4,"elapsed_seconds":1.4463788,"event":"raw_publication_generated","robot_id":"828849589bb546729fbbdaf01a2d27ea"}
+1794887649.648 DEBUG {"definitions":4,"elapsed_seconds":5.7489798,"event":"raw_publication_generated","robot_id":"7e0ea6372bb244d98122d877ba8e46a6"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 36.64s

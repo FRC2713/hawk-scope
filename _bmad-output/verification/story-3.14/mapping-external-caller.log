@@ -1,0 +1,20 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 26.42s
+     Running tests\external_analytical.rs (target\debug\deps\external_analytical-dc9a8a5f714f49f4.exe)
+
+running 1 test
+test mapping_changes_preserve_held_graph_and_reject_stale_edits ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 22.71s

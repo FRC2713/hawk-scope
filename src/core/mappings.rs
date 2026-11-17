@@ -338,9 +338,9 @@ impl Library {
         }
         super::names::reserve_signals(&conn)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        super::publication::publish(&conn, robot, c)?;
         c.check()?;
-        conn.execute_batch("COMMIT")?;
-        Ok(Signal {
+        let expected = Signal {
             id: signal,
             robot_id: robot.into(),
             name: input.name.clone(),
@@ -348,7 +348,14 @@ impl Library {
             assert_equivalent: input.assert_equivalent,
             aliases: input.aliases.clone(),
             field_ids: input.field_ids.clone(),
-        })
+        };
+        let commit = conn.execute_batch("COMMIT");
+        drop(_interrupt);
+        drop(conn);
+        if let Err(error) = commit {
+            self.reconcile_signal(robot, &expected.id, Some(&expected), &error.into())?;
+        }
+        Ok(expected)
     }
     pub fn remove_signal(
         &self,
@@ -372,9 +379,60 @@ impl Library {
         check_revision(&conn, robot, signal, expected_revision)?;
         delete_rows(&conn, signal)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        super::publication::publish(&conn, robot, c)?;
         c.check()?;
-        conn.execute_batch("COMMIT")?;
+        let commit = conn.execute_batch("COMMIT");
+        drop(_interrupt);
+        drop(conn);
+        if let Err(error) = commit {
+            self.reconcile_signal(robot, signal, None, &error.into())?;
+        }
         Ok(())
+    }
+
+    // The caller retains the writer lock while this fresh, uncancelled snapshot
+    // determines whether the complete intended mapping publication committed.
+    fn reconcile_signal(
+        &self,
+        robot: &str,
+        signal: &str,
+        expected: Option<&Signal>,
+        cause: &Error,
+    ) -> Result<()> {
+        let control = Control::default();
+        let recovered = self.connect(true, &control).and_then(|conn| {
+            let _interrupt = InterruptGuard::start(&conn, &control)?;
+            conn.execute_batch("BEGIN")?;
+            super::publication::validate_robot(&conn, robot, &control)?;
+            let actual = read_signals(&conn, None)?
+                .into_iter()
+                .find(|value| value.id == signal);
+            Ok(match (actual, expected) {
+                (None, None) => true,
+                (Some(actual), Some(expected)) => {
+                    let mut aliases = expected.aliases.clone();
+                    let mut fields = expected.field_ids.clone();
+                    aliases.sort();
+                    fields.sort();
+                    actual.id == expected.id
+                        && actual.robot_id == expected.robot_id
+                        && actual.name == expected.name
+                        && actual.revision == expected.revision
+                        && actual.assert_equivalent == expected.assert_equivalent
+                        && actual.aliases == aliases
+                        && actual.field_ids == fields
+                }
+                _ => false,
+            })
+        });
+        match recovered {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::new("publication_failed", cause)),
+            Err(_) => Err(Error::new(
+                "indeterminate",
+                format!("Cannot reconcile shared signal {signal}: {cause}"),
+            )),
+        }
     }
 }
 fn check_revision(conn: &Connection, robot: &str, signal: &str, expected: i64) -> Result<()> {
@@ -427,8 +485,137 @@ pub(crate) fn names_selection() -> &'static str {
 }
 
 #[cfg(test)]
+use crate::core as interpretation_core;
+#[cfg(test)]
+#[path = "../../tests/common/interpretation_fixture.rs"]
+mod reconciliation_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn uncertain_mapping_commit_reconciles_content_removal_and_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path().join("library")).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
+        let path = dir.path().join("mapping.wpilog");
+        reconciliation_fixture::integers(&path, &[(1, 10, 7), (2, 20, 9)]);
+        let source = reconciliation_fixture::import(
+            &library,
+            &path,
+            &robot,
+            super::super::import::ImportDestination::CreateSession {
+                label: "One".into(),
+            },
+        );
+        let x = reconciliation_fixture::field(&library, &source, "x")[2..].to_owned();
+        let y = reconciliation_fixture::field(&library, &source, "y")[2..].to_owned();
+        let input = SignalInput {
+            name: "speed".into(),
+            aliases: vec!["z_speed".into(), "a_speed".into()],
+            field_ids: vec![y, x.clone()],
+            assert_equivalent: true,
+        };
+        let signal = library.create_signal(&robot, &input, &c).unwrap();
+        let cause = Error::new("database", "lost commit acknowledgement");
+        library
+            .reconcile_signal(&robot, &signal.id, Some(&signal), &cause)
+            .unwrap();
+        let mut missing = signal.clone();
+        missing.id = id();
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &missing.id, Some(&missing), &cause)
+                .unwrap_err()
+                .code,
+            "publication_failed"
+        );
+        let mut next = signal.clone();
+        next.revision += 1;
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &signal.id, Some(&next), &cause)
+                .unwrap_err()
+                .code,
+            "publication_failed"
+        );
+        for member in 0..4 {
+            let mut wrong = signal.clone();
+            match member {
+                0 => wrong.name = "wrong".into(),
+                1 => wrong.aliases.clear(),
+                2 => wrong.field_ids = vec![x.clone()],
+                _ => wrong.assert_equivalent = false,
+            }
+            assert_eq!(
+                library
+                    .reconcile_signal(&robot, &signal.id, Some(&wrong), &cause)
+                    .unwrap_err()
+                    .code,
+                "publication_failed"
+            );
+        }
+        let updated = library
+            .update_signal(
+                &robot,
+                &signal.id,
+                signal.revision,
+                &SignalInput {
+                    name: "velocity".into(),
+                    aliases: vec![],
+                    field_ids: vec![x],
+                    assert_equivalent: true,
+                },
+                &c,
+            )
+            .unwrap();
+        library
+            .reconcile_signal(&robot, &signal.id, Some(&updated), &cause)
+            .unwrap();
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &signal.id, Some(&signal), &cause)
+                .unwrap_err()
+                .code,
+            "publication_failed"
+        );
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &signal.id, None, &cause)
+                .unwrap_err()
+                .code,
+            "publication_failed"
+        );
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=999")
+            .unwrap();
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &signal.id, Some(&updated), &cause)
+                .unwrap_err()
+                .code,
+            "indeterminate"
+        );
+        conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=2")
+            .unwrap();
+        library
+            .remove_signal(&robot, &signal.id, updated.revision, Some(&signal.id), &c)
+            .unwrap();
+        library
+            .reconcile_signal(&robot, &signal.id, None, &cause)
+            .unwrap();
+        conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=999")
+            .unwrap();
+        assert_eq!(
+            library
+                .reconcile_signal(&robot, &signal.id, None, &cause)
+                .unwrap_err()
+                .code,
+            "indeterminate"
+        );
+    }
+
     #[test]
     fn corrupt_relationships_and_explicit_evidence_are_rejected() {
         let conn = Connection::open_in_memory().unwrap();

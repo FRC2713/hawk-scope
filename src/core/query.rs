@@ -1,4 +1,3 @@
-use super::storage::payload_column;
 use super::*;
 use base64::Engine;
 use duckdb::{Connection, types::Value};
@@ -220,14 +219,6 @@ impl Visitor for RawRelations {
                 .collect();
             if let Some(parts) = parts {
                 let relation = match parts.as_slice() {
-                    [schema, relation]
-                        if schema == "raw"
-                            || schema == "analytical"
-                            || schema == "signals"
-                            || schema == "observations" =>
-                    {
-                        Some((schema, relation))
-                    }
                     [catalog, schema, relation]
                         if catalog == "memory"
                             && (schema == "raw"
@@ -287,8 +278,15 @@ impl Library {
                 [],
                 |r| r.get(0),
             )?;
+            super::publication::require(&conn)?;
+            for robot in conn
+                .prepare("SELECT id FROM catalog.robots ORDER BY id")?
+                .query_map([], |r| r.get::<_, String>(0))?
+            {
+                super::publication::validate_recorded(&conn, &robot?, c)?;
+            }
             c.check()?;
-            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical; CREATE SCHEMA memory.observations; CREATE SCHEMA memory.signals; SET search_path='lake.main,memory.observations,memory.signals,memory.raw,memory.analytical'")?;
+            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical; CREATE SCHEMA memory.observations; CREATE SCHEMA memory.signals; SET search_path='lake.main,lake.observations,lake.signals,lake.raw,lake.analytical'")?;
             c.check()?;
             conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
             Ok(snapshot_id)
@@ -412,9 +410,8 @@ impl Snapshot {
                 return Err(Error::new("missing_entity", "Robot does not exist"));
             }
             let started = Instant::now();
-            let projection = super::publication::raw_sql(&self.conn, &robot, "lake.", c)?;
             self.conn.execute_batch(&format!(
-                "CREATE VIEW memory.raw.robot_{robot} AS {projection}"
+                "CREATE VIEW memory.raw.robot_{robot} AS SELECT * FROM lake.raw.robot_{robot}"
             ))?;
             self.raw_views.borrow_mut().insert(robot.clone());
             crate::diagnostics::log("DEBUG", json!({"event":"raw_view_created","robot_id":robot,"elapsed_seconds":started.elapsed().as_secs_f64()}).to_string());
@@ -429,9 +426,6 @@ impl Snapshot {
         if self.readable_views.borrow().contains(robot) {
             return Ok(());
         }
-        super::names::validate(&self.conn)?;
-        let projection =
-            super::publication::readable_sql(&self.conn, robot, "lake.", "memory.", c)?;
         let aliases = self
             .conn
             .prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=?")?
@@ -439,9 +433,9 @@ impl Snapshot {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         for alias in aliases {
             c.check()?;
+            let alias = super::names::quote_identifier(&alias);
             self.conn.execute_batch(&format!(
-                "CREATE VIEW memory.observations.{} AS {projection}",
-                super::names::quote_identifier(&alias)
+                "CREATE VIEW memory.observations.{alias} AS SELECT * FROM lake.observations.{alias}"
             ))?;
         }
         self.readable_views.borrow_mut().insert(robot.to_owned());
@@ -452,27 +446,6 @@ impl Snapshot {
         if self.signal_views.borrow().contains(robot) {
             return Ok(());
         }
-        super::names::validate(&self.conn)?;
-        self.prepare_analytical_view(robot, c)?;
-        let title = super::names::session_title_sql(&self.conn)?;
-        let mut columns = String::new();
-        for binding in super::names::analytical_bindings(&self.conn, robot, c)? {
-            for name in std::iter::once(&binding.column).chain(binding.aliases.iter()) {
-                for suffix in super::names::SUFFIXES {
-                    columns.push_str(&format!(
-                        ",raw.{} AS {}",
-                        super::names::quote_identifier(&format!(
-                            "{}{suffix}",
-                            binding.legacy_column
-                        )),
-                        super::names::quote_identifier(&format!("{name}{suffix}"))
-                    ));
-                }
-            }
-        }
-        let projection = format!(
-            "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence,raw._hs_session_time_us AS session_time_us{columns} FROM memory.analytical.robot_{robot} raw JOIN lake.catalog.robots r ON r.id=raw._hs_robot_id JOIN lake.catalog.sessions s ON s.id=raw._hs_session_id JOIN lake.catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN lake.catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN lake.catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
-        );
         let aliases = self
             .conn
             .prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=?")?
@@ -480,9 +453,9 @@ impl Snapshot {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         for alias in aliases {
             c.check()?;
+            let alias = super::names::quote_identifier(&alias);
             self.conn.execute_batch(&format!(
-                "CREATE VIEW memory.signals.{} AS {projection}",
-                super::names::quote_identifier(&alias)
+                "CREATE VIEW memory.signals.{alias} AS SELECT * FROM lake.signals.{alias}"
             ))?;
         }
         self.signal_views.borrow_mut().insert(robot.to_owned());
@@ -490,9 +463,7 @@ impl Snapshot {
     }
 
     fn prepare_analytical_view(&self, robot: &str, c: &Control) -> Result<()> {
-        if self.analytical_views.borrow().contains(robot) {
-            return Ok(());
-        }
+        c.check()?;
         if !generated_id(robot) {
             return Err(Error::new(
                 "invalid_sql",
@@ -507,85 +478,10 @@ impl Snapshot {
         if exists != 1 {
             return Err(Error::new("missing_entity", "Robot does not exist"));
         }
-        super::storage::validate_robot_raw_columns(&self.conn, robot)?;
-        let fields = self.conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?
-            .query_map([robot], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
-            .collect::<std::result::Result<Vec<_>,_>>()?;
-        let mut joins = String::new();
-        let mut projection = String::new();
-        let mut bindings: Vec<(Vec<String>, String, Vec<String>)> = fields
-            .into_iter()
-            .map(|(field, alias, declared)| (vec![field], declared, vec![alias]))
-            .collect();
-        for signal in super::mappings::read_signals(&self.conn, Some(robot))? {
-            let declared = self.conn.query_row(
-                "SELECT declared_type FROM catalog.fields WHERE id=?",
-                [&signal.field_ids[0]],
-                |r| r.get(0),
-            )?;
-            let names = std::iter::once(signal.name).chain(signal.aliases).collect();
-            bindings.push((signal.field_ids, declared, names));
+        if self.analytical_views.borrow().contains(robot) {
+            return Ok(());
         }
-        for (index, (fields, declared, names)) in bindings.into_iter().enumerate() {
-            c.check()?;
-            let ids = fields
-                .iter()
-                .map(|f| literal(f))
-                .collect::<Vec<_>>()
-                .join(",");
-            let payload = payload_column(&declared);
-            // A source's sequence resolves its own ties. Different sources at the
-            // latest external time remain competing observations, never UUID ordered.
-            joins.push_str(&format!(" LEFT JOIN LATERAL (
-                SELECT CASE WHEN count(*)=1 THEN first(observation) END AS observation FROM (
-                    SELECT struct_pack(value := p.{payload}, field := p.field_id, source := p.source_id, seq := p.source_sequence, time := p.source_time_us, aligned := p.session_time) AS observation,
-                        dense_rank() OVER (ORDER BY coalesce(p.session_time,p.source_time_us) DESC) AS latest
-                    FROM events p WHERE p.field_id IN ({ids}) AND p.session_id=e.session_id AND (
-                        (p.source_id=e.source_id AND p.segment_id=e.segment_id AND p.source_sequence<=e.source_sequence) OR
-                        (p.source_id<>e.source_id AND p.session_time IS NOT NULL AND e.session_time IS NOT NULL
-                         AND p.method IN ('source_reference','clock_anchor','state_transitions') AND e.method IN ('source_reference','clock_anchor','state_transitions')
-                         AND p.session_time<e.session_time
-                         AND e.session_time BETWEEN greatest(p.interval_start,e.interval_start) AND least(p.interval_end,e.interval_end)
-                         AND p.session_time>=greatest(p.interval_start,e.interval_start)))
-                    QUALIFY row_number() OVER (PARTITION BY p.source_id,p.segment_id ORDER BY p.source_sequence DESC)=1
-                ) candidates WHERE latest=1
-            ) carried_{index} ON true"));
-            for name in names {
-                for (member, suffix) in [
-                    ("value", ""),
-                    ("field", "_origin_field_id"),
-                    ("source", "_origin_source_id"),
-                    ("seq", "_origin_sequence"),
-                    ("time", "_origin_time_us"),
-                    ("aligned", "_origin_session_time_us"),
-                ] {
-                    // Retain the old generated field columns and add full provenance.
-                    projection.push_str(&format!(
-                        ",carried_{index}.observation.{member} AS {}",
-                        super::mappings::quote_name(&format!("{name}{suffix}"))
-                    ));
-                }
-            }
-        }
-        self.conn.execute_batch(&format!("CREATE VIEW memory.analytical.robot_{robot} AS
-            WITH ordered AS (
-                SELECT t.*,s.robot_id,r.session_id,s.recording_id,
-                    CASE WHEN t.source_time_us < lag(t.source_time_us) OVER (PARTITION BY t.source_id ORDER BY t.source_sequence) THEN 1 ELSE 0 END AS reset
-                FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id
-                JOIN lake.catalog.recordings r ON r.id=s.recording_id
-                WHERE (s.decoder={} AND s.format_version=256) OR (s.decoder={} AND s.format_version=19)
-            ), segmented AS (
-                SELECT *,CAST(sum(reset) OVER (PARTITION BY source_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS BIGINT) AS segment_id FROM ordered
-            ), events AS (
-                SELECT t.*,a.offset_us,a.method,a.residual_us,a.uncertainty_us,
-                    t.source_time_us+a.offset_us AS session_time,
-                    g.start_time_us+a.offset_us AS interval_start,g.end_time_us+a.offset_us AS interval_end
-                FROM segmented t LEFT JOIN lake.catalog.source_segments g ON g.source_id=t.source_id AND g.segment_id=t.segment_id
-                LEFT JOIN lake.catalog.alignments a ON a.source_id=g.source_id AND a.segment_id=g.segment_id AND a.session_id=t.session_id AND a.start_time_us=g.start_time_us AND a.end_time_us=g.end_time_us
-            ) SELECT e.robot_id AS _hs_robot_id,e.session_id AS _hs_session_id,e.recording_id AS _hs_recording_id,e.source_id AS _hs_source_id,e.source_sequence AS _hs_source_sequence,e.source_time_us AS _hs_source_time_us,
-                e.segment_id AS _hs_segment_id,e.session_time AS _hs_session_time_us,e.offset_us AS _hs_offset_us,
-                e.method AS _hs_alignment_method,e.uncertainty_us AS _hs_uncertainty_us,e.residual_us AS _hs_residual_us{projection}
-                FROM events e {joins}",literal(super::import::DECODER),literal(super::import::HOOT_DECODER)))?;
+        self.conn.execute_batch(&format!("CREATE VIEW memory.analytical.robot_{robot} AS SELECT * FROM lake.analytical.robot_{robot}"))?;
         self.analytical_views.borrow_mut().insert(robot.to_owned());
         Ok(())
     }
@@ -638,15 +534,18 @@ impl Snapshot {
         let watchdog = InterruptGuard::start(&self.conn, c)?;
         let result = (|| -> Result<QueryResult> {
             self.prepare_raw_views(&statements, c)?;
-            let mut stmt = self
-                .conn
-                .prepare(sql)
-                .map_err(|e| Error::new("invalid_sql", e))?;
+            let bind_started = Instant::now();
+            let prepared = self.conn.prepare(sql);
+            crate::diagnostics::log("DEBUG", json!({"event":"query_bind", "elapsed_seconds":bind_started.elapsed().as_secs_f64(), "success":prepared.is_ok()}).to_string());
+            let mut stmt = prepared.map_err(|e| Error::new("invalid_sql", e))?;
             // duckdb-rs 1.20000.1: stream_arrow executes the statement with
             // duckdb_execute_prepared_streaming. Dropping its unconsumed handle
             // leaves the result on Statement; raw_query only creates Rows over
             // that result, without execution or Arrow column-name rewriting.
-            drop(stmt.stream_arrow([])?);
+            let execution_started = Instant::now();
+            let execution = stmt.stream_arrow([]).map(drop);
+            crate::diagnostics::log("DEBUG", json!({"event":"query_native_execute", "elapsed_seconds":execution_started.elapsed().as_secs_f64(), "success":execution.is_ok()}).to_string());
+            execution?;
             let mut cursor = stmt.raw_query();
             let statement = cursor.as_ref().unwrap();
             let columns = (0..statement.column_count())
@@ -771,7 +670,7 @@ mod tests {
 
     #[test]
     fn readable_signal_registration_measurements() {
-        // Bounded metadata/telemetry fixtures: enough to compare registration growth,
+        // Bounded metadata/telemetry fixtures: compare durable binding costs,
         // not a throughput benchmark or a production latency assertion.
         for (shape, sessions, width, robots) in [
             ("one", 1, 2, 1),
@@ -844,6 +743,7 @@ mod tests {
                 // its legacy spelling while exposing the qualified public spelling.
                 conn.execute_batch(&format!("INSERT INTO catalog.signals VALUES ('00000000000000000000000000000001','{robot}','session_key',1,true); INSERT INTO catalog.signal_fields VALUES ('00000000000000000000000000000001','{first}');")).unwrap();
                 super::super::names::publish(&conn, &c).unwrap();
+                super::super::publication::publish(&conn, robot, &c).unwrap();
                 conn.execute_batch("COMMIT").unwrap();
             }
             let mut expected = None;
@@ -867,8 +767,9 @@ mod tests {
                 let preparation = start.elapsed();
                 drop(preparation_interrupt);
                 preparation_control.check().unwrap();
-                assert_eq!(snapshot.analytical_views.borrow().len(), 1);
-                assert_eq!(snapshot.signal_views.borrow().len(), usize::from(readable));
+                assert!(snapshot.analytical_views.borrow().is_empty());
+                assert!(snapshot.signal_views.borrow().is_empty());
+                assert_eq!(snapshot.conn.query_row("SELECT count(*) FROM duckdb_views() WHERE database_name='memory' AND schema_name IN ('raw','analytical','observations','signals')", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
                 assert!(snapshot.raw_views.borrow().is_empty());
                 assert!(snapshot.readable_views.borrow().is_empty());
                 for unrelated in ids.iter().skip(1) {

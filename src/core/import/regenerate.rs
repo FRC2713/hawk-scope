@@ -33,12 +33,12 @@ fn compatible(conn: &duckdb::Connection, state: &Source) -> Result<bool> {
         r.get(0)
     })?;
     let hoot = state.decoder == HOOT_DECODER;
-    if ![5, 6, 7, 8].contains(&schema)
+    if ![5, 6, 7, 8, 10].contains(&schema)
         || !(hoot && state.format == 19 || state.decoder == DECODER && state.format == 256)
     {
         return Err(Error::new(
             "incompatible_source",
-            "Regeneration requires catalog schema 5, 6, 7 or 8 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
+            "Regeneration requires catalog schema 5, 6, 7, 8 or 10 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
         ));
     }
     if state.robot.len() != 32 || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -257,6 +257,7 @@ impl Library {
             conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
             conn.execute("UPDATE catalog.sources SET revision=?,publication_token=?,observations=?,modified_sequence=(SELECT modified_sequence FROM catalog.library) WHERE id=?",params![revision,token,observations,source])?;
             storage::validate_robot_raw_columns(&conn, &state.robot)?;
+            super::super::publication::publish(&conn, &state.robot, c)?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -288,8 +289,11 @@ impl Library {
     ) -> Result<()> {
         // A cancelled caller must not interrupt determination of the durable outcome.
         match self.connect(true, &Control::default()).and_then(|conn| {
+            conn.execute_batch("BEGIN")?;
             let _interrupt = InterruptGuard::start(&conn, &Control::default())?;
-            source_state(&conn, source)
+            let state = source_state(&conn, source)?;
+            super::super::publication::validate_robot(&conn, &state.robot, &Control::default())?;
+            Ok(state)
         }) {
             Ok(state) if state.revision == revision && state.token == token => Ok(()),
             Ok(_) => Err(Error::new("publication_failed", cause)),
@@ -401,6 +405,24 @@ mod tests {
         assert_eq!(result.observations, 6);
         l.reconcile_regeneration(&source, result.revision, &result.publication_token, &cause)
             .unwrap();
+        {
+            let conn = l.connect(false, &c).unwrap();
+            conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=999")
+                .unwrap();
+            assert_eq!(
+                l.reconcile_regeneration(
+                    &source,
+                    result.revision,
+                    &result.publication_token,
+                    &cause
+                )
+                .unwrap_err()
+                .code,
+                "indeterminate"
+            );
+            conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=2")
+                .unwrap();
+        }
         assert_eq!(
             l.reconcile_regeneration(&source, result.revision, &initial.token, &cause)
                 .unwrap_err()
@@ -410,7 +432,7 @@ mod tests {
         for (change, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=99".to_string(),
-                "UPDATE catalog.library SET schema_version=5".to_string(),
+                "UPDATE catalog.library SET schema_version=10".to_string(),
             ),
             (
                 "UPDATE catalog.sources SET decoder='unsupported'".to_string(),

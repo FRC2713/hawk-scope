@@ -1,0 +1,5 @@
+warning: in the working copy of 'src/core/import/regenerate.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/publication.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/query.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/external_raw.rs', LF will be replaced by CRLF the next time Git touches it
+exit_code=0

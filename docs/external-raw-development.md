@@ -1,16 +1,17 @@
-# Direct raw SQL development contract
+# Direct raw and analytical SQL development contract
 
 This is a development-only interface for disposable new libraries. External support
 remains gated on Stories 3.15 and 3.16 (reader-safe maintenance, upgrades and archives).
 Do not use this recipe with a user's existing library, run destructive maintenance,
-or replace a directory while external readers are attached. Analytical views remain
-application-generated until Story 3.14.
+or replace a directory while external readers are attached. Raw and analytical definitions are published together by the writer.
 
-New libraries use metadata schema **9**, public contract **1**, generator **1**.
-Old Hawk Scope writers accept only schemas 5–8 and therefore reject these libraries.
-Existing schemas 5–8 remain application-readable and are never silently upgraded.
-They have no direct raw publication guarantee. Backup and regeneration reject schema
-9 until their later lifecycle integration; keep the library and originals intact.
+New libraries use metadata schema **10**, public contract **2**, generator **2**.
+Raw-only Hawk Scope writers accept at most schema 9 and therefore reject these libraries.
+Existing schemas 5-9 are never silently upgraded. SQL queries and discovery require
+the complete schema-10 publication and fail with upgrade guidance on older libraries.
+Schema-9 libraries are rejected by this writer to prevent stale raw-only publications.
+Regeneration supports schema 10 and validates the full publication on uncertain commit.
+Archive and explicit upgrade integration remain deferred to Story 3.16.
 
 ## Compatible offline client
 
@@ -49,8 +50,8 @@ LOAD '/preinstalled/ducklake.duckdb_extension';
 ATTACH 'ducklake:sqlite:/existing/library/catalog.sqlite' AS analysis
     (DATA_PATH '/existing/library/data', AUTOMATIC_MIGRATION false, READ_ONLY);
 BEGIN;
-SELECT schema_version FROM analysis.catalog.library; -- require exactly 9
-SELECT * FROM analysis.discovery.contract;           -- require contract/generator 1
+SELECT schema_version FROM analysis.catalog.library; -- require exactly 10
+SELECT * FROM analysis.discovery.contract;           -- require contract/generator 2
 SELECT * FROM analysis.discovery.columns;
 SELECT * FROM analysis.observations.robot_key;
 COMMIT;
@@ -63,7 +64,7 @@ or punctuation. Explicit catalog qualification works without `USE`; alternativel
 `memory` objects or register any views in a reader.
 
 Use a caller alias that does not collide with any referenced schema: avoid `raw`,
-`telemetry`, `catalog`, `observations` and `discovery`. Native DuckDB ambiguously binds
+`telemetry`, `catalog`, `analytical`, `signals`, `observations` and `discovery`. Native DuckDB ambiguously binds
 two-part stored references when a catalog and schema share a name. Both
 `first_reader` and `second_reader` are tested in fresh processes. This is an explicit
 runtime alias restriction, not a requirement to use `lake`.
@@ -80,7 +81,8 @@ robot keys/labels, field/source IDs, declared types and original field metadata.
 `discovery.identities` gives immutable keys, preferred names and directly resolving
 retained aliases. `discovery.sessions` gives dynamic session labels;
 `discovery.sources` supplies original/retained provenance and decoder information.
-`discovery.contract` specifies versions, microsecond units and sparse raw semantics;
+`discovery.signal_fields` exposes canonical mapping membership and aliases.
+`discovery.contract` specifies versions, microsecond units and raw/analytical semantics;
 `discovery.publications` exposes per-robot generator and definition fingerprints.
 Native `information_schema.columns` and `duckdb_views()` enumerate the stored views.
 
@@ -88,11 +90,43 @@ Each raw row represents one original observation. Preserve repeated values and e
 timestamps; `source_sequence` orders observations within one source. Integers/lists
 retain native types, opaque unsupported raw types remain BLOBs, and unobserved fields
 are null on that row. There is no raw carry-forward, cross-source ordering, alignment
-or continuity inference. Empty robots publish seven typed metadata columns and zero
-rows. Adding fields extends the publication atomically with imported data.
+or continuity inference. Empty readable observation views publish seven metadata columns; readable signal
+views publish eight. Both have zero rows. Adding fields extends the publication atomically with imported data.
 
 Publication generates only the affected robot. Labels join authoritative metadata
 dynamically. Imports, naming aliases, SQL definitions, discovery and markers commit
 together; rollback preserves the previous complete publication. Uncertain commit
 reconciliation verifies source membership, authoritative generated definitions,
 stored SQL hashes, and published column discovery before reporting success.
+
+## Application compatibility and interpretation
+
+`raw.robot_<id>` and `analytical.robot_<id>` are durable relations with the legacy
+column order, names and types. Application `memory.raw` and `memory.analytical`
+wrappers use only `SELECT * FROM lake.<schema>.robot_<id>`. The retained
+`memory.observations.<alias>` and `memory.signals.<alias>` wrappers likewise select
+directly from the matching durable readable relation. These four wrapper families
+exist for historical SQL, including explicit `memory` qualifiers; user SQL is never
+rewritten and query history retains the submitted text. No wrapper computes values.
+
+Ordinary schema-qualified queries bind directly to the durable catalog. Only explicit
+`memory` references create the compatibility wrappers. Read snapshots validate native
+stored SQL and the ordered column manifest against their publication fingerprint;
+they never invoke the publisher's semantic generator or rebind every unused view. Missing or modified views
+fail explicitly. Mapping changes publish affected robot definitions in the same
+transaction. Alignment joins authoritative segment/alignment tables dynamically.
+Use `BEGIN`/`COMMIT` around related external queries to retain one interpretation.
+`signals` contains sample-driven carry with field/source/sequence/source-time/
+session-time origins. Unknown alignment, reset boundaries and competing origins
+remain meaningful nulls; cross-source carry is strictly earlier and bounded by
+established alignment evidence. See `discovery.contract` and `discovery.columns`.
+
+Story 3.14 measurements are logged separately for publisher DDL, application
+snapshot validation/preparation, and fresh external attach/bind/query in the
+verification logs referenced by its plan. Runtime hashes above are unchanged.
+
+The publisher validates each definition and records its native column types before
+commit. Each carry calculation uses a separate materialized CTE over shared events;
+a private event identity preserves row multiplicity when the results join together.
+Carry predicates, tie ranking, ambiguity rules and all exposed columns are unchanged.
+This bounds wide-schema planner expansion without client-specific optimizer settings.

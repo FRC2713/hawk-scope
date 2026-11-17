@@ -95,7 +95,9 @@ fn held_external_process_observes_atomic_columns_labels_and_rows() {
         json!([["First", 10]])
     );
     assert_eq!(
-        request("SELECT count(*) FROM discovery.columns WHERE field_name='new field'"),
+        request(
+            "SELECT count(*) FROM discovery.columns WHERE relation_name LIKE 'observations.%' AND field_name='new field'"
+        ),
         json!([[0]])
     );
     request("COMMIT");
@@ -107,7 +109,9 @@ fn held_external_process_observes_atomic_columns_labels_and_rows() {
         json!([["Changed", 10], ["Second", 20]])
     );
     assert_eq!(
-        request("SELECT count(*) FROM discovery.columns WHERE field_name='new field'"),
+        request(
+            "SELECT count(*) FROM discovery.columns WHERE relation_name LIKE 'observations.%' AND field_name='new field'"
+        ),
         json!([[2]])
     );
     drop(request);
@@ -291,13 +295,13 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
             "first_reader",
             "SELECT contract_version,generator_version,metadata_version FROM discovery.contract"
         )["rows"],
-        json!([[1, 1, 9]])
+        json!([[2, 2, 10]])
     );
     assert_eq!(
         external(
             &root,
             "first_reader",
-            "SELECT count(*) FROM discovery.columns WHERE field_name='Drive/Speed' AND column_name='new speed'"
+            "SELECT count(*) FROM discovery.columns WHERE relation_name LIKE 'observations.%' AND field_name='Drive/Speed' AND column_name='new speed'"
         )["rows"],
         json!([[2]])
     );
@@ -331,14 +335,14 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
         external(
             &root,
             "first_reader",
-            "SELECT count(*) FROM discovery.columns WHERE field_name='x'"
+            "SELECT count(*) FROM discovery.columns WHERE relation_name LIKE 'observations.%' AND field_name='x'"
         )["rows"],
         json!([[0]])
     );
     assert!(
         library
             .regenerate(&names.sources[0].entity_id, &fixture::control())
-            .is_err()
+            .is_ok()
     );
 }
 
@@ -403,6 +407,37 @@ fn wider_publication_keeps_unrelated_robots_stable() {
     assert_eq!(result["rows"], json!([[7, null], [null, 9]]));
     println!(
         "24 fields / 4 robots fresh attach, bind, query: {:?}",
+        start.elapsed()
+    );
+    let sql = "SELECT field_0,field_23 FROM signals.robot_0 ORDER BY source_sequence";
+    let start = std::time::Instant::now();
+    assert_eq!(
+        external(&root, "analytical_reader", sql)["rows"],
+        json!([[7, null], [7, 9]])
+    );
+    println!(
+        "24 fields / 4 robots external analytical attach/bind/query: {:?}",
+        start.elapsed()
+    );
+    let start = std::time::Instant::now();
+    let snapshot = library.snapshot(&fixture::control()).unwrap();
+    println!(
+        "24 fields / 4 robots adapter preparation: {:?}",
+        start.elapsed()
+    );
+    let start = std::time::Instant::now();
+    let application = snapshot.execute(sql, Default::default(), &fixture::control());
+    for entry in hawk_scope::diagnostics::snapshot()
+        .entries
+        .iter()
+        .filter(|entry| entry.contains("query_bind") || entry.contains("query_native_execute"))
+    {
+        println!("{entry}");
+    }
+    let application = application.unwrap();
+    assert_eq!(json!(application.rows), json!([["7", null], ["7", "9"]]));
+    println!(
+        "24 fields / 4 robots adapter analytical bind/query: {:?}",
         start.elapsed()
     );
     for line in hawk_scope::diagnostics::snapshot()
