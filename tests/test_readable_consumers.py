@@ -12,8 +12,45 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from package_agent_skills import package
 from verify_agent_skills import fixture
+from verify_readable_delivery import check_result, check_statement, hide_originals
 
 class ReadableConsumers(unittest.TestCase):
+    def test_delivery_rejects_unscoped_or_unordered_sql(self):
+        bad_sql = {
+            'raw': """SELECT source_time_us, "old_speed" FROM observations."readable_robot" WHERE session_key='duplicate' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
+            'session': """SELECT "speed" FROM signals."readable_robot" ORDER BY source_key, source_sequence LIMIT 1000""",
+            'comparison': """SELECT avg("speed") AS sample_row_aggregate FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') GROUP BY robot_key, session_key LIMIT 1000""",
+            'rename': """SELECT "speed" FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') ORDER BY session_key LIMIT 1000""",
+        }
+        for task, statement in bad_sql.items():
+            with self.subTest(task=task), self.assertRaisesRegex(ValueError, 'scope or ordering'):
+                check_statement(task, statement)
+
+    def test_delivery_rejects_schema_changes_with_identical_rows(self):
+        expected = {'columns': [['speed', 'BIGINT']], 'rows': [['10']]}
+        for surface, key in [('cli', 'logical_type'), ('native-relocated', 'type')]:
+            for name, kind in [('new_name', 'BIGINT'), ('speed', 'VARCHAR')]:
+                with self.subTest(surface=surface, name=name, kind=kind), self.assertRaisesRegex(ValueError, 'schema'):
+                    check_result(surface, 'raw', {'columns': [{'name': name, key: kind}],
+                                 'rows': [['10']], 'complete': True}, expected)
+
+    def test_delivery_returns_originals_after_restore_or_setup_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / n for n in ('library', 'old_speed.wpilog', 'new_speed.wpilog')]
+            paths[0].mkdir()
+            for path in paths[1:]:
+                path.write_bytes(b'fixture')
+            with self.assertRaisesRegex(RuntimeError, 'read failed'):
+                with hide_originals(paths):
+                    self.assertTrue(all(not p.exists() for p in paths))
+                    raise RuntimeError('read failed')
+            paths[-1].with_suffix('.wpilog.unavailable').touch()
+            with self.assertRaisesRegex(ValueError, 'occupied'):
+                with hide_originals(paths):
+                    self.fail('Partial move must unwind')
+            self.assertTrue(paths[0].is_dir())
+            self.assertEqual([p.read_bytes() for p in paths[1:]], [b'fixture', b'fixture'])
+
     def test_readable_consumer_native_nonfinite_scalar_nested_and_packaged_execution(self):
         spec = importlib.util.spec_from_file_location('native', ROOT / 'skills/hawk-scope/scripts/read_native.py')
         native = importlib.util.module_from_spec(spec)
@@ -78,12 +115,9 @@ class ReadableConsumers(unittest.TestCase):
                 signal = next(b for b in names['analytical'] if b['signal_id'])
                 sql = [raw['raw_example'], signal['session_example'], signal['comparison_example'], signal['rename_example']]
                 emitted.append(sql)
-                expected = [
-                    [['10', '10']],
-                    [['readable_robot', 'duplicate', 'old_speed', '10', '10', '0', '10'], ['readable_robot', 'duplicate', 'old_speed', '20', '20', '1', '10']],
-                    [['readable_robot', 'duplicate', 10.0], ['readable_robot', 'duplicate_2', 30.0]],
-                    [['readable_robot', 'duplicate', '10', '10', '0', '10'], ['readable_robot', 'duplicate', '20', '20', '1', '10'], ['readable_robot', 'duplicate_2', '10', '10', '0', '30'], ['readable_robot', 'duplicate_2', '20', '20', '1', '30']]]
-                for statement, rows in zip(sql, expected):
+                oracle = json.loads((ROOT / 'tests/fixtures/readable-expected.json').read_text())
+                expected = [oracle[task]['rows'] for task in ('raw', 'session', 'comparison', 'rename')]
+                for statement, rows in zip(sql, expected, strict=True):
                     for forbidden in ('SELECT *', '_hs_', 'catalog.', robot):
                         self.assertNotIn(forbidden, statement)
                     result = helper(['query', '--sql', statement, '--max-rows', '100', '--max-bytes', '1048576'])

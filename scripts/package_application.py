@@ -16,7 +16,8 @@ from package_agent_skills import source_state
 ROOT = Path(__file__).resolve().parents[1]
 VERIFICATION_SCRIPTS = ('package_agent_skills.py', 'verify_agent_skills.py',
     'verify_agent_journeys.py', 'verify_reports.py', 'verify_knowledge.py',
-    'verify_knowledge_viewer.py', 'verify_release.py', 'verify_release_recovery.py')
+    'verify_knowledge_viewer.py', 'verify_release.py', 'verify_release_recovery.py',
+    'verify_readable_delivery.py')
 PLATFORMS = {
     ("Windows", "AMD64"): "windows_amd64",
     ("Linux", "x86_64"): "linux_amd64",
@@ -86,13 +87,15 @@ def main():
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
         shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
     (output / "docs").mkdir()
-    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md", "release-handoff.md"]:
+    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md", "release-handoff.md", "readable-sql-handoff.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
     (output / "verification").mkdir()
     (output / 'verification/scripts').mkdir()
     for name in VERIFICATION_SCRIPTS:
         shutil.copy2(ROOT / 'scripts' / name, output / 'verification/scripts' / name)
     (output / 'verification/tests/fixtures').mkdir(parents=True)
+    shutil.copy2(ROOT / 'tests/fixtures/readable-expected.json',
+                 output / 'verification/tests/fixtures/readable-expected.json')
     shutil.copy2(ROOT / 'tests/fixtures/comparison-expected.json',
                  output / 'verification/tests/fixtures/comparison-expected.json')
     shutil.copy2(ROOT / "tests/fixtures/synthetic-two-double.hoot", output / "verification/synthetic-two-double.hoot")
