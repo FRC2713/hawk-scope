@@ -4,7 +4,7 @@ use hawk_scope::core::{Library, import::ImportDestination, query::Limits};
 use serde_json::Value;
 
 #[test]
-fn readable_raw_manifest_and_legacy_parity() {
+fn readable_raw_manifest_and_durable_parity() {
     let dir = tempfile::tempdir().unwrap();
     let library = Library::open(dir.path().join("library")).unwrap();
     let robot = library
@@ -53,16 +53,16 @@ fn readable_raw_manifest_and_legacy_parity() {
         .query(&sql, Limits::default(), &fixture::control())
         .unwrap();
     assert_eq!(serde_json::json!(actual.rows), expected["rows"]);
-    let legacy_columns=library.query(&format!("SELECT column_name FROM catalog.fields WHERE source_id='{source}' ORDER BY entry_id"),Limits::default(),&fixture::control()).unwrap();
-    let legacy=library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{},{} FROM raw.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence",legacy_columns.rows[0][0].as_str().unwrap(),legacy_columns.rows[1][0].as_str().unwrap()),Limits::default(),&fixture::control()).unwrap();
-    assert_eq!(actual.rows, legacy.rows);
+    let durable_columns=library.query(&format!("SELECT column_name FROM catalog.fields WHERE source_id='{source}' ORDER BY entry_id"),Limits::default(),&fixture::control()).unwrap();
+    let durable=library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{},{} FROM raw.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence",durable_columns.rows[0][0].as_str().unwrap(),durable_columns.rows[1][0].as_str().unwrap()),Limits::default(),&fixture::control()).unwrap();
+    assert_eq!(actual.rows, durable.rows);
     assert_eq!(
         actual
             .columns
             .iter()
             .map(|c| &c.logical_type)
             .collect::<Vec<_>>(),
-        legacy
+        durable
             .columns
             .iter()
             .map(|c| &c.logical_type)
@@ -188,7 +188,7 @@ fn readable_aliases_labels_and_held_snapshot_are_stable() {
         query(
             &library,
             &format!(
-                "SELECT count(*) FROM memory.observations.{relation} WHERE session_name='Changed'"
+                "SELECT count(*) FROM lake.observations.{relation} WHERE session_name='Changed'"
             )
         )
         .rows[0][0],
@@ -202,9 +202,9 @@ fn readable_aliases_labels_and_held_snapshot_are_stable() {
         .rows[0][0],
         "2"
     );
-    let legacy = query(&library, &format!("SELECT * FROM raw.robot_{robot}"));
+    let durable = query(&library, &format!("SELECT * FROM raw.robot_{robot}"));
     assert_eq!(
-        &legacy
+        &durable
             .columns
             .iter()
             .map(|c| c.name.as_str())
@@ -218,7 +218,7 @@ fn readable_aliases_labels_and_held_snapshot_are_stable() {
             "_hs_source_time_us"
         ]
     );
-    assert_eq!(legacy.columns.len(), 10);
+    assert_eq!(durable.columns.len(), 10);
     let reopened = Library::open(&library.root).unwrap();
     assert_eq!(
         reopened
@@ -400,105 +400,25 @@ fn edit(library: &Library, sql: &str) {
 }
 
 #[test]
-fn readable_explicit_upgrade_old_versions_and_rollback() {
-    for version in [5, 6, 7] {
-        let (dir, library, robot) = common::setup();
-        single(&library, dir.path(), &robot, "old.wpilog", "Old", 5);
-        let mut downgrade = format!(
-            "DROP TABLE catalog.name_bindings; DROP TABLE catalog.name_aliases; DROP TABLE catalog.signal_name_reservations; UPDATE catalog.library SET schema_version={version}"
+fn readable_discovery_rejects_old_metadata_without_mutation() {
+    for version in [1, 2, 3, 4, 5, 6, 7, 8, 10] {
+        let (_dir, library, _robot) = common::setup();
+        edit(
+            &library,
+            &format!("UPDATE catalog.library SET schema_version={version}"),
         );
-        if version < 7 {
-            downgrade
-                .push_str("; DROP TABLE catalog.history; DROP TABLE catalog.history_operations");
-        }
-        if version == 5 {
-            downgrade.push_str(
-                "; DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations",
-            );
-        }
-        edit(&library, &downgrade);
-        if version == 7 {
-            let field = query(&library, "SELECT id FROM catalog.fields WHERE name='x'").rows[0][0]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            library
-                .create_signal(
-                    &robot,
-                    &hawk_scope::core::mappings::SignalInput {
-                        name: "x".into(),
-                        field_ids: vec![field],
-                        assert_equivalent: true,
-                        ..Default::default()
-                    },
-                    &fixture::control(),
-                )
-                .unwrap();
-        }
-        if version == 5 {
-            let backup_dir = tempfile::tempdir().unwrap();
-            let archive = backup_dir.path().join("old-archive");
-            let restored = backup_dir.path().join("old-restored");
-            library.backup(&archive, &fixture::control()).unwrap();
-            Library::restore(&archive, &restored, &fixture::control()).unwrap();
-            let restored = Library::open(restored).unwrap();
-            assert_eq!(
-                restored
-                    .readable_names(None, &fixture::control())
-                    .unwrap_err()
-                    .code,
-                "names_not_prepared"
-            );
-            restored.prepare_names(&fixture::control()).unwrap();
-            assert_eq!(
-                query(&restored, "SELECT count(*) FROM observations.test").rows[0][0],
-                "2"
-            );
-        }
-
+        let before = std::fs::read(library.root.join("catalog.sqlite")).unwrap();
         assert_eq!(
             library
                 .readable_names(None, &fixture::control())
                 .unwrap_err()
                 .code,
-            "names_not_prepared"
+            "unsupported_schema"
         );
         assert_eq!(
-            query(&library, "SELECT schema_version FROM catalog.library").rows[0][0],
-            serde_json::json!(version)
+            std::fs::read(library.root.join("catalog.sqlite")).unwrap(),
+            before
         );
-        assert_eq!(
-            query(&library, &format!("SELECT count(*) FROM raw.robot_{robot}")).rows[0][0],
-            "2"
-        );
-        // Missing order makes name publication fail after DDL/version writes; all roll back.
-        edit(&library, "UPDATE catalog.raw_columns SET ordinal=-1");
-        assert!(library.prepare_names(&fixture::control()).is_err());
-        assert_eq!(query(&library,"SELECT count(*) FROM information_schema.tables WHERE table_schema='catalog' AND table_name='name_bindings'").rows[0][0],"0");
-        // Restore input before successful preparation; cancellation must never migrate.
-        let cancelled = fixture::control();
-        cancelled.cancel();
-        assert!(library.prepare_names(&cancelled).is_err());
-        assert_eq!(
-            query(&library, "SELECT schema_version FROM catalog.library").rows[0][0],
-            serde_json::json!(version)
-        );
-        edit(
-            &library,
-            "UPDATE catalog.raw_columns SET ordinal=CASE WHEN field_id=(SELECT id FROM catalog.fields WHERE name='x') THEN 0 ELSE 1 END",
-        );
-        library.prepare_names(&fixture::control()).unwrap();
-        assert_eq!(
-            query(&library, "SELECT schema_version FROM catalog.library").rows[0][0],
-            serde_json::json!(8)
-        );
-        let names = library.readable_names(None, &fixture::control()).unwrap();
-        assert_eq!(names.robots[0].key, "test");
-        assert_eq!(
-            query(&library, names.fields[0].raw_example.as_ref().unwrap()).rows[0][1],
-            "5"
-        );
-        library.prepare_names(&fixture::control()).unwrap();
     }
 }
 
@@ -530,17 +450,17 @@ fn readable_backup_regeneration_and_bounded_hoot_preserve_bindings() {
             .as_str()
             .unwrap()
             .to_owned();
-        let legacy = query(
+        let durable = query(
             &library,
             &format!(
                 "SELECT _hs_source_time_us,{col} FROM raw.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
                 field.source_id.as_ref().unwrap()
             ),
         );
-        assert_eq!(readable.rows, legacy.rows);
+        assert_eq!(readable.rows, durable.rows);
         assert_eq!(
             readable.columns[1].logical_type,
-            legacy.columns[1].logical_type
+            durable.columns[1].logical_type
         );
     }
     library
@@ -759,8 +679,10 @@ fn readable_import_rollback_limits_and_cancellation() {
     edit(
         &library,
         &format!(
-            "DELETE FROM catalog.raw_columns WHERE field_id='{}'; DELETE FROM catalog.fields WHERE id='{}'",
-            field.entity_id, field.entity_id
+            "DELETE FROM catalog.raw_columns WHERE field_id='{}'; DELETE FROM catalog.fields WHERE id='{}'; DROP VIEW {}",
+            field.entity_id,
+            field.entity_id,
+            field.relation.as_ref().unwrap()
         ),
     );
     assert!(
@@ -775,4 +697,26 @@ fn readable_import_rollback_limits_and_cancellation() {
             .code,
         "missing_entity"
     );
+}
+
+#[test]
+fn discovery_has_no_compatibility_fields() {
+    let (dir, library, robot) = common::setup();
+    single(&library, dir.path(), &robot, "fields.wpilog", "Session", 1);
+    let discovery = serde_json::to_value(
+        library
+            .readable_names(Some(&robot), &fixture::control())
+            .unwrap(),
+    )
+    .unwrap();
+    for binding in discovery["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(discovery["analytical"].as_array().unwrap())
+    {
+        assert!(binding.get("legacy_relation").is_none());
+        assert!(binding.get("legacy_column").is_none());
+        assert!(binding.get("source_column").is_none());
+    }
 }

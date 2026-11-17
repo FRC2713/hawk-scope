@@ -1,0 +1,12 @@
+{
+  "command": [
+    "git",
+    "diff",
+    "--check"
+  ],
+  "source_hash": "240b10f725fbac86f064b28c0fa80eb9070ab7848b6ab30b5e09dd91017d08a2",
+  "exit_code": 0,
+  "seconds": 0.23264455795288086,
+  "test_results": [],
+  "executed": 0
+}

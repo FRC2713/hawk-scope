@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Invalid generated identifier".into());
         }
     }
-    let raw = format!("memory.raw.robot_{robot}");
+    let raw = format!("lake.raw.robot_{robot}");
     let cases = [
         (
             "wide_preview",

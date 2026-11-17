@@ -220,7 +220,7 @@ impl Desktop {
                     copy_value(
                         ui,
                         "Relation",
-                        &format!("memory.analytical.robot_{}", draft.robot),
+                        &format!("lake.analytical.robot_{}", draft.robot),
                     );
                     if let Some(current) = self.catalog.signals.iter().find(|s| &s.id == signal) {
                         for name in std::iter::once(&current.name).chain(current.aliases.iter()) {

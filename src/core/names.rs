@@ -49,24 +49,13 @@ pub fn session_title(
         name.strip_suffix(".wpilog").unwrap_or(name).to_owned()
     }
 }
-pub(crate) fn session_title_sql(conn: &Connection) -> Result<String> {
-    session_title_sql_for(conn, "lake.")
-}
-pub(crate) fn session_title_sql_for(conn: &Connection, prefix: &str) -> Result<String> {
-    let catalog = if prefix.is_empty() {
-        conn.query_row("SELECT current_database()", [], |r| r.get::<_, String>(0))?
-    } else {
-        prefix.trim_end_matches('.').to_owned()
-    };
-    let metadata:i64=conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog=? AND table_schema='catalog' AND table_name='practice_metadata'",[catalog],|r|r.get(0))?;
-    let explicit = if metadata == 1 {
-        format!("EXISTS(SELECT 1 FROM {prefix}catalog.practice_metadata m WHERE m.session_id=s.id)")
-    } else {
-        "false".to_owned()
-    };
-    Ok(format!(
+pub(crate) fn session_title_sql(prefix: &str) -> String {
+    let explicit = format!(
+        "EXISTS(SELECT 1 FROM {prefix}catalog.practice_metadata m WHERE m.session_id=s.id)"
+    );
+    format!(
         "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN {explicit} THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END"
-    ))
+    )
 }
 fn normalize(value: &str, kind: &str) -> String {
     let mut name = String::new();
@@ -86,22 +75,6 @@ fn normalize(value: &str, kind: &str) -> String {
     }
     name
 }
-pub(crate) fn prepared(conn: &Connection) -> Result<bool> {
-    Ok(
-        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-            r.get::<_, i64>(0)
-        })? >= 8,
-    )
-}
-pub(crate) fn require(conn: &Connection) -> Result<()> {
-    if !prepared(conn)? {
-        return Err(Error::new(
-            "names_not_prepared",
-            "Prepare readable names with `hawk-scope names prepare`, then retry",
-        ));
-    }
-    Ok(())
-}
 /// Include retired raw names and active canonical names and all origin columns.
 pub(crate) fn column_reservations(
     conn: &Connection,
@@ -109,33 +82,27 @@ pub(crate) fn column_reservations(
     exclude: Option<&str>,
 ) -> Result<HashSet<String>> {
     let mut names: HashSet<String> = METADATA.iter().map(|s| s.to_string()).collect();
-    if prepared(conn)? {
-        for name in conn
-            .prepare("SELECT folded FROM catalog.name_aliases WHERE kind='field' AND scope=?")?
-            .query_map([robot], |r| r.get::<_, String>(0))?
-        {
-            let name = name?;
-            for suffix in SUFFIXES {
-                names.insert(format!("{name}{suffix}"));
-            }
+    for name in conn
+        .prepare("SELECT folded FROM catalog.name_aliases WHERE kind='field' AND scope=?")?
+        .query_map([robot], |r| r.get::<_, String>(0))?
+    {
+        let name = name?;
+        for suffix in SUFFIXES {
+            names.insert(format!("{name}{suffix}"));
         }
     }
-    if prepared(conn)? {
-        for row in conn
-            .prepare(
-                "SELECT signal_id,folded FROM catalog.signal_name_reservations WHERE robot_id=?",
-            )?
-            .query_map([robot], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?
-        {
-            let (signal, name) = row?;
-            if exclude == Some(signal.as_str()) {
-                continue;
-            }
-            for suffix in SUFFIXES {
-                names.insert(format!("{name}{suffix}"));
-            }
+    for row in conn
+        .prepare("SELECT signal_id,folded FROM catalog.signal_name_reservations WHERE robot_id=?")?
+        .query_map([robot], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+    {
+        let (signal, name) = row?;
+        if exclude == Some(signal.as_str()) {
+            continue;
+        }
+        for suffix in SUFFIXES {
+            names.insert(format!("{name}{suffix}"));
         }
     }
     for signal in mappings::read_signals(conn, Some(robot))? {
@@ -237,9 +204,6 @@ fn allocate(
 }
 /// Record canonical names as reservations, even if a later mapping edit removes them.
 pub(crate) fn reserve_signals(conn: &Connection) -> Result<()> {
-    if !prepared(conn)? {
-        return Ok(());
-    }
     let mut reserved: HashSet<(String, String, String)> = conn
         .prepare("SELECT robot_id,signal_id,folded FROM catalog.signal_name_reservations")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -258,11 +222,8 @@ pub(crate) fn reserve_signals(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Backfill in deterministic catalog order, or allocate just newly published identities.
+/// Allocate newly published identities in deterministic catalog order.
 pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
-    if !prepared(conn)? {
-        return Ok(());
-    }
     storage::validate_raw_columns(conn)?;
     reserve_signals(conn)?;
     let mut allocations = Allocation {
@@ -291,7 +252,7 @@ pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
         }
         allocate(conn, &mut allocations, "robot", "", &id, &candidates)?;
     }
-    let title = session_title_sql(conn)?;
+    let title = session_title_sql("lake.");
     let sessions=conn.prepare(&format!("SELECT s.id,s.robot_id,{title},coalesce(s.event,'') FROM catalog.sessions s ORDER BY s.robot_id,s.modified_sequence,s.id"))?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
     for (id, robot, title, event) in sessions {
         c.check()?;
@@ -338,9 +299,6 @@ pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
 }
 
 pub(crate) fn validate(conn: &Connection) -> Result<()> {
-    if !prepared(conn)? {
-        return Ok(());
-    }
     let invalid = || {
         Error::new(
             "invalid_names",
@@ -448,8 +406,6 @@ pub struct Binding {
     pub declared_type: Option<String>,
     pub logical_type: Option<String>,
     pub relation: Option<String>,
-    pub legacy_relation: Option<String>,
-    pub legacy_column: Option<String>,
     pub raw_example: Option<String>,
     pub full_history_example: Option<String>,
 }
@@ -493,14 +449,14 @@ pub struct AnalyticalBinding {
     pub signal_id: Option<String>,
     pub field_ids: Vec<String>,
     pub column: String,
-    pub legacy_column: String,
+    #[serde(skip)]
+    pub(crate) source_column: String,
     pub aliases: Vec<String>,
     pub logical_type: String,
     pub origin_columns: Vec<String>,
     pub alias_origin_columns: std::collections::BTreeMap<String, Vec<String>>,
     pub declared_type: String,
     pub relation: String,
-    pub legacy_relation: String,
     pub session_example: String,
     pub comparison_example: String,
     pub rename_example: String,
@@ -522,7 +478,7 @@ pub(crate) fn analytical_bindings(
     let mut result = Vec::new();
     let mut add = |signal_id: Option<String>,
                    field_ids: Vec<String>,
-                   legacy: String,
+                   source_column: String,
                    names: Vec<String>,
                    declared: String| {
         let mut sessions = field_ids
@@ -571,11 +527,11 @@ pub(crate) fn analytical_bindings(
             "count"
         };
         result.push(AnalyticalBinding {
-            robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(), legacy_column: legacy,
+            robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(), source_column,
             alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),SUFFIXES[1..].iter().map(|s|format!("{n}{s}")).collect())).collect(),
             aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
             origin_columns: SUFFIXES[1..].iter().map(|s|format!("{column}{s}")).collect(),
-            relation: relation.clone(), legacy_relation: format!("memory.analytical.robot_{robot}"),
+            relation: relation.clone(),
             session_example: format!("SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_sequence"),
             rename_example: format!("SELECT robot_key, session_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_sequence"),
             comparison_example: format!("SELECT robot_key, session_key, {aggregate}({quoted}) AS sample_row_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key"),
@@ -583,10 +539,10 @@ pub(crate) fn analytical_bindings(
     };
     for row in conn.prepare("SELECT f.id,f.column_name,f.declared_type,b.preferred FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_bindings b ON b.kind='field' AND b.entity_id=f.id WHERE f.robot_id=? ORDER BY o.ordinal")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))? {
         c.check()?;
-        let (id, legacy, declared, preferred) = row?;
+        let (id, source_column, declared, preferred) = row?;
         let mut names = vec![preferred.clone()];
         names.extend(conn.prepare("SELECT name FROM catalog.name_aliases WHERE kind='field' AND entity_id=? AND name<>? ORDER BY name")?.query_map(params![id,preferred],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?);
-        add(None,vec![id],legacy,names,declared);
+        add(None,vec![id],source_column,names,declared);
     }
     for signal in super::mappings::read_signals(conn, Some(robot))? {
         c.check()?;
@@ -610,41 +566,6 @@ pub(crate) fn analytical_bindings(
 }
 
 impl Library {
-    pub fn prepare_names(&self, c: &Control) -> Result<()> {
-        let _life = self.lifecycle(c)?;
-        let _writer = self.writer(c)?;
-        let conn = self.connect(false, c)?;
-        let _interrupt = InterruptGuard::start(&conn, c)?;
-        if prepared(&conn)? {
-            return validate(&conn);
-        }
-        conn.execute_batch("BEGIN")?;
-        let result = (|| {
-            let version: i64 =
-                conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-                    r.get(0)
-                })?;
-            if version == 5 {
-                conn.execute_batch(knowledge::SCHEMA)?;
-            }
-            if version < 7 {
-                conn.execute_batch(history::SCHEMA)?;
-            }
-            conn.execute_batch(SCHEMA)?;
-            conn.execute_batch(
-                "UPDATE catalog.library SET schema_version=8,modified_sequence=modified_sequence+1",
-            )?;
-            publish(&conn, c)?;
-            validate(&conn)?;
-            c.check()?;
-            conn.execute_batch("COMMIT")?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = conn.execute_batch("ROLLBACK");
-        }
-        result
-    }
     pub fn set_query_name(
         &self,
         kind: &str,
@@ -669,7 +590,6 @@ impl Library {
         let conn = self.connect(false, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
-        require(&conn)?;
         let table = if kind == "robot" { "robots" } else { "fields" };
         let found: i64 = conn.query_row(
             &format!("SELECT count(*) FROM catalog.{table} WHERE id=?"),
@@ -740,12 +660,11 @@ impl query::Snapshot {
         let interrupt = InterruptGuard::start(&self.conn, c)?;
         let result = (|| {
             let conn = &self.conn;
-            require(conn)?;
             c.check()?;
             validate(conn)?;
             c.check()?;
-            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the legacy analytical relation. Field bindings retain individual identities; only explicit signal mappings combine fields.".into(),semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
-            let title = session_title_sql(conn)?;
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the durable analytical relation. Field bindings retain individual identities; only explicit signal mappings combine fields.".into(),semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let title = session_title_sql("lake.");
             let sql = format!(
                 "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
             );
@@ -770,8 +689,6 @@ impl query::Snapshot {
                         declared_type: r.get(11)?,
                         logical_type: None,
                         relation: None,
-                        legacy_relation: None,
-                        legacy_column: None,
                         aliases: vec![],
                         raw_example: None,
                         full_history_example: None,
@@ -835,12 +752,6 @@ impl query::Snapshot {
                     .map(import::sql_type)
                     .map(str::to_owned);
                 field.relation = Some(format!("observations.{}", quote_identifier(&rb.preferred)));
-                field.legacy_relation = Some(format!("memory.raw.robot_{}", field.robot_id));
-                field.legacy_column = Some(conn.query_row(
-                    "SELECT column_name FROM catalog.fields WHERE id=?",
-                    [&field.entity_id],
-                    |r| r.get(0),
-                )?);
                 c.check()?;
                 let prefix = format!(
                     "SELECT source_time_us, {} FROM observations.{} WHERE session_key={} AND source_key={}",
@@ -945,7 +856,25 @@ mod tests {
             let snapshot = library.snapshot(&control).unwrap();
             // Shadow only the first discovery query with expensive read-only SQL.
             // No large fixture or telemetry materialization is needed.
-            snapshot.conn.execute_batch("CREATE SCHEMA memory.catalog; CREATE VIEW memory.catalog.library AS SELECT CAST(sum(i)%2+8 AS BIGINT) AS schema_version FROM range(10000000000) t(i); SET search_path='memory.catalog'").unwrap();
+            snapshot.conn.execute_batch("CREATE SCHEMA memory.catalog; CREATE VIEW memory.catalog.name_bindings AS SELECT 'robot' AS kind, '' AS scope, CAST(sum(i) AS VARCHAR) AS entity_id, 'robot' AS stable_key, 'robot' AS preferred, 1::BIGINT AS revision FROM range(10000000000) t(i); SET search_path='memory.catalog'").unwrap();
+            // The validation UNION must bind completely before its expensive
+            // name_bindings scan can execute and be interrupted.
+            for table in [
+                "name_aliases",
+                "signal_name_reservations",
+                "robots",
+                "sessions",
+                "sources",
+                "recordings",
+                "fields",
+            ] {
+                snapshot
+                    .conn
+                    .execute_batch(&format!(
+                        "CREATE VIEW memory.catalog.{table} AS SELECT * FROM lake.catalog.{table}"
+                    ))
+                    .unwrap();
+            }
             let operation = Control::new(if cancel {
                 Duration::from_secs(5)
             } else {
@@ -970,9 +899,11 @@ mod tests {
                 }
                 let result = snapshot.readable_names(Some(&robot), &operation);
                 done.send(()).unwrap();
+                let error = result.unwrap_err();
                 assert_eq!(
-                    result.unwrap_err().code,
-                    if cancel { "cancelled" } else { "timeout" }
+                    error.code,
+                    if cancel { "cancelled" } else { "timeout" },
+                    "{error:?}"
                 );
                 assert!(
                     started.elapsed() < Duration::from_secs(1),
@@ -991,7 +922,7 @@ mod tests {
     #[test]
     fn registry_validation_preserves_relationship_and_reservation_checks() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(8);
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(11);
             CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.sessions(id VARCHAR,robot_id VARCHAR);
             CREATE TABLE catalog.recordings(id VARCHAR,session_id VARCHAR); CREATE TABLE catalog.sources(id VARCHAR,recording_id VARCHAR);
             CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR);

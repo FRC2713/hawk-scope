@@ -1,10 +1,9 @@
 # Knowledge handoff
 
-Knowledge lives in the existing DuckLake catalog, metadata schema 7 for new libraries. Layout 1 and
-archive format 4 are unchanged. Read-only opening accepts schema 5 without
-migration; the first knowledge write atomically creates the two knowledge tables
-and advances metadata to 6. Versions 1–4 still need original-log recovery; newer
-versions fail without migration. History first-write upgrades schema 5/6 atomically to 7; see [history handoff](history-handoff.md).
+Knowledge lives in the DuckLake catalog with metadata schema 11, payload layout 1,
+and archive format 5. Fresh initialization creates both knowledge tables. Earlier
+metadata is rejected before reads or writes; there are no first-write migrations
+or upgrade commands. See [history handoff](history-handoff.md) for history storage.
 
 `knowledge create|update --request FILE`, `get --id ID`,
 `operation --operation-id ID` and `search` require explicit `--library PATH`.
@@ -30,10 +29,10 @@ interruption. Commit-acknowledgement errors reconcile on an independent connecti
 failed reconciliation is explicitly uncertain. Inspect operation identity before
 reporting saved, and never blind-retry a conflicting edit.
 
-Backup dynamically includes both tables. Restore accepts archive 4 with schema 5
-or 6 (and schema 7 with history), verifies original contents in private staging, then upgrades schema 5 there
-before publishing a separate destination. Retry identities, confirmation and exact
-captured evidence survive without external sources or report files.
+Backup includes both tables. Restore accepts only archive 5 with metadata 11,
+verifies original contents in private staging, and publishes a separate destination.
+Earlier archive and metadata versions are rejected without conversion.
+Retry identities, confirmation and exact captured evidence survive without external sources or report files.
 
 ## Verification
 

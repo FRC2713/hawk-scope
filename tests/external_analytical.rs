@@ -83,7 +83,7 @@ fn durable_analytical_exact_oracle_origins_bindings_and_regeneration() {
         assert_eq!(result.rows, oracle);
         for alias in ["reader_a", "reader_b"] {
             let start = Instant::now();
-            let result = external(&root, alias, &sql.replace("memory.", &format!("{alias}.")));
+            let result = external(&root, alias, &sql.replace("lake.", &format!("{alias}.")));
             println!("external attach/bind/query {alias}: {:?}", start.elapsed());
             assert_eq!(encoded(result["rows"].clone()), json!(oracle));
         }
@@ -238,7 +238,7 @@ fn held_external_prepared_interpretation_and_dynamic_alignment() {
         .create_robot("Robot", 2026, None, &fixture::control())
         .unwrap();
     let mut f = Fixture::new(&library, dir.path(), &robot);
-    let sql = f.sql().replace("memory.", "external_reader.");
+    let sql = f.sql().replace("lake.", "external_reader.");
     let mut process = Command::new("python")
         .args([
             "scripts/probe_external_raw.py",

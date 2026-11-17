@@ -1,0 +1,106 @@
+COMMAND: cargo test --locked --features desktop --test hoot --test import_progress --test interpretation --test maintenance --test mappings --test readable_signals --test readable_sql --test real_fixtures --test regeneration --test writer_recovery -- --test-threads=4 --skip cancel --skip interrupt --skip deadline --skip writer_wait
+SOURCE: 28b1e0050c689f38ee3b712bfde82c72eb03a7d88f7860b1e8adecf939c072a0
+    Finished `test` profile [unoptimized] target(s) in 1.61s
+     Running tests\hoot.rs (target\debug\deps\hoot-789f709515be4545.exe)
+
+running 4 tests
+test small_real_hoot_matches_raw_reader ... ignored, requires small private Q48 rio 00-19-51 fixture via HAWK_SCOPE_SMALL_HOOT
+test loose_create_repaired_first_retry_requires_explicit_attachment ... ok
+test partial_run_retry_recovers_assignment_before_repaired_first_file has been running for over 60 seconds
+test typed_collisions_and_projection_cross_flush_boundary has been running for over 60 seconds
+test partial_run_retry_recovers_assignment_before_repaired_first_file ... ok
+test typed_collisions_and_projection_cross_flush_boundary ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out; finished in 68.68s
+
+     Running tests\import_progress.rs (target\debug\deps\import_progress-b7a646d187674865.exe)
+
+running 2 tests
+test phase_counts_match_the_imported_bytes_fields_and_observations ... ok
+test terminal_updates_report_each_file_without_reversing_a_commit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 13.69s
+
+     Running tests\interpretation.rs (target\debug\deps\interpretation-6258821123cdc466.exe)
+
+running 4 tests
+test carried_arrays_opaque_values_and_field_lifecycles_remain_exact ... ok
+test newer_wpilog_remains_raw_without_publishing_an_invalid_reference ... ok
+test unknown_sources_robot_isolation_multiplicity_and_failures ... ok
+test interpretation_oracle_snapshot_and_recovery has been running for over 60 seconds
+test interpretation_oracle_snapshot_and_recovery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 81.40s
+
+     Running tests\maintenance.rs (target\debug\deps\maintenance-bea04c28e36c53e2.exe)
+
+running 5 tests
+test child_lock_owner ... ok
+test cli_rejects_unsupported_version_without_committed_changes ... ok
+test active_writer_defers_cleanup ... ok
+test held_reader_defers_separate_process_cleanup ... ok
+test retains_obsolete_files_preserving_current_data_and_unknown_entries ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 45.81s
+
+     Running tests\mappings.rs (target\debug\deps\mappings-b8bd94a7908e5fd6.exe)
+
+running 3 tests
+test aliases_follow_latest_binding_reset_and_pinned_mapping ... ok
+test mappings_survive_reopen_regeneration_and_backup ... ok
+test evidence_namespace_ownership_and_atomic_validation has been running for over 60 seconds
+test evidence_namespace_ownership_and_atomic_validation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.50s
+
+     Running tests\readable_signals.rs (target\debug\deps\readable_signals-f988c91c5fb380b9.exe)
+
+running 5 tests
+test readable_signals_competing_origins_remain_null ... ok
+test readable_signals_manifest_mapping_origins_and_snapshot ... ok
+test readable_signals_alignment_and_mapping_commits_preserve_held_snapshots has been running for over 60 seconds
+test readable_signals_explicit_rename_mapping_and_session_comparison has been running for over 60 seconds
+test readable_signals_alignment_and_mapping_commits_preserve_held_snapshots ... ok
+test readable_signals_explicit_rename_mapping_and_session_comparison ... ok
+test readable_signals_reserved_prefixes_quotes_isolation_and_hoot has been running for over 60 seconds
+test readable_signals_reserved_prefixes_quotes_isolation_and_hoot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 113.68s
+
+     Running tests\readable_sql.rs (target\debug\deps\readable_sql-19a70759ed4d087f.exe)
+
+running 7 tests
+test discovery_has_no_compatibility_fields ... ok
+test readable_concurrent_allocation_and_retired_relation_reservations ... ok
+test readable_raw_manifest_and_durable_parity ... ok
+test readable_discovery_rejects_old_metadata_without_mutation ... ok
+test readable_aliases_labels_and_held_snapshot_are_stable ... ok
+test readable_backup_regeneration_and_bounded_hoot_preserve_bindings has been running for over 60 seconds
+test readable_backup_regeneration_and_bounded_hoot_preserve_bindings ... ok
+test readable_scopes_collisions_isolation_and_mapping_reservations ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 88.53s
+
+     Running tests\real_fixtures.rs (target\debug\deps\real_fixtures-5a0bc9c813481a90.exe)
+
+running 2 tests
+test private_fixtures_match_pinned_record_api ... ignored, requires private Q5 and practice fixtures; run verify-story-2-1.ps1
+test small_mixed_type_import_matches_every_decoder_tuple ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.30s
+
+     Running tests\regeneration.rs (target\debug\deps\regeneration-7b6ee146ae39a464.exe)
+
+running 1 test
+test mixed_formats_regenerate_with_stable_identity_and_cross_process_snapshot ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 48.34s
+
+     Running tests\writer_recovery.rs (target\debug\deps\writer_recovery-e31138c71333be22.exe)
+
+running 2 tests
+test recovery_child ... ok
+test killed_writer_retries_exactly_once_and_preserves_held_snapshot has been running for over 60 seconds
+test killed_writer_retries_exactly_once_and_preserves_held_snapshot ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 101.10s

@@ -1,0 +1,94 @@
+COMMAND: cargo test --locked --features desktop --test alignment_candidates --test backup --test batch_review --test catalog --test cli --test concurrency --test external_maintenance --test hoot --test import_progress --test maintenance --test readable_sql --test regeneration -- cancel interrupt deadline writer_wait --test-threads=1
+SOURCE: f2a6937a18c122f39c5c77d0b8acb73250bc06a8f0407b6eadc6f7d8feb75a0c
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 2m 13s
+     Running tests\alignment_candidates.rs (target\debug\deps\alignment_candidates-47a29b1fe831d160.exe)
+
+running 1 test
+test invalid_stale_cancelled_and_wrong_library_are_atomic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 56.02s
+
+     Running tests\backup.rs (target\debug\deps\backup-bc8697ef3e13d8f6.exe)
+
+running 1 test
+test cancellation_and_competing_writer_leave_reader_and_recovery_point_intact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 26.83s
+
+     Running tests\batch_review.rs (target\debug\deps\batch_review-6cf5386f2a4a57ea.exe)
+
+running 2 tests
+test cancelled_review_preserves_frozen_membership_without_discovering_new_files ... ok
+test failure_cancel_reopen_and_retry_preserve_all_file_outcomes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 22.44s
+
+     Running tests\catalog.rs (target\debug\deps\catalog-69f2bcc7595c4616.exe)
+
+running 4 tests
+test batch_cancellation_and_injected_disk_full_preserve_commits ... ok
+test injected_failures_and_cancellation_are_atomic ... ok
+test managed_storage_counts_all_files_and_propagates_errors_and_cancellation ... ok
+test snapshot_preparation_honors_deadline_and_releases_resources ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 91.22s
+
+     Running tests\cli.rs (target\debug\deps\cli-a4dee1b42cb68318.exe)
+
+running 4 tests
+test cli_bounds_sql_input_and_waits_cancellably ... ok
+test dispatched_cli_query_retains_starting_interpretation_and_cancel_identity ... ok
+test history_cli_cancelled_submission_keeps_exit_and_inspectable_identity ... ok
+test history_cli_live_process_is_not_interrupted_and_killed_owner_recovers_unknown ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 84.18s
+
+     Running tests\concurrency.rs (target\debug\deps\concurrency-a94cd1104b8d232f.exe)
+
+running 1 test
+test writer_wait_is_bounded_across_processes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 8.28s
+
+     Running tests\external_maintenance.rs (target\debug\deps\external_maintenance-955ff0acb42bc862.exe)
+
+running 1 test
+test native_interrupt_requires_explicit_rollback_and_disconnect_releases_resources ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 7.58s
+
+     Running tests\hoot.rs (target\debug\deps\hoot-789f709515be4545.exe)
+
+running 1 test
+test explicit_runs_replays_destinations_duplicates_and_cancellation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 50.51s
+
+     Running tests\import_progress.rs (target\debug\deps\import_progress-b7a646d187674865.exe)
+
+running 1 test
+test cancelling_during_row_progress_does_not_publish_a_source ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 6.97s
+
+     Running tests\maintenance.rs (target\debug\deps\maintenance-bea04c28e36c53e2.exe)
+
+running 1 test
+test crashed_owner_releases_os_lock_and_cancel_preserves_staging ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.82s
+
+     Running tests\readable_sql.rs (target\debug\deps\readable_sql-19a70759ed4d087f.exe)
+
+running 1 test
+test readable_import_rollback_limits_and_cancellation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 23.69s
+
+     Running tests\regeneration.rs (target\debug\deps\regeneration-7b6ee146ae39a464.exe)
+
+running 1 test
+test cancellation_corruption_and_stale_preparation_preserve_publication ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 35.98s

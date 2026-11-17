@@ -119,7 +119,7 @@ fn small_mixed_type_import_matches_every_decoder_tuple() {
         assert_eq!(field[5], name.as_str());
         assert_eq!(field[6], kind.as_str());
         let column = field[7].as_str().unwrap();
-        let actual = snapshot.execute(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &control).unwrap();
+        let actual = snapshot.execute(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM lake.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &control).unwrap();
         assert!(actual.complete);
         // Comparing the full serialized tuples also distinguishes -0.0 from 0.0;
         // serde_json's numeric equality alone considers those values equal.
@@ -134,7 +134,7 @@ fn small_mixed_type_import_matches_every_decoder_tuple() {
     assert_eq!(controls.rows, expected_controls);
     let count = snapshot
         .execute(
-            &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+            &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
             Limits::default(),
             &control,
         )
@@ -204,7 +204,7 @@ fn private_fixtures_match_pinned_record_api() {
             let column = field[7].as_str().unwrap();
             let (kind, hash, count) = &expected[lifecycle];
             assert_eq!(field[6], kind.as_str());
-            let data=snapshot.execute(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"),Limits{rows:1_000_000,bytes:64*1024*1024},&control).unwrap();
+            let data=snapshot.execute(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM lake.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"),Limits{rows:1_000_000,bytes:64*1024*1024},&control).unwrap();
             assert!(
                 data.complete,
                 "Fixture field exceeded comparison limit: {}",

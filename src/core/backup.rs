@@ -31,14 +31,12 @@ struct Table {
 struct Manifest {
     format_version: u32,
     schema_version: i64,
-    #[serde(default)]
-    public_versions: Option<(u32, u32, u32)>,
+    public_versions: (u32, u32, u32),
     runtime: String,
     library_id: String,
     modified_sequence: i64,
     tables: Vec<Table>,
     originals: Vec<FileEntry>,
-    #[serde(default)]
     history_recovery: Vec<FileEntry>,
 }
 #[derive(Debug, Serialize)]
@@ -171,10 +169,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if ![5, 6, 7, 8, 10, 11].contains(&result.1) {
+    if result.1 != 11 {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schemas 5-8, 10 and 11 are supported",
+            "Only library schema 11 is supported",
         ));
     }
     Ok(result)
@@ -274,7 +272,7 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
             }
         }
     }
-    let schema = identity(conn)?.1;
+    identity(conn)?;
     let physical_binding =
         " OR NOT regexp_full_match(f.id,'[0-9a-fA-F]{32}') OR f.declared_type IS NULL";
     let invalid_fields: i64 = conn.query_row(
@@ -291,28 +289,26 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
             "Missing or incompatible telemetry field-column binding",
         ));
     }
-    if schema >= 5 {
-        storage::validate_raw_columns(conn)?;
-        storage::validate_session_references(conn)?;
-        super::alignment::validate(conn)?;
-        let duplicates: i64 = conn.query_row(
-            "SELECT count(*) FROM (SELECT id FROM catalog.fields GROUP BY id HAVING count(*)<>1)",
-            [],
-            |r| r.get(0),
-        )?;
-        if duplicates != 0 {
-            return Err(invalid("Duplicate field identity"));
-        }
-        for (schema, table) in &available {
-            if schema == "telemetry" {
-                let known: i64 = conn.query_row(
-                    "SELECT count(*) FROM catalog.robots WHERE 'robot_' || id=?",
-                    [table],
-                    |r| r.get(0),
-                )?;
-                if known != 1 {
-                    return Err(invalid("Unbound telemetry table"));
-                }
+    storage::validate_raw_columns(conn)?;
+    storage::validate_session_references(conn)?;
+    super::alignment::validate(conn)?;
+    let duplicates: i64 = conn.query_row(
+        "SELECT count(*) FROM (SELECT id FROM catalog.fields GROUP BY id HAVING count(*)<>1)",
+        [],
+        |r| r.get(0),
+    )?;
+    if duplicates != 0 {
+        return Err(invalid("Duplicate field identity"));
+    }
+    for (schema, table) in &available {
+        if schema == "telemetry" {
+            let known: i64 = conn.query_row(
+                "SELECT count(*) FROM catalog.robots WHERE 'robot_' || id=?",
+                [table],
+                |r| r.get(0),
+            )?;
+            if known != 1 {
+                return Err(invalid("Unbound telemetry table"));
             }
         }
     }
@@ -492,9 +488,7 @@ impl Library {
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
         let (library_id, schema_version, modified_sequence) = identity(&conn)?;
-        if schema_version >= 10 {
-            super::recovery::check_public_versions(&conn)?;
-        }
+        super::recovery::check_public_versions(&conn)?;
         validate_telemetry(&conn, c)?;
         let stage = Stage::new(&destination)?;
         fs::create_dir(stage.0.join("tables"))?;
@@ -502,7 +496,7 @@ impl Library {
         let mut manifest = Manifest {
             format_version: FORMAT,
             schema_version,
-            public_versions: Some((1, 2, 2)),
+            public_versions: (1, 2, 2),
             runtime: runtime(&conn)?,
             library_id,
             modified_sequence,
@@ -672,14 +666,9 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    let supported = match manifest.format_version {
-        4 => [5, 6, 7, 8].contains(&manifest.schema_version) && manifest.public_versions.is_none(),
-        5 => {
-            [5, 6, 7, 8, 10, 11].contains(&manifest.schema_version)
-                && manifest.public_versions == Some((1, 2, 2))
-        }
-        _ => false,
-    };
+    let supported = manifest.format_version == 5
+        && manifest.schema_version == 11
+        && manifest.public_versions == (1, 2, 2);
     if !supported {
         return Err(Error::new(
             "incompatible_backup",
@@ -751,48 +740,6 @@ fn restore_inner(
         }
         let required = tables(&conn)?;
         for (schema, name) in &required {
-            if manifest.schema_version < 10
-                && schema == "catalog"
-                && [
-                    "raw_publications",
-                    "published_columns",
-                    "discovery_publication",
-                ]
-                .contains(&name.as_str())
-            {
-                continue;
-            }
-            if manifest.schema_version < 8
-                && schema == "catalog"
-                && ["name_bindings", "name_aliases", "signal_name_reservations"]
-                    .contains(&name.as_str())
-            {
-                continue;
-            }
-            if manifest.schema_version < 7
-                && schema == "catalog"
-                && ["history", "history_operations"].contains(&name.as_str())
-            {
-                continue;
-            }
-            if manifest.schema_version == 5
-                && schema == "catalog"
-                && ["knowledge", "knowledge_operations"].contains(&name.as_str())
-            {
-                continue;
-            }
-            // Schema 1 predates this optional analyst-owned metadata table.
-            // Drop the initializer's copy below even when the archive lacks it,
-            // preserving the legacy library's absent-metadata semantics.
-            if schema == "catalog"
-                && name == "practice_metadata"
-                && !manifest
-                    .tables
-                    .iter()
-                    .any(|t| &t.schema == schema && &t.name == name)
-            {
-                continue;
-            }
             let expected = columns(&conn, &format!("SELECT * FROM {}", relation(schema, name)))?;
             if !manifest
                 .tables
@@ -862,25 +809,18 @@ fn restore_inner(
         }
         validate_telemetry(&conn, c)?;
         // Derived fingerprints and manifests are never proof of restored definitions.
-        if manifest.schema_version >= 10 {
-            let bad: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM 2 OR generator_version IS DISTINCT FROM 2", [], |r| r.get(0))?;
-            if bad != 0 {
-                return Err(invalid("Unsupported archived publication version"));
-            }
-            conn.execute_batch("DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication")?;
-            super::publication::initialize_schema(&conn)?;
-            super::publication::rebuild_discovery(&conn)?;
+        let bad: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM 2 OR generator_version IS DISTINCT FROM 2", [], |r| r.get(0))?;
+        if bad != 0 {
+            return Err(invalid("Unsupported archived publication version"));
         }
+        conn.execute_batch("DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication")?;
+        super::publication::initialize_schema(&conn)?;
+        super::publication::rebuild_discovery(&conn)?;
         super::recovery::reconstruct(&conn, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
     }
     super::recovery::validate(&library.connect(true, c)?, c)?;
-    // Upgrade only after validating the original archive in private staging.
-    {
-        let conn = library.connect(false, c)?;
-        super::history::prepare(&conn)?;
-    }
     library.history_recover(c)?;
     // Relocate the trusted catalog generated here, after closing DuckLake.
     // Retired initializer tables can have absolute paths even when active tables
@@ -959,6 +899,30 @@ fn restore_inner(
 mod tests {
     use super::*;
     #[test]
+    fn manifest_requires_current_version_and_recovery_fields() {
+        let current = serde_json::json!({
+            "format_version": 5, "schema_version": 11, "public_versions": [1, 2, 2],
+            "runtime": "fixture", "library_id": "fixture", "modified_sequence": 0,
+            "tables": [], "originals": [], "history_recovery": []
+        });
+        assert!(serde_json::from_value::<Manifest>(current.clone()).is_ok());
+        for field in ["public_versions", "history_recovery"] {
+            let mut missing = current.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(
+                serde_json::from_value::<Manifest>(missing).is_err(),
+                "{field} is required"
+            );
+            let mut null = current.clone();
+            null[field] = serde_json::Value::Null;
+            assert!(
+                serde_json::from_value::<Manifest>(null).is_err(),
+                "{field} cannot be null"
+            );
+        }
+    }
+
+    #[test]
     fn restore_rejects_missing_robot_telemetry_and_base_columns() {
         let root = tempfile::tempdir().unwrap();
         let c = Control::default();
@@ -1004,54 +968,30 @@ mod tests {
     }
 
     #[test]
-    fn legacy_archive_preserves_absent_practice_metadata() {
+    fn restore_rejects_old_archive_versions_without_publication() {
         let root = tempfile::tempdir().unwrap();
         let c = Control::default();
         let library = Library::open(root.path().join("source")).unwrap();
-        let robot = library.create_robot("Legacy", 2026, None, &c).unwrap();
-        {
-            let conn = library.connect(false, &c).unwrap();
-            conn.execute_batch("DROP TABLE catalog.practice_metadata")
-                .unwrap();
-            conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)", [&robot]).unwrap();
-            super::super::names::publish(&conn, &c).unwrap();
-        }
-        let expected = library.discover("sessions", None, &c).unwrap().rows;
+        library.create_robot("Robot", 2026, None, &c).unwrap();
         let archive = root.path().join("archive");
         library.backup(&archive, &c).unwrap();
-        let absent = "SELECT table_name FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='practice_metadata'";
-        assert!(
-            library
-                .query(absent, query::Limits::default(), &c)
-                .unwrap()
-                .rows
-                .is_empty()
-        );
-        fs::remove_dir_all(&library.root).unwrap();
-        let target = root.path().join("restored");
-        Library::restore(&archive, &target, &c).unwrap();
-        let restored = Library::open(target).unwrap();
-        assert!(
-            restored
-                .query(absent, query::Limits::default(), &c)
-                .unwrap()
-                .rows
-                .is_empty()
-        );
-        assert_eq!(
-            restored.discover("sessions", None, &c).unwrap().rows,
-            expected
-        );
-        assert_eq!(
-            restored
-                .search_sessions("old", None, &c)
-                .unwrap()
-                .rows
-                .len(),
-            1
-        );
-        assert_eq!(expected[0][8], "[]");
-        assert_eq!(expected[0][9], false);
+        let path = archive.join("manifest.json");
+        let original: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for (format, metadata) in [(4, 11), (5, 5), (5, 6), (5, 7), (5, 8), (5, 10)] {
+            let mut manifest = original.clone();
+            manifest["format_version"] = format.into();
+            manifest["schema_version"] = metadata.into();
+            fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let before = fs::read(&path).unwrap();
+            let target = root.path().join("restored");
+            assert_eq!(
+                Library::restore(&archive, &target, &c).unwrap_err().code,
+                "incompatible_backup"
+            );
+            assert!(!target.exists());
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
     }
 
     fn prepare_fixture_names(conn: &duckdb::Connection, robot: &str, c: &Control) {

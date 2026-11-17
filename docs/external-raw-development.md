@@ -1,22 +1,21 @@
 # Direct raw and analytical SQL development contract
 
 This is a development-only interface for disposable new libraries. External support
-remains gated on Stories 3.15 and 3.16 (reader-safe maintenance, upgrades and archives).
+remains gated on Stories 3.15 and 3.16 (reader-safe maintenance, repair and archives).
 Do not use this recipe with a user's existing library, run destructive maintenance,
 or replace a directory while external readers are attached. Raw and analytical definitions are published together by the writer.
 
-New libraries use metadata schema **11**, typed-payload layout **1**, public contract **2** and generator **2**. Prior writers accepting at most metadata 10 reject the target. Existing metadata 5-8 and 10 are accepted by the explicit `upgrade` command; metadata 9 and unknown versions are rejected. Queries and discovery never upgrade or repair definitions implicitly. Schema 10 remains readable with contract/generator 2/2; upgrade publishes the metadata-11 barrier without changing interpretation.
+Only metadata schema **11**, typed-payload layout **1**, public contract **2**, generator **2**, and archive **5** are supported. Other versions are rejected without migration. Queries and discovery never repair definitions implicitly.
 
 ```text
-hawk-scope --library PATH upgrade
 hawk-scope --library PATH repair
 ```
 
-Upgrade prepares legacy names only when absent, preserving existing keys, aliases, reservations, mappings and alignment. Repair requires recorded ownership and supported versions. Missing or corrupt owned robot/discovery definitions are rebuilt atomically; occupied names without ownership produce `publication_conflict`. Move an unowned conflicting object before retrying. Unsupported metadata, payload or SQL versions require a compatible application. Missing ownership requires a verified backup, not inferred ownership.
+Repair requires recorded ownership and supported versions. Missing or corrupt owned robot/discovery definitions are rebuilt atomically; occupied names without ownership produce `publication_conflict`. Move an unowned conflicting object before retrying. Missing ownership requires a verified backup.
 
-Both commands serialize writers, retain historical snapshots/files and validate the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. These additive operations do not establish external-reader quiescence; the Story 3.15 reset and destructive-maintenance refusals remain in force.
+Repair serializes writers, retains historical snapshots/files and validates the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. Reset and destructive-maintenance refusal gates remain in force.
 
-Archive format **5** includes `public_versions` in payload-layout/SQL-contract/generator order, currently `[1,2,2]`. It supports metadata 5-8, 10 and 11. Format **4** remains supported only for metadata 5-8. Restore checks source-version-specific authoritative tables, hashes, paths and runtime, regenerates all durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Originals retained in the archive support regeneration after the source library and external logs are gone. Failure before destination publication leaves no usable partial destination. Runtime mismatch or invalid archives require a compatible archive/runtime, not bypassing validation.
+Archive format **5** requires metadata **11** and `public_versions: [1,2,2]`. Restore checks required authoritative tables, hashes, paths and runtime, regenerates durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Retained originals support regeneration after external logs are gone. Invalid archives leave no published destination. Archive 4 and earlier metadata are rejected without conversion.
 
 ## Compatible offline client
 
@@ -55,7 +54,7 @@ LOAD '/preinstalled/ducklake.duckdb_extension';
 ATTACH 'ducklake:sqlite:/existing/library/catalog.sqlite' AS analysis
     (DATA_PATH '/existing/library/data', AUTOMATIC_MIGRATION false, READ_ONLY);
 BEGIN;
-SELECT schema_version FROM analysis.catalog.library; -- require exactly one row: 10 or 11
+SELECT schema_version FROM analysis.catalog.library; -- require exactly one row: 11
 SELECT * FROM analysis.discovery.contract;           -- require contract/generator 2
 SELECT * FROM analysis.discovery.columns;
 SELECT * FROM analysis.observations.robot_key;
@@ -104,18 +103,11 @@ together; rollback preserves the previous complete publication. Uncertain commit
 reconciliation verifies source membership, authoritative generated definitions,
 stored SQL hashes, and published column discovery before reporting success.
 
-## Application compatibility and interpretation
+## Application queries and interpretation
 
-`raw.robot_<id>` and `analytical.robot_<id>` are durable relations with the legacy
-column order, names and types. Application `memory.raw` and `memory.analytical`
-wrappers use only `SELECT * FROM lake.<schema>.robot_<id>`. The retained
-`memory.observations.<alias>` and `memory.signals.<alias>` wrappers likewise select
-directly from the matching durable readable relation. These four wrapper families
-exist for historical SQL, including explicit `memory` qualifiers; user SQL is never
-rewritten and query history retains the submitted text. No wrapper computes values.
+`raw.robot_<id>` and `analytical.robot_<id>` are durable computation relations. Readable `observations` and `signals` projections share those definitions. Queries bind directly to durable relations; historical memory relations are not synthesized. Query history retains submitted SQL unchanged.
 
-Ordinary schema-qualified queries bind directly to the durable catalog. Only explicit
-`memory` references create the compatibility wrappers. Read snapshots validate native
+Read snapshots validate native
 stored SQL and the ordered column manifest against their publication fingerprint;
 they never invoke the publisher's semantic generator or rebind every unused view. Missing or modified views
 fail explicitly. Mapping changes publish affected robot definitions in the same

@@ -1,0 +1,16 @@
+COMMAND: git diff --check
+SOURCE: 240b10f725fbac86f064b28c0fa80eb9070ab7848b6ab30b5e09dd91017d08a2
+warning: in the working copy of 'AGENTS.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/backup.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/names.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/query.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/recovery.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/storage.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/desktop/tests.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/alignment.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/alignment_candidates.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/catalog.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/cli.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/external_recovery.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/readable_sql.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/regeneration.rs', LF will be replaced by CRLF the next time Git touches it

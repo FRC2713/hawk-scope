@@ -59,9 +59,8 @@ fn mixed_formats_regenerate_with_stable_identity_and_cross_process_snapshot() {
     );
     let sessions = rows(&l, "SELECT * FROM catalog.sessions ORDER BY id");
     let recordings = rows(&l, "SELECT * FROM catalog.recordings ORDER BY id");
-    let query = format!(
-        "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
-    );
+    let query =
+        format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence");
     let expected = rows(&l, &query);
     let controls = rows(
         &l,
@@ -160,7 +159,7 @@ fn cancellation_corruption_and_stale_preparation_preserve_publication() {
     let p = dir.path().join("a.wpilog");
     common::fixture(&p, false);
     let source = l.import(&p, &robot, &Control::default()).unwrap().source_id;
-    let query = format!("SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence");
+    let query = format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_sequence");
     let expected = rows(&l, &query);
     for stop in [ImportPhase::Writing, ImportPhase::BeforeCommit] {
         let c = Control::default();

@@ -26,7 +26,6 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum NamesCommand {
-    Prepare,
     Discover {
         #[arg(long)]
         robot: Option<String>,
@@ -44,11 +43,9 @@ enum NamesCommand {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Upgrade an existing library and publish durable query views.
-    Upgrade,
     /// Rebuild owned durable query views from authoritative metadata.
     Repair,
-    /// Prepare, discover or edit durable readable query names.
+    /// Discover or edit durable readable query names.
     Names {
         #[command(subcommand)]
         command: NamesCommand,
@@ -610,13 +607,8 @@ fn dispatch(
         }
         let library = Library::open(library_path)?;
         match command {
-            Command::Upgrade => value(library.upgrade_publication(&control)?),
             Command::Repair => value(library.repair_publication(&control)?),
             Command::Names { command } => match command {
-                NamesCommand::Prepare => {
-                    library.prepare_names(&control)?;
-                    Ok(json!({"status":"prepared"}))
-                }
                 NamesCommand::Discover { robot } => {
                     value(library.readable_names(robot.as_deref(), &control)?)
                 }
@@ -792,7 +784,7 @@ fn dispatch(
                     return Err(Error::new("missing_entity", "Robot does not exist"));
                 }
                 Ok(
-                    json!({"relation":format!("memory.raw.robot_{robot}"),"analytical_relation":format!("memory.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?,"signal_names":library.discover("signal_names",Some(&robot),&control)?}),
+                    json!({"relation":format!("lake.raw.robot_{robot}"),"analytical_relation":format!("lake.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?,"signal_names":library.discover("signal_names",Some(&robot),&control)?}),
                 )
             }
             Command::Import {

@@ -3,7 +3,7 @@
 For the current metadata 11/layout 1/archive 5 development contract, use the
 [direct SQL guide](external-raw-development.md) and Story 3.16 section below.
 The [interpretation handoff](interpretation-handoff.md) covers Epic 4 delivery.
-The sections below are chronological evidence; older compatibility versions are historical.
+The sections below are chronological evidence; older compatibility versions and the removed one-time rebuild example are historical. Use the current contract above for operations.
 Story 3.7 person-performed native acceptance remains pending.
 
 The integrated Windows delivery candidate is verified by the bundled
@@ -383,8 +383,8 @@ supporting logs are recorded in
 
 ## Durable publication recovery (story 3.16)
 
-The current development target is metadata 11 / typed-payload layout 1 / SQL contract 2 / generator 2 / archive 5. Explicit `hawk-scope --library PATH upgrade` supports metadata 5-8 and 10; metadata 9 and unknown versions fail closed. `repair` rebuilds missing or corrupt owned definitions, and both commands validate a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly.
+The current development target is metadata 11 / typed-payload layout 1 / SQL contract 2 / generator 2 / archive 5. Only these versions are supported. Earlier metadata and archives are rejected without mutation or conversion. The upgrade command and temporary memory SQL wrappers have been removed; maintained callers use durable relations directly. Discovery exposes no legacy compatibility fields.
 
-Archive 5 supports metadata 5-8, 10 and 11; legacy archive 4 supports metadata 5-8. Restore reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, validates them, and atomically publishes only to an absent destination. It retains managed originals for regeneration and supports moved roots. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
+`repair` rebuilds missing or corrupt owned definitions and validates a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly. Archive 5 requires metadata 11 and reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, then atomically publishes only to an absent destination. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
 
 Historical snapshots/files remain retained, and destructive-maintenance/reset refusals remain active. This is Windows development evidence only; installed release-platform acceptance and full epic regression remain deferred. See [the direct SQL guide](external-raw-development.md) for native-client preflight, exact runtime compatibility and recovery diagnostics.

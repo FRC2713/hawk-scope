@@ -1,0 +1,20 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--features",
+    "desktop",
+    "--lib",
+    "--",
+    "--test-threads=1"
+  ],
+  "source_hash": "459fb50740278ed081954efa5ea5b0dbb3fa68e4c67c818ff79e126fcd34615c",
+  "exit_code": 4294967295,
+  "seconds": 336.58482241630554,
+  "test_results": [],
+  "executed": 0,
+  "status": "interrupted",
+  "reason": "Stopped on parent request before focused review-fix verification; not passing evidence.",
+  "completed_before_interruption": 11
+}

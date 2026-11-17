@@ -25,14 +25,14 @@ fn newer_wpilog_remains_raw_without_publishing_an_invalid_reference() {
     assert_eq!(
         rows(
             &reopened,
-            &format!("SELECT count(*) FROM memory.raw.robot_{robot}")
+            &format!("SELECT count(*) FROM lake.raw.robot_{robot}")
         )[0][0],
         "1"
     );
     assert_eq!(
         rows(
             &reopened,
-            &format!("SELECT count(*) FROM memory.analytical.robot_{robot}")
+            &format!("SELECT count(*) FROM lake.analytical.robot_{robot}")
         )[0][0],
         "0"
     );
@@ -86,13 +86,13 @@ fn interpretation_oracle_snapshot_and_recovery() {
     assert_eq!(
         rows(
             &library,
-            &format!("SELECT count(*) FROM memory.raw.robot_{robot}")
+            &format!("SELECT count(*) FROM lake.raw.robot_{robot}")
         ),
         vec![vec![json!("8")]]
     );
     let old = held
         .execute(
-            &format!("SELECT * FROM memory.analytical.robot_{robot} ORDER BY _hs_source_sequence"),
+            &format!("SELECT * FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"),
             Limits::default(),
             &fixture::control(),
         )
@@ -119,7 +119,7 @@ fn interpretation_oracle_snapshot_and_recovery() {
         rows(
             &library,
             &format!(
-                "SELECT {x},_hs_source_time_us-{x}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_time_us=20"
+                "SELECT {x},_hs_source_time_us-{x}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_time_us=20"
             )
         ),
         vec![vec![json!("42"), json!("10")]]
@@ -128,7 +128,7 @@ fn interpretation_oracle_snapshot_and_recovery() {
         rows(
             &library,
             &format!(
-                "SELECT DISTINCT _hs_robot_id,_hs_source_id,_hs_session_id,_hs_recording_id FROM memory.analytical.robot_{robot} ORDER BY _hs_source_id"
+                "SELECT DISTINCT _hs_robot_id,_hs_source_id,_hs_session_id,_hs_recording_id FROM lake.analytical.robot_{robot} ORDER BY _hs_source_id"
             )
         ),
         rows(
@@ -219,7 +219,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
         rows(
             &library,
             &format!(
-                "SELECT {x},{y},_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_uncertainty_us,{y}_origin_sequence FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{extra}' ORDER BY _hs_source_sequence"
+                "SELECT {x},{y},_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_uncertainty_us,{y}_origin_sequence FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{extra}' ORDER BY _hs_source_sequence"
             )
         ),
         vec![
@@ -246,7 +246,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     assert_eq!(
         rows(
             &library,
-            &format!("SELECT count(*) FROM memory.raw.robot_{robot} WHERE _hs_source_id='{extra}'")
+            &format!("SELECT count(*) FROM lake.raw.robot_{robot} WHERE _hs_source_id='{extra}'")
         )[0][0],
         "2"
     );
@@ -267,14 +267,14 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     assert_eq!(
         rows(
             &library,
-            &format!("SELECT {other_x} FROM memory.analytical.robot_{other}")
+            &format!("SELECT {other_x} FROM lake.analytical.robot_{other}")
         ),
         vec![vec![json!("incompatible")]]
     );
     assert!(
         library
             .query(
-                &format!("SELECT {other_x} FROM memory.analytical.robot_{robot}"),
+                &format!("SELECT {other_x} FROM lake.analytical.robot_{robot}"),
                 Default::default(),
                 &fixture::control()
             )
@@ -291,14 +291,14 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     assert!(
         !rows(
             &library,
-            &format!("SELECT * FROM memory.raw.robot_{robot} WHERE _hs_source_id='{hoot}'")
+            &format!("SELECT * FROM lake.raw.robot_{robot} WHERE _hs_source_id='{hoot}'")
         )
         .is_empty()
     );
     assert!(
         !rows(
             &library,
-            &format!("SELECT * FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{hoot}'")
+            &format!("SELECT * FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{hoot}'")
         )
         .is_empty()
     );
@@ -322,7 +322,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     assert!(
         rows(
             &library,
-            &format!("SELECT * FROM memory.analytical.robot_{robot} WHERE false")
+            &format!("SELECT * FROM lake.analytical.robot_{robot} WHERE false")
         )
         .is_empty()
     );
@@ -337,7 +337,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     );
     let limited = library
         .query(
-            &format!("SELECT * FROM memory.analytical.robot_{robot}"),
+            &format!("SELECT * FROM lake.analytical.robot_{robot}"),
             Limits {
                 rows: 1,
                 bytes: 100000,
@@ -365,7 +365,7 @@ fn carried_arrays_opaque_values_and_field_lifecycles_remain_exact() {
         rows(
             &library,
             &format!(
-                "SELECT {integer},{array},{opaque},{integer}_origin_sequence,{array}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_sequence=5"
+                "SELECT {integer},{array},{opaque},{integer}_origin_sequence,{array}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_sequence=5"
             )
         ),
         vec![vec![

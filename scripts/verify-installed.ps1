@@ -184,18 +184,18 @@ try {
         Assert-Check ($denied.error.code -eq 'batch_incomplete' -and $denied.error.details.files[0].error.code -eq 'required_choice') 'Cross-robot permission was bypassed'
         $only = Invoke-Hawk @('import', '--robot', $other, '--allow-additional-robot', '--new-session', 'Hoot only', $hootPath)
         Assert-Check ($only.data.files[0].data.status -eq 'imported') 'Hoot-only import failed'
-        $otherRows = Invoke-Hawk @('query', '--sql', "SELECT DISTINCT _hs_robot_id FROM memory.raw.robot_$other")
+        $otherRows = Invoke-Hawk @('query', '--sql', "SELECT DISTINCT _hs_robot_id FROM lake.raw.robot_$other")
         Assert-Check ($otherRows.data.rows.Count -eq 1 -and $otherRows.data.rows[0][0] -eq $other) 'Raw relation leaked another robot'
         $aSources = Invoke-Hawk @('catalog', 'sources', '--robot', $robot)
         Assert-Check ($aSources.data.rows.Count -eq 3) 'Cross-robot import changed primary robot'
 
         # Independent fixture expectations must pass before their rows become a lifecycle oracle.
-        $mixedCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM memory.raw.robot_$robot WHERE _hs_source_id='$mixedSource'")
+        $mixedCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM lake.raw.robot_$robot WHERE _hs_source_id='$mixedSource'")
         Assert-Check ($partial.error.details.files[0].data.observations -eq 7 -and $mixedCount.data.rows[0][0] -ceq '7') 'Mixed WPILog must retain all seven observations'
         $mixedField = Invoke-Hawk @('query', '--sql', "SELECT column_name FROM catalog.fields WHERE source_id='$mixedSource' AND name='/value'")
         Assert-Check ($mixedField.data.rows.Count -eq 1) 'Mixed WPILog value field missing or duplicated'
         $mixedColumn = $mixedField.data.rows[0][0]
-        $mixedValues = Invoke-Hawk @('query', '--sql', "SELECT _hs_source_time_us,$mixedColumn FROM memory.raw.robot_$robot WHERE _hs_source_id='$mixedSource' AND $mixedColumn IS NOT NULL ORDER BY _hs_source_sequence")
+        $mixedValues = Invoke-Hawk @('query', '--sql', "SELECT _hs_source_time_us,$mixedColumn FROM lake.raw.robot_$robot WHERE _hs_source_id='$mixedSource' AND $mixedColumn IS NOT NULL ORDER BY _hs_source_sequence")
         Assert-Check ($mixedValues.data.complete -and $mixedValues.data.rows.Count -eq 3) 'Mixed WPILog value observations missing'
         $expectedTimes = @('10', '10', '12')
         $expectedValues = @('9007199254740993', '42', '43')
@@ -207,12 +207,12 @@ try {
         foreach ($binding in @(@($robot, $hootSource), @($other, $only.data.files[0].data.source_id))) {
             $hootRobot = $binding[0]
             $source = $binding[1]
-            $hootCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM memory.raw.robot_$hootRobot WHERE _hs_source_id='$source'")
+            $hootCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM lake.raw.robot_$hootRobot WHERE _hs_source_id='$source'")
             Assert-Check ($hootCount.data.rows[0][0] -ceq '2') 'Hoot must retain both observations'
             $hootField = Invoke-Hawk @('query', '--sql', "SELECT column_name FROM catalog.fields WHERE source_id='$source' AND entry_id=130816 AND name='x' AND declared_type='double'")
             Assert-Check ($hootField.data.rows.Count -eq 1) 'Expected Hoot double field missing or duplicated'
             $hootColumn = $hootField.data.rows[0][0]
-            $hootValues = Invoke-Hawk @('query', '--sql', "SELECT _hs_source_sequence,_hs_source_time_us,$hootColumn FROM memory.raw.robot_$hootRobot WHERE _hs_source_id='$source' ORDER BY _hs_source_sequence")
+            $hootValues = Invoke-Hawk @('query', '--sql', "SELECT _hs_source_sequence,_hs_source_time_us,$hootColumn FROM lake.raw.robot_$hootRobot WHERE _hs_source_id='$source' ORDER BY _hs_source_sequence")
             Assert-Check ($hootValues.data.complete -and $hootValues.data.rows.Count -eq 2 -and $hootValues.data.columns[2].logical_type -eq 'DOUBLE') 'Wrong Hoot raw result shape'
             $expectedHootTimes = @('937511', '968018')
             for ($i = 0; $i -lt 2; $i++) {
@@ -222,8 +222,8 @@ try {
 
         # Capture exact observations and stable metadata independently of query execution IDs.
         $queries = @(
-            "SELECT * FROM memory.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence",
-            "SELECT * FROM memory.raw.robot_$other ORDER BY _hs_source_id,_hs_source_sequence",
+            "SELECT * FROM lake.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence",
+            "SELECT * FROM lake.raw.robot_$other ORDER BY _hs_source_id,_hs_source_sequence",
             'SELECT id,robot_id,recording_id,sha256,byte_length,original_path FROM catalog.sources ORDER BY id',
             'SELECT * FROM catalog.source_provenance ORDER BY source_id',
             'SELECT * FROM catalog.sessions ORDER BY id',
@@ -290,7 +290,7 @@ try {
                 Assert-Check $privateImport.data.complete 'Private smoke import incomplete'
                 $fixtureHashes[[IO.Path]::GetFileName($inputPath)] = (Get-FileHash -LiteralPath $inputPath).Hash
             }
-            $privateCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM memory.raw.robot_$privateRobot")
+            $privateCount = Invoke-Hawk @('query', '--sql', "SELECT count(*) FROM lake.raw.robot_$privateRobot")
             Assert-Check ([int64]$privateCount.data.rows[0][0] -gt 0) 'Private smoke has no observations'
             $libraryPath = $sourceLibrary
         }

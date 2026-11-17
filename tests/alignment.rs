@@ -61,7 +61,7 @@ fn anchors_exact_rejected_and_reference_snapshot() {
         ]]
     );
     let sql = format!(
-        "SELECT _hs_session_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{second}' ORDER BY _hs_source_sequence"
+        "SELECT _hs_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{second}' ORDER BY _hs_source_sequence"
     );
     assert_eq!(
         rows(&lib, &sql)
@@ -70,9 +70,8 @@ fn anchors_exact_rejected_and_reference_snapshot() {
             .collect::<Vec<_>>(),
         expected["target_session_times"].as_array().unwrap().clone()
     );
-    let raw = format!(
-        "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
-    );
+    let raw =
+        format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence");
     let raw_before = rows(&lib, &raw);
     let held = lib.snapshot(&base::control()).unwrap();
     let old = revision(&lib);
@@ -260,7 +259,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     let x = base::field(&lib, &a, "value");
     let y = base::field(&lib, &b, "value");
     let sql = format!(
-        "SELECT _hs_source_sequence,{x},{y},{y}_origin_sequence,{y}_origin_time_us,{y}_origin_session_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
+        "SELECT _hs_source_sequence,{x},{y},{y}_origin_sequence,{y}_origin_time_us,{y}_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
     );
     assert_eq!(
         rows(&lib, &sql),
@@ -311,7 +310,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         rows(
             &lib,
             &format!(
-                "SELECT {x},{y},_hs_session_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=6"
+                "SELECT {x},{y},_hs_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=6"
             )
         ),
         vec![vec![Value::Null, json!("99"), Value::Null]]
@@ -331,7 +330,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         rows(
             &lib,
             &format!(
-                "SELECT {y}_origin_source_id,{y}_origin_field_id FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
+                "SELECT {y}_origin_source_id,{y}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
             )
         ),
         vec![vec![json!(b), json!(&y[2..])]]
@@ -351,7 +350,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         rows(
             &lib,
             &format!(
-                "SELECT shared,alias,shared_origin_source_id FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
+                "SELECT shared,alias,shared_origin_source_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
             )
         ),
         vec![vec![Value::Null, Value::Null, Value::Null]]
@@ -360,7 +359,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         rows(
             &lib,
             &format!(
-                "SELECT shared,alias,shared_origin_source_id,shared_origin_field_id,shared_origin_sequence,shared_origin_time_us,shared_origin_session_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=3"
+                "SELECT shared,alias,shared_origin_source_id,shared_origin_field_id,shared_origin_sequence,shared_origin_time_us,shared_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=3"
             )
         ),
         vec![vec![
@@ -374,7 +373,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         ]]
     );
     let sql = format!(
-        "SELECT _hs_source_id,_hs_source_sequence,_hs_session_time_us,shared,shared_origin_source_id FROM memory.analytical.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
+        "SELECT _hs_source_id,_hs_source_sequence,_hs_session_time_us,shared,shared_origin_source_id FROM lake.analytical.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
     );
     let before = rows(&lib, &sql);
     let continuity_sql = "SELECT * FROM catalog.source_segments ORDER BY source_id,segment_id";
@@ -413,13 +412,13 @@ fn supported_hoot_reference_has_only_relative_identity() {
     let raw = rows(
         &lib,
         &format!(
-            "SELECT _hs_source_sequence,_hs_source_time_us FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence"
+            "SELECT _hs_source_sequence,_hs_source_time_us FROM lake.raw.robot_{robot} ORDER BY _hs_source_sequence"
         ),
     );
     let analytical = rows(
         &lib,
         &format!(
-            "SELECT _hs_source_sequence,_hs_session_time_us FROM memory.analytical.robot_{robot} ORDER BY _hs_source_sequence"
+            "SELECT _hs_source_sequence,_hs_session_time_us FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"
         ),
     );
     assert_eq!(raw, analytical);

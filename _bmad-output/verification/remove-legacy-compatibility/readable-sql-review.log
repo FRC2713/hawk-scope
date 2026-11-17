@@ -1,0 +1,31 @@
+COMMAND: cargo test --test readable_sql -- --test-threads=1
+SOURCE: 1fa26ac3cc5119fc7c606f861f04188140fed5b70f6b5e2c19feac79d20217ed
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 40.63s
+     Running tests\readable_sql.rs (target\debug\deps\readable_sql-19a70759ed4d087f.exe)
+
+running 8 tests
+test discovery_has_no_compatibility_fields ... ok
+test readable_aliases_labels_and_held_snapshot_are_stable ... ok
+test readable_backup_regeneration_and_bounded_hoot_preserve_bindings ... ok
+test readable_concurrent_allocation_and_retired_relation_reservations ... ok
+test readable_discovery_rejects_old_metadata_without_mutation ... ok
+test readable_import_rollback_limits_and_cancellation ... FAILED
+test readable_raw_manifest_and_durable_parity ... ok
+test readable_scopes_collisions_isolation_and_mapping_reservations ... ok
+
+failures:
+
+---- readable_import_rollback_limits_and_cancellation stdout ----
+
+thread 'readable_import_rollback_limits_and_cancellation' (37556) panicked at tests\readable_sql.rs:686:5:
+assertion failed: library.query(sql, Limits::default(), &fixture::control()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    readable_import_rollback_limits_and_cancellation
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 260.27s
+
+error: test failed, to rerun pass `--test readable_sql`

@@ -1,0 +1,28 @@
+Compatibility audit
+===================
+
+Current format is metadata 11, archive 5, typed payload 1, SQL contract 2, generator 2. storage::validate_schema rejects every other metadata version before application metadata validation or writes. Backup identity and restore manifest gates enforce the same baseline. Decoder checks in import/regenerate retain supported WPILog 1.0 and Hoot compliancy 19 inputs; these are input format contracts, not library migrations.
+
+Query Snapshot no longer visits relation names, holds wrapper caches, creates memory schemas, or registers temporary wrappers. SQL AST read-only validation, durable stored definition validation, transaction snapshots, interrupt guards, lifecycle locks and query spill isolation remain. Generated CLI/desktop/test/example SQL uses durable lake relations. The sole historical memory-relation query is a rejection test. The synthetic memory.catalog fixture intentionally blocks SQL to test cancellation and is not an application adapter.
+
+Readable discovery drops legacy_relation/legacy_column. The publisher's active column binding is crate-private source_column, skipped by serde. Renaming aliases, alias-origin columns, name reservations and retired names remain because they preserve identities across current explicit rename/mapping operations.
+
+History and knowledge no longer migrate on writes or return empty old-schema results. Names and publication no longer gate current table reads behind old-version checks. Fresh initialization still creates all required tables. Missing practice/provenance tables no longer trigger fallbacks or first-write recreation.
+
+Repair retains ownership/version checks, atomic reconstruction, rollback, independent uncertain-commit reconciliation and current definition validation. Upgrade and names-prepare APIs and CLI commands are removed. Current archive restore still validates runtime, hashes, destination publication, logical table shapes, retained originals and reconstructed definitions. Old archive/schema branches are removed.
+
+The obsolete rebuild_library example and examples/recovery helper were removed; no callers remain. Import benchmark compatibility experiments are measurement code comparing physical representations, not readers of historical application metadata. Historical chronological sections of docs/catalog-handoff.md, unrelated BMAD tooling, vendored dependencies, and the archived GPUI experiment were not rewritten. The current operational sections, direct SQL guide and README reflect the supported workflow.
+
+Verification evidence
+---------------------
+Each *.json records command, tested source hash, exit code and executed count; *.source.json records exact source file SHA-256 hashes; *.log contains supporting command output. The initial desktop-lib run predates final audit edits and is diagnostic only. Final required runs must use the settled source state. Python consumer evidence may be reused when Python consumers and their dependencies remain unchanged.
+
+Review follow-up: readable-sql-review started before the final message-only change in backup::identity and local-variable-only renames in readable_sql/readable_signals. Its source manifest identifies the exact tested state; no assertions or query behavior changed in those follow-ups. Root coordinator owns final verification on settled sources.
+
+Baseline corruption-fixture trace
+--------------------------------
+Untouched baseline 474a95765aa49edb96c53380033903bf89042689 was checked out in C:/Users/wtoth/Src/hawk-scope-compat-baseline. Its exact readable_import_rollback_limits_and_cancellation test fails the same library.query(...).is_err() assertion at baseline line 766 (baseline-readable-corruption log: 1 executed, 1 failed). Baseline discovery emits observations.<name>; its RawRelations visitor only recognizes explicit memory catalog references, so that SQL already bound the durable view. Both baseline and current snapshot paths validate recorded stored definitions rather than recomputing the semantic generator. Deleting only field/raw_columns metadata leaves the existing recorded durable definition intact. The corrected fixture also drops its owned durable observations view, preserving publication-corruption rejection and the separate missing-field rename assertion. The corrected exact case passed 1/1 (readable-sql-corruption-fix). No production read-side semantic regeneration was introduced.
+
+Desktop focused follow-up
+-------------------------
+Untouched plan baseline 474a957 also fails storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings at its raw SELECT error assertion after dropping catalog.raw_columns (baseline-storage-corruption: 1 executed, 1 failed). Recorded durable definitions do not re-read raw_columns during a query. The corrected fixture retains successful metadata browsing, asserts explicit publication validation and repair refuse missing authoritative bindings, and checks failed repair leaves browsing rows and snapshot unchanged. Three manual query fixtures now publish durable robot definitions within their existing insertion transactions. The historical-memory rejection expects the existing invalid_sql binding error. These changes affect tests only.

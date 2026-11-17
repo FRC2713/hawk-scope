@@ -38,7 +38,7 @@ fn assert_complete_source(
         assert_eq!(field[6], kind);
         columns.push(field[7].as_str().unwrap());
     }
-    let data = library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{} FROM memory.raw.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence", columns.join(",")), Limits { rows: 1_000_000, bytes: 64 * 1024 * 1024 }, &Control::default()).unwrap();
+    let data = library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{} FROM lake.raw.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence", columns.join(",")), Limits { rows: 1_000_000, bytes: 64 * 1024 * 1024 }, &Control::default()).unwrap();
     assert!(data.complete);
     assert_eq!(data.rows.len(), 6 + extra);
     let expected = serde_json::json!([
@@ -81,7 +81,7 @@ fn snapshot_survives_other_process_publication() {
     let first = l.import(&p, &r, &Default::default()).unwrap();
     let first_bytes = std::fs::read(&p).unwrap();
     let snapshot = l.snapshot(&Default::default()).unwrap();
-    let raw = format!("SELECT * FROM memory.raw.robot_{r} ORDER BY _hs_source_sequence");
+    let raw = format!("SELECT * FROM lake.raw.robot_{r} ORDER BY _hs_source_sequence");
     let before = snapshot
         .execute(&raw, Limits::default(), &Control::default())
         .unwrap();
@@ -112,7 +112,7 @@ fn snapshot_survives_other_process_publication() {
     assert_complete_source(&l, &r, second, &std::fs::read(&p).unwrap(), true, 0);
     let later = l
         .query(
-            &format!("SELECT * FROM memory.raw.robot_{r}"),
+            &format!("SELECT * FROM lake.raw.robot_{r}"),
             Limits::default(),
             &Control::default(),
         )
@@ -269,7 +269,7 @@ fn simultaneous_distinct_and_additional_robot_publications_preserve_snapshot() {
     common::fixture(&distinct, true);
     let original = library.import(&shared, &a, &c).unwrap();
     let snapshot = library.snapshot(&c).unwrap();
-    let sql = format!("SELECT * FROM memory.raw.robot_{a} ORDER BY _hs_source_sequence");
+    let sql = format!("SELECT * FROM lake.raw.robot_{a} ORDER BY _hs_source_sequence");
     let before = snapshot.execute(&sql, Limits::default(), &c).unwrap().rows;
     // Start contenders while holding the writer gate; release it after all spawn.
     let gate = OpenOptions::new()
@@ -491,7 +491,7 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
         assert_eq!(result.snapshot_id, old.snapshot_id);
         assert_ne!(result.run_id, old.run_id);
         held.execute(
-            &format!("SELECT old_speed FROM memory.analytical.robot_{robot}"),
+            &format!("SELECT old_speed FROM lake.analytical.robot_{robot}"),
             Limits::default(),
             &control(),
         )
@@ -508,7 +508,7 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
         );
         let error = held
             .execute(
-                &format!("SELECT new_speed FROM memory.analytical.robot_{robot}"),
+                &format!("SELECT new_speed FROM lake.analytical.robot_{robot}"),
                 Limits::default(),
                 &control(),
             )
@@ -524,14 +524,14 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
     assert_ne!(new.run_id, old.run_id);
     assert!(
         lib.query(
-            &format!("SELECT old_speed FROM memory.analytical.robot_{robot}"),
+            &format!("SELECT old_speed FROM lake.analytical.robot_{robot}"),
             Limits::default(),
             &control()
         )
         .is_err()
     );
     lib.query(
-        &format!("SELECT new_speed FROM memory.analytical.robot_{robot}"),
+        &format!("SELECT new_speed FROM lake.analytical.robot_{robot}"),
         Limits::default(),
         &control(),
     )

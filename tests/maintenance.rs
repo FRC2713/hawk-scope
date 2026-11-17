@@ -66,7 +66,7 @@ fn retains_obsolete_files_preserving_current_data_and_unknown_entries() {
         .execute_batch("CALL ducklake_flush_inlined_data('lake')")
         .unwrap();
     l.regenerate(&imported.source_id, &c).unwrap();
-    let sql = format!("SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence");
+    let sql = format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_sequence");
     let before = l.query(&sql, Limits::default(), &c).unwrap().rows;
     let tables = [
         "library",

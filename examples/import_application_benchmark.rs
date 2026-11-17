@@ -187,7 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot_seconds = opened.elapsed().as_secs_f64();
     let query_start = Instant::now();
     let count = snapshot.execute(
-        &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+        &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
         Limits::default(),
         &control,
     );

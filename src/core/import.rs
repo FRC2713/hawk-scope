@@ -532,10 +532,6 @@ impl Library {
         let Some(directory) = &assignment.run_directory else {
             return self.check_loose_destination(conn, inputs, robot, assignment, c);
         };
-        let exists: i64 = conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='source_provenance'", [], |r| r.get(0))?;
-        if exists == 0 {
-            return Ok(());
-        }
         let mut statement = conn.prepare("SELECT p.relative_path,s.sha256,s.byte_length,r.id,r.session_id FROM catalog.source_provenance p JOIN catalog.sources s ON s.id=p.source_id JOIN catalog.recordings r ON r.id=s.recording_id JOIN catalog.sessions session ON session.id=r.session_id WHERE p.run_directory=? AND p.robot_id=? AND s.robot_id=? AND session.robot_id=? AND p.format='hoot'")?;
         let anchors = statement
             .query_map(

@@ -21,7 +21,7 @@ fn retained_faithful_duplicate_and_reopen() {
     let int_column = fields.rows.iter().find(|r| r[5] == "/value").unwrap()[7]
         .as_str()
         .unwrap();
-    let data=library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{int_column} FROM memory.raw.robot_{robot} WHERE {int_column} IS NOT NULL ORDER BY _hs_source_sequence"),Limits::default(),&c).unwrap();
+    let data=library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{int_column} FROM lake.raw.robot_{robot} WHERE {int_column} IS NOT NULL ORDER BY _hs_source_sequence"),Limits::default(),&c).unwrap();
     assert_eq!(
         data.rows[0],
         vec![
@@ -46,7 +46,7 @@ fn retained_faithful_duplicate_and_reopen() {
         let column = fields.rows.iter().find(|r| r[5] == name).unwrap()[7]
             .as_str()
             .unwrap();
-        let actual = library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &c).unwrap();
+        let actual = library.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM lake.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits::default(), &c).unwrap();
         assert!(actual.complete);
         assert_eq!(serde_json::json!(actual.rows), expected);
     }
@@ -181,7 +181,7 @@ fn injected_failures_and_cancellation_are_atomic() {
     }
     let old = l
         .query(
-            &format!("SELECT * FROM memory.raw.robot_{r} ORDER BY _hs_source_sequence"),
+            &format!("SELECT * FROM lake.raw.robot_{r} ORDER BY _hs_source_sequence"),
             Limits::default(),
             &Control::default(),
         )
@@ -205,7 +205,7 @@ fn injected_failures_and_cancellation_are_atomic() {
         );
         assert_eq!(
             l.query(
-                &format!("SELECT * FROM memory.raw.robot_{r} ORDER BY _hs_source_sequence"),
+                &format!("SELECT * FROM lake.raw.robot_{r} ORDER BY _hs_source_sequence"),
                 Limits::default(),
                 &Control::default()
             )
@@ -556,7 +556,7 @@ fn batch_cancellation_and_injected_disk_full_preserve_commits() {
         assert_eq!(
             reopened
                 .query(
-                    &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                    &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
                     Limits::default(),
                     &fresh
                 )
@@ -597,9 +597,8 @@ fn practice_metadata_preserves_identity_observations_and_provenance() {
             .map(|kind| library.discover(kind, Some(&robot), &c).unwrap().rows)
     };
     let before = capture(&library);
-    let sql = format!(
-        "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
-    );
+    let sql =
+        format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence");
     let raw = library.query(&sql, Limits::default(), &c).unwrap();
     let retained = std::fs::read(
         library

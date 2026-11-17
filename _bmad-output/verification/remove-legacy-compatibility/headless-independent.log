@@ -1,0 +1,102 @@
+COMMAND: cargo test --locked --no-default-features -- --test-threads=4 --skip cancel --skip interrupt --skip deadline --skip writer_wait --skip simultaneous_identical_imports_publish_once
+SOURCE: f2a6937a18c122f39c5c77d0b8acb73250bc06a8f0407b6eadc6f7d8feb75a0c
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Refuse before touching locks, markers or library files: native readers are unregistered.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 5m 29s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
+
+running 62 tests
+test core::backup::tests::manifest_requires_current_version_and_recovery_fields ... ok
+test core::backup::tests::restore_rejects_old_archive_versions_without_publication ... ok
+test core::backup::tests::telemetry_validation_requires_catalog_field_columns ... ok
+test core::backup::tests::parquet_types_and_relocation ... ok
+test core::backup::tests::restore_rejects_missing_robot_telemetry_and_base_columns ... ok
+test core::alignment::tests::corruption_of_alignment_associations_is_rejected ... ok
+test core::history::history_query_payload_byte_limit_is_independent_of_save_status ... ok
+test core::backup::tests::typed_payload_validation_rejects_bad_bindings_types_and_column_order ... ok
+test core::history::history_review_fix_rejected_sql_cannot_poison_recovery ... FAILED
+test core::history::history_review_fix_concurrent_recovery_rereads_stale_page ... ok
+test core::history::history_uncertain_ack_and_snapshot_refusal_retry_never_execute has been running for over 60 seconds
+test core::history::history_uncertain_ack_and_snapshot_refusal_retry_never_execute ... ok
+test core::history::tests::history_failed_start_finalization_ack_and_retention_are_independent has been running for over 60 seconds
+test core::history::tests::history_failed_start_finalization_ack_and_retention_are_independent ... ok
+test core::import::observations::tests::arrow_owned_arrays_keep_exact_values_after_decoded_rows_drop ... ok
+test core::import::observations::tests::byte_admission_flushes_and_records_single_oversize ... ok
+test core::import::observations::tests::native_conversion_retains_float_bits_and_owned_lists ... ok
+test core::history::tests::history_live_owner_replay_conflict_stale_and_backup_recovery ... ok
+test core::import::tests::batch_serialization_preserves_outcomes_for_non_unicode_paths ... ok
+test core::history::tests::history_rejects_old_metadata_without_mutation ... ok
+test core::import::tests::nonregular_inputs_are_rejected_before_content_reads ... ok
+test core::import::tests::publication_rechecks_competing_commit_on_same_attachment ... ok
+test core::import::tests::committed_small_import_preserves_native_bits_lists_and_empty_values ... ok
+test core::history::tests::history_tiny_ledger_limits_literal_pages_and_unchanged_snapshot ... ok
+test core::import::regenerate::tests::restores_missing_rows_rejects_incompatible_state_and_reconciles_exact_token ... ok
+test core::knowledge::tests::knowledge_concurrent_edits_leave_one_complete_revision ... ok
+test core::import::tests::uncertain_commit_reconciles_durable_source_identity ... ok
+test core::import::tests::selected_and_reviewed_batches_recheck_competing_commits_between_sources ... ok
+test core::knowledge::tests::knowledge_nested_decimal_evidence_matches_query_values ... ok
+test core::knowledge::tests::knowledge_failure_ack_and_backup ... ok
+test core::knowledge::tests::knowledge_operation_validation_preserves_original_replays_and_rejects_corruption ... ok
+test core::knowledge::tests::knowledge_inspection_scope_bounds_revision_and_schema_are_read_only ... ok
+test core::maintenance::tests::cleanup_paths_reject_traversal_directories_and_links ... ok
+test core::maintenance::tests::staging_names_are_exact ... ok
+test core::mappings::tests::corrupt_relationships_and_explicit_evidence_are_rejected ... ok
+test core::maintenance::runtime_tests::engine_scheduled_obsolete_files_are_retained ... ok
+test core::names::tests::normalization_and_display_titles_are_explicit ... ok
+test core::names::tests::registry_validation_preserves_relationship_and_reservation_checks ... ok
+test core::maintenance::runtime_tests::unsupported_and_malformed_schema_refuse_before_mutation ... ok
+test core::publication::tests::changed_column_manifest_fails_without_rebinding_or_repair ... ok
+test core::publication::tests::damaged_analytical_graph_fails_reads_and_discovery_without_repair ... ok
+test core::publication::tests::differently_cased_unowned_view_rejects_alias_and_rolls_back ... ok
+test core::knowledge::tests::knowledge_scope_confirmation_retry_and_conflict ... ok
+test core::publication::tests::dropped_discovery_view_fails_reads_and_discovery ... ok
+test core::publication::tests::replaced_discovery_view_fails_reads_and_discovery ... ok
+test core::query::tests::analytical_carry_preserves_nested_null_payloads ... ok
+test core::query::tests::payload_width_stays_constant_across_distinct_source_schemas ... ok
+test core::mappings::tests::uncertain_mapping_commit_reconciles_content_removal_and_publication has been running for over 60 seconds
+test core::query::tests::durable_raw_preserves_sparse_rows_and_held_snapshot ... ok
+test core::query::tests::historical_memory_relations_are_not_synthesized ... ok
+test core::mappings::tests::uncertain_mapping_commit_reconciles_content_removal_and_publication ... ok
+test core::query::tests::query_spill_is_bounded_isolated_and_cleaned ... ok
+test core::recovery::tests::failed_native_commit_without_publication_refuses_success_and_retries ... ok
+test core::recovery::tests::repair_owned_damage_conflicts_and_unsupported_versions ... ok
+test core::query::tests::readable_signal_registration_measurements has been running for over 60 seconds
+test core::recovery::tests::fresh_validation_failure_refuses_success_and_retries ... ok
+test core::storage::reference_tests::rejects_duplicate_dangling_and_unsupported_reference_evidence ... ok
+test core::storage::tests::extended_paths_keep_absolute_unc_identity ... ok
+test core::storage::tests::missing_practice_metadata_is_not_recreated ... ok
+test core::recovery::tests::repair_rolls_back_and_reconciles_uncertain_commit ... ok
+test core::storage::tests::raw_column_validation_rejects_missing_duplicate_and_invalid_bindings ... ok
+test core::recovery::tests::repair_rejects_old_metadata_without_mutation has been running for over 60 seconds
+test core::recovery::tests::repair_rejects_old_metadata_without_mutation ... ok
+test diagnostics::tests::bounded_memory_rotation_and_visible_io_failure ... ok
+test core::storage::tests::reset_library_preserves_initialized_library_and_managed_files ... ok
+test core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings ... ok
+test core::query::tests::readable_signal_registration_measurements ... ok
+
+failures:
+
+---- core::history::history_review_fix_rejected_sql_cannot_poison_recovery stdout ----
+
+thread 'core::history::history_review_fix_rejected_sql_cannot_poison_recovery' (33160) panicked at src\core\history.rs:1420:34:
+called `Result::unwrap()` on an `Err` value: Error { code: "io", message: "Access is denied. (os error 5)", details: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    core::history::history_review_fix_rejected_sql_cannot_poison_recovery
+
+test result: FAILED. 61 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 463.93s
+
+error: test failed, to rerun pass `--lib`

@@ -207,25 +207,13 @@ impl Library {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if matches!(&versions,Ok(v) if v.as_slice()==[1] || v.as_slice()==[2] || v.as_slice()==[3] || v.as_slice()==[4])
-        {
-            let mut error = Error::new(
-                "legacy_library",
-                "This library uses an older format. Create a new library and import its original logs.",
-            );
-            error.details = Some(
-                serde_json::json!({"path":self.root,"schema_version":versions.as_ref().ok().and_then(|v|v.first()).copied()}),
-            );
-            return Err(error);
-        }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8] || v.as_slice()==[10] || v.as_slice()==[11])
-        {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[11]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8,10,11]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[11]}),
             );
             return Err(error);
         }
@@ -391,7 +379,7 @@ impl Library {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
-        conn.execute_batch("BEGIN; CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR)")?;
+        conn.execute_batch("BEGIN")?;
         let mut statement =
             conn.prepare("SELECT robot_id, kind FROM catalog.sessions WHERE id=?")?;
         let identities = statement
@@ -455,9 +443,7 @@ impl Library {
         if robot.is_some_and(|id| !robots.rows.iter().any(|row| row[0].as_str() == Some(id))) {
             return Err(Error::new("missing_entity", "Robot does not exist"));
         }
-        let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", limits, c)?;
-        let mut sessions =
-            snapshot.execute(&sessions_selection(!metadata.rows.is_empty()), limits, c)?;
+        let mut sessions = snapshot.execute(&sessions_selection(), limits, c)?;
         if !sessions.complete {
             return Err(Error::new(
                 "catalog_limit",
@@ -660,11 +646,10 @@ impl Library {
             let selection = fields_selection();
             return snapshot.execute(&format!("{selection}{filter}"), query::Limits::default(), c);
         } else if kind == "sessions" {
-            let metadata = snapshot.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'", query::Limits::default(), c)?;
             return snapshot.execute(
                 &format!(
                     "{}{}",
-                    sessions_selection(!metadata.rows.is_empty()),
+                    sessions_selection(),
                     filter.replace("robot_id=", "s.robot_id=")
                 ),
                 query::Limits::default(),
@@ -767,19 +752,19 @@ mod tests {
         for (mutation, code) in [
             (
                 "UPDATE catalog.library SET schema_version=1",
-                "legacy_library",
+                "unsupported_schema",
             ),
             (
                 "UPDATE catalog.library SET schema_version=2",
-                "legacy_library",
+                "unsupported_schema",
             ),
             (
                 "UPDATE catalog.library SET schema_version=3",
-                "legacy_library",
+                "unsupported_schema",
             ),
             (
                 "UPDATE catalog.library SET schema_version=4",
-                "legacy_library",
+                "unsupported_schema",
             ),
             (
                 "UPDATE catalog.library SET schema_version=99",
@@ -818,16 +803,17 @@ mod tests {
             .unwrap()
             .execute_batch("DROP TABLE catalog.raw_columns")
             .unwrap();
-        assert_eq!(library.discover("robots", None, &c).unwrap().rows.len(), 1);
-        assert!(
-            library
-                .query(
-                    &format!("SELECT * FROM memory.raw.robot_{robot}"),
-                    query::Limits::default(),
-                    &c
-                )
-                .is_err()
-        );
+        let before = library.discover("robots", None, &c).unwrap();
+        assert_eq!(before.rows.len(), 1);
+        // Metadata browsing uses the recorded durable publication. Explicit
+        // publication validation and repair require the authoritative bindings.
+        let conn = library.connect(false, &c).unwrap();
+        assert!(super::super::publication::validate_robot(&conn, &robot, &c).is_err());
+        drop(conn);
+        assert!(library.repair_publication(&c).is_err());
+        let after = library.discover("robots", None, &c).unwrap();
+        assert_eq!(after.rows, before.rows);
+        assert_eq!(after.snapshot_id, before.snapshot_id);
     }
     #[test]
     fn raw_column_validation_rejects_missing_duplicate_and_invalid_bindings() {
@@ -851,37 +837,22 @@ mod tests {
     }
 
     #[test]
-    fn legacy_catalog_reads_without_migration_then_updates_safely() {
+    fn missing_practice_metadata_is_not_recreated() {
         let dir = tempfile::tempdir().unwrap();
         let library = Library::open(dir.path()).unwrap();
         let c = Control::default();
-        let robot = library.create_robot("Legacy", 2026, None, &c).unwrap();
-        {
-            let conn = library.connect(false, &c).unwrap();
-            conn.execute_batch("DROP TABLE catalog.practice_metadata")
-                .unwrap();
-            conn.execute("INSERT INTO catalog.sessions VALUES ('legacy',?,'practice',NULL,NULL,NULL,'old.wpilog',1)",[&robot]).unwrap();
-            super::super::names::publish(&conn, &c).unwrap();
-        }
-        let reopened = Library::open(dir.path()).unwrap();
-        let sessions = reopened.discover("sessions", None, &c).unwrap();
-        assert_eq!(sessions.rows[0][8], "[]");
-        assert_eq!(sessions.rows[0][9], false);
-        assert_eq!(
-            reopened
-                .search_sessions("old", Some(&robot), &c)
-                .unwrap()
-                .rows
-                .len(),
-            1
-        );
-        assert!(reopened.query("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name='practice_metadata'",query::Limits::default(),&c).unwrap().rows.is_empty());
-        reopened
-            .update_practice(&robot, "legacy", "New.wpilog", &["tag".into()], &c)
+        let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute("INSERT INTO catalog.sessions VALUES ('session',?,'practice',NULL,NULL,NULL,'old.wpilog',1)", [&robot]).unwrap();
+        conn.execute_batch("DROP TABLE catalog.practice_metadata")
             .unwrap();
-        let sessions = reopened.discover("sessions", None, &c).unwrap();
-        assert_eq!(sessions.rows[0][6], "New.wpilog");
-        assert_eq!(sessions.rows[0][9], true);
+        assert!(library.discover("sessions", None, &c).is_err());
+        assert!(
+            library
+                .update_practice(&robot, "session", "New", &[], &c)
+                .is_err()
+        );
+        assert_eq!(conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='practice_metadata'", [], |r|r.get::<_,i64>(0)).unwrap(), 0);
     }
 
     #[test]
@@ -939,12 +910,8 @@ pub fn normalize_tags(tags: &[String]) -> Result<Vec<String>> {
     normalized.dedup();
     Ok(normalized)
 }
-pub fn sessions_selection(metadata: bool) -> String {
-    if metadata {
-        "SELECT s.*, coalesce(m.tags,'[]') AS tags, m.session_id IS NOT NULL AS explicit_name FROM catalog.sessions s LEFT JOIN catalog.practice_metadata m ON s.id=m.session_id".into()
-    } else {
-        "SELECT s.*, '[]' AS tags, false AS explicit_name FROM catalog.sessions s".into()
-    }
+pub fn sessions_selection() -> String {
+    "SELECT s.*, coalesce(m.tags,'[]') AS tags, m.session_id IS NOT NULL AS explicit_name FROM catalog.sessions s LEFT JOIN catalog.practice_metadata m ON s.id=m.session_id".into()
 }
 #[allow(clippy::too_many_arguments)]
 pub fn session_matches(
@@ -997,7 +964,7 @@ pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
 
 /// Shared snapshot-bound field discovery for CLI and desktop.
 pub(crate) fn fields_selection() -> &'static str {
-    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'memory.raw.robot_' || f.robot_id AS relation, 'memory.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column FROM catalog.fields f"
+    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'lake.raw.robot_' || f.robot_id AS relation, 'lake.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column FROM catalog.fields f"
 }
 
 #[cfg(test)]

@@ -1,0 +1,129 @@
+COMMAND: cargo test --locked --features desktop --test alignment_candidates --test alignment --test backup --test batch_review --test catalog --test cli --test concurrency --test diagnostics --test external_analytical --test external_maintenance --test external_raw --test external_recovery --test hoot --test import_progress --test interpretation --test maintenance --test mappings --test readable_signals --test readable_sql --test real_fixtures --test regeneration --test writer_recovery -- --test-threads=4 --skip cancel --skip interrupt --skip deadline --skip writer_wait
+SOURCE: 019f079ae4428ccda7b21f541f839954e6b1b7be9086a5a1260b333b3b1d6f63
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 3m 51s
+     Running tests\alignment.rs (target\debug\deps\alignment-34b2884f0f2fbf63.exe)
+
+running 4 tests
+test supported_hoot_reference_has_only_relative_identity ... ok
+test anchors_exact_rejected_and_reference_snapshot ... ok
+test transitions_require_real_edges_and_unique_offset ... ok
+test overlap_reset_equal_times_and_competing_mapped_origins has been running for over 60 seconds
+test overlap_reset_equal_times_and_competing_mapped_origins ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 90.16s
+
+     Running tests\alignment_candidates.rs (target\debug\deps\alignment_candidates-47a29b1fe831d160.exe)
+
+running 5 tests
+test correlation_rejects_finite_samples_with_overflowed_variance ... ok
+test corrected_reset_segment_keeps_empty_local_history ... ok
+test singleton_series_remain_visible_when_aligned ... ok
+test correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples ... ok
+test preview_apply_exact_rows_and_snapshot has been running for over 60 seconds
+test preview_apply_exact_rows_and_snapshot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 112.68s
+
+     Running tests\backup.rs (target\debug\deps\backup-bc8697ef3e13d8f6.exe)
+
+running 5 tests
+test linked_archive_directory_is_rejected ... ok
+test invalid_archives_and_conflicts_never_publish_or_replace ... ok
+test publication_race_never_replaces_a_new_destination ... ok
+test backup_history_roundtrip_preserves_links_context_and_retry_and_rejects_corruption ... ok
+test cli_recovers_mixed_library_without_source_or_inputs_and_regenerates has been running for over 60 seconds
+test cli_recovers_mixed_library_without_source_or_inputs_and_regenerates ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 82.74s
+
+     Running tests\batch_review.rs (target\debug\deps\batch_review-6cf5386f2a4a57ea.exe)
+
+running 22 tests
+test declared_run_review_excludes_files_outside_directory_boundary ... ok
+test destination_edits_do_not_reopen_inspected_payloads ... ok
+test cached_preview_revalidates_choices_and_execution_rechecks_changed_bytes ... ok
+test empty_group_is_rejected_instead_of_reporting_success ... ok
+test explicit_exclusion_does_not_read_missing_content_or_header ... ok
+test explicitly_excluded_run_is_not_expanded_and_nonregular_input_is_rejected ... ok
+test empty_reviewed_run_stays_empty_after_manifest_round_trip ... ok
+test failed_run_traversal_can_recover_on_refresh ... ok
+test declared_run_retry_recovers_anchor_and_loose_replay_stays_separate ... ok
+test frozen_run_membership_excludes_files_added_after_review ... ok
+test malformed_native_paths_reject_unknown_fields ... ok
+test invalid_sibling_groups_do_not_claim_pending_content_ownership ... ok
+test loose_group_rejects_conflicting_committed_session_anchors ... ok
+test loose_group_retry_requires_explicit_attachment_before_repaired_first_file ... ok
+test mixed_review_is_nonpublishing_and_never_assigns_unresolved_inputs ... ok
+test pending_identical_bytes_require_permission_before_publication ... ok
+test ownership_is_rechecked_and_permission_is_bound_to_its_target ... ok
+test repeated_path_failures_identify_each_requested_robot ... ok
+test review_serializes_native_paths_without_substituting_executable_paths ... ok
+test publication_lock_rechecks_ownership_created_after_whole_batch_review ... ok
+test uncertain_publication_stops_later_groups_without_losing_successes ... ok
+test run_anchor_conflict_is_a_review_decision_and_same_session_retry_is_ready ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 90.08s
+
+     Running tests\catalog.rs (target\debug\deps\catalog-69f2bcc7595c4616.exe)
+
+running 12 tests
+test managed_storage_depth_is_bounded ... ok
+test managed_storage_excludes_windows_junctions ... ok
+test failed_decode_preserves_existing ... ok
+test nested_unsigned_huge_integers_do_not_silently_wrap ... ok
+test match_metadata_transitions_use_last_values ... ok
+test additional_robot_preserves_owners_and_retries_own_source ... ok
+test query_mutations_rejected_and_exact_values ... ok
+test running_query_times_out ... ok
+test last_authoritative_metadata_identifies_matches ... ok
+test streaming_row_and_serialized_byte_limits_are_bounded ... ok
+test retained_faithful_duplicate_and_reopen ... ok
+test practice_metadata_preserves_identity_observations_and_provenance ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 73.33s
+
+     Running tests\cli.rs (target\debug\deps\cli-a4dee1b42cb68318.exe)
+
+running 23 tests
+test cli_dispatch::tests::library_default_and_override_are_reported_by_parser ... ok
+test cli_dispatch::tests::help_is_available_and_desktop_command_is_removed ... ok
+test cli_dispatch::tests::no_command_selects_desktop_only_when_available ... ok
+test cli_help_omits_removed_preparation_and_upgrade_commands ... ok
+test cli_hoot_requires_destination_and_accepts_declared_run ... ok
+test cli_manifest_rejects_malformed_and_oversized_input ... ok
+test cli_manifest_attaches_hoot_to_existing_session_with_separate_recording ... ok
+test cli_manifest_reviews_resolves_and_retries_mixed_groups ... ok
+test cli_alignment_discovery_reference_and_stale_request has been running for over 60 seconds
+test cli_candidate_preview_apply_and_exact_rows has been running for over 60 seconds
+test cli_matches_independent_two_session_raw_and_analytical_oracles ... ok
+test cli_practice_discovery_and_storage ... ok
+test cli_mixed_batch_and_explicit_additional_robot ... ok
+test cli_candidate_preview_apply_and_exact_rows ... ok
+test cli_rejects_legacy_library_without_automatic_upgrade ... ok
+test cli_readable_competing_writers_allocate_unique_names ... ok
+test cli_readable_discovery_executes_emitted_sql_and_retains_aliases ... FAILED
+test cli_repeated_path_failures_retain_requested_group_and_robot ... ok
+test cli_alignment_discovery_reference_and_stale_request ... ok
+test history_cli_failed_start_retains_sql_and_retry_does_not_run ... ok
+test cli_structured_journey ... ok
+test knowledge_cli_contract ... ok
+test cli_shared_names_across_sessions_and_confirmed_removal ... ok
+test history_cli_literal_ledger_export_and_explicit_linked_rerun ... ok
+test packaged_cli_uses_adjacent_runtime ... ok
+
+failures:
+
+---- cli_readable_discovery_executes_emitted_sql_and_retains_aliases stdout ----
+
+thread 'cli_readable_discovery_executes_emitted_sql_and_retains_aliases' (32408) panicked at tests\cli.rs:1569:9:
+{"api_version":1,"error":{"code":"invalid_arguments","message":"error: unrecognized subcommand 'prepare'\n\nUsage: hawk-scope.exe names [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"},"ok":false}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cli_readable_discovery_executes_emitted_sql_and_retains_aliases
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 168.13s
+
+error: test failed, to rerun pass `--test cli`

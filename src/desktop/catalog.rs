@@ -6,7 +6,7 @@ impl Desktop {
             if let Some(error) = &self.catalog_error {
                 let incompatible = matches!(
                     error.code.as_str(),
-                    "legacy_library" | "unsupported_schema" | "unsupported_layout" | "reset_failed"
+                    "unsupported_schema" | "unsupported_layout" | "reset_failed"
                 );
                 if error.code == "cancelled" {
                     ui.heading("Opening cancelled");

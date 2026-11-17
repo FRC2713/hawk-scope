@@ -1,0 +1,29 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--features",
+    "desktop",
+    "--lib",
+    "--",
+    "analytical_carry_preserves_nested_null_payloads",
+    "durable_raw_preserves_sparse_rows_and_held_snapshot",
+    "historical_memory_relations_are_not_synthesized",
+    "payload_width_stays_constant_across_distinct_source_schemas",
+    "open_checks_metadata_and_layout_independently_without_scanning_bindings",
+    "--test-threads=2"
+  ],
+  "source_hash": "019f079ae4428ccda7b21f541f839954e6b1b7be9086a5a1260b333b3b1d6f63",
+  "exit_code": 0,
+  "seconds": 86.54391074180603,
+  "test_results": [
+    [
+      "ok",
+      "5",
+      "0",
+      "0"
+    ]
+  ],
+  "executed": 5
+}

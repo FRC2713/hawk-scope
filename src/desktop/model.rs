@@ -135,17 +135,9 @@ impl Catalog {
                     team: text(&r[3]),
                 })
                 .collect();
-        let metadata = read(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name IN ('practice_metadata','source_provenance')",
-        )?;
         let session_rows = read(&format!(
             "{} ORDER BY s.modified_sequence DESC",
-            crate::core::storage::sessions_selection(
-                metadata
-                    .rows
-                    .iter()
-                    .any(|row| row[0] == "practice_metadata")
-            )
+            crate::core::storage::sessions_selection()
         ))?;
         let sessions = session_rows
             .rows
@@ -174,15 +166,7 @@ impl Catalog {
              FROM catalog.sources s JOIN catalog.recordings r ON s.recording_id=r.id
              LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id",
         )?;
-        let provenance = if metadata
-            .rows
-            .iter()
-            .any(|row| row[0] == "source_provenance")
-        {
-            read("SELECT source_id, format, run_directory, relative_path, bus, header_json, diagnostics_json FROM catalog.source_provenance")?.rows
-        } else {
-            Vec::new()
-        };
+        let provenance = read("SELECT source_id, format, run_directory, relative_path, bus, header_json, diagnostics_json FROM catalog.source_provenance")?.rows;
         let provenance: std::collections::HashMap<_, Vec<(String, String)>> = provenance
             .into_iter()
             .map(|row| {
@@ -385,7 +369,7 @@ pub fn field_sql(field: &Field) -> String {
 }
 pub fn session_sql(session: &Session) -> String {
     format!(
-        "SELECT *\nFROM memory.raw.robot_{}\nWHERE _hs_session_id = {}\nORDER BY _hs_source_id, _hs_source_sequence\nLIMIT 100;",
+        "SELECT *\nFROM lake.raw.robot_{}\nWHERE _hs_session_id = {}\nORDER BY _hs_source_id, _hs_source_sequence\nLIMIT 100;",
         session.robot,
         quoted(&session.id)
     )

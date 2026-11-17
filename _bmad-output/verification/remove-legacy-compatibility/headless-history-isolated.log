@@ -1,0 +1,9 @@
+COMMAND: cargo test --locked --no-default-features --lib core::history::history_review_fix_rejected_sql_cannot_poison_recovery -- --exact --test-threads=1
+SOURCE: f2a6937a18c122f39c5c77d0b8acb73250bc06a8f0407b6eadc6f7d8feb75a0c
+    Finished `test` profile [unoptimized] target(s) in 2.68s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
+
+running 1 test
+test core::history::history_review_fix_rejected_sql_cannot_poison_recovery ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 70 filtered out; finished in 45.86s

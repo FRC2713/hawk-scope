@@ -1,0 +1,10 @@
+COMMAND: cargo test --test readable_sql readable_import_rollback_limits_and_cancellation -- --exact --test-threads=1
+SOURCE: 588f84caf0ec78b2a25b898ed2b3d79380a1df5d8749552d21d6f6ccf5616cf6
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 25.22s
+     Running tests\readable_sql.rs (target\debug\deps\readable_sql-19a70759ed4d087f.exe)
+
+running 1 test
+test readable_import_rollback_limits_and_cancellation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 24.23s

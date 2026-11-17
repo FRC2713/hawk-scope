@@ -1,0 +1,26 @@
+COMMAND: cargo test --target-dir C:/Users/wtoth/Src/hawk-scope/target --locked --features desktop --lib core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings -- --exact --test-threads=1
+SOURCE: 4654e851b9245e009950cd2c0941a06c12e021b2fc005b338024178f23aa4a25
+   Compiling hoot-reader v0.1.0 (C:\Users\wtoth\Src\hawk-scope-compat-baseline\vendor\hoot-reader)
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope-compat-baseline)
+    Finished `test` profile [unoptimized] target(s) in 43.38s
+     Running unittests src\lib.rs (C:/Users/wtoth/Src/hawk-scope/target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 1 test
+test core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings ... FAILED
+
+failures:
+
+---- core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings stdout ----
+
+thread 'core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings' (30812) panicked at src\core\storage.rs:822:9:
+assertion failed: library.query(&format!("SELECT * FROM memory.raw.robot_{robot}"),
+        query::Limits::default(), &c).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 131 filtered out; finished in 25.39s
+
+error: test failed, to rerun pass `--lib`

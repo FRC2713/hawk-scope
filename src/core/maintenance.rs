@@ -254,7 +254,7 @@ mod runtime_tests {
                 .unwrap();
         }
         l.regenerate(&source.source_id, &c).unwrap();
-        let sql = format!("SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence");
+        let sql = format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_sequence");
         let before = l.query(&sql, query::Limits::default(), &c).unwrap().rows;
         let report = l.maintain(&c).unwrap();
         assert_eq!(report.removed_derived_files, 0, "{report:?}");
@@ -309,7 +309,7 @@ mod runtime_tests {
                 assert_eq!(error.code, "unsupported_schema", "{error}");
                 assert_eq!(
                     error.details.as_ref().unwrap()["supported"],
-                    serde_json::json!([5, 6, 7, 8, 10, 11])
+                    serde_json::json!([11])
                 );
             }
             assert_eq!(

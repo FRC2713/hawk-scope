@@ -1,0 +1,24 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--test",
+    "readable_sql",
+    "readable_import_rollback_limits_and_cancellation",
+    "--",
+    "--exact",
+    "--test-threads=1"
+  ],
+  "source_hash": "588f84caf0ec78b2a25b898ed2b3d79380a1df5d8749552d21d6f6ccf5616cf6",
+  "exit_code": 0,
+  "seconds": 50.360671043395996,
+  "test_results": [
+    [
+      "ok",
+      "1",
+      "0",
+      "0"
+    ]
+  ],
+  "executed": 1
+}

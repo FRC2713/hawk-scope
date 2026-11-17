@@ -1,0 +1,85 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--features",
+    "desktop",
+    "--test",
+    "diagnostics",
+    "--test",
+    "external_analytical",
+    "--test",
+    "external_maintenance",
+    "--test",
+    "external_raw",
+    "--test",
+    "external_recovery",
+    "--test",
+    "hoot",
+    "--test",
+    "import_progress",
+    "--test",
+    "interpretation",
+    "--test",
+    "maintenance",
+    "--test",
+    "mappings",
+    "--test",
+    "readable_signals",
+    "--test",
+    "readable_sql",
+    "--test",
+    "real_fixtures",
+    "--test",
+    "regeneration",
+    "--test",
+    "writer_recovery",
+    "--",
+    "--test-threads=4",
+    "--skip",
+    "cancel",
+    "--skip",
+    "interrupt",
+    "--skip",
+    "deadline",
+    "--skip",
+    "writer_wait"
+  ],
+  "source_hash": "24d6f3303f288a2868b086c413830c43e2065a721031f7234161c60d2f3d7edb",
+  "exit_code": 101,
+  "seconds": 351.6913912296295,
+  "test_results": [
+    [
+      "ok",
+      "2",
+      "0",
+      "0"
+    ],
+    [
+      "ok",
+      "3",
+      "0",
+      "0"
+    ],
+    [
+      "ok",
+      "1",
+      "0",
+      "0"
+    ],
+    [
+      "ok",
+      "4",
+      "0",
+      "0"
+    ],
+    [
+      "FAILED",
+      "1",
+      "1",
+      "0"
+    ]
+  ],
+  "executed": 12
+}

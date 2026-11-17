@@ -164,7 +164,7 @@ fn held_native_reader_survives_publication_and_maintenance() {
     reader.sql("BEGIN");
     reader.sql(&format!(
         "PREPARE held AS {}",
-        f.sql().replace("memory.", "external_reader.")
+        f.sql().replace("lake.", "external_reader.")
     ));
     let definitions_sql = "SELECT schema_name,view_name,sql FROM duckdb_views() WHERE database_name='external_reader' ORDER BY schema_name,view_name";
     let definitions = reader.sql(definitions_sql);
@@ -211,7 +211,7 @@ fn held_native_reader_survives_publication_and_maintenance() {
     reader.close();
     let mut fresh = Native::new(&library.root);
     assert_eq!(
-        encoded(fresh.sql(&f.sql().replace("memory.", "external_reader."))),
+        encoded(fresh.sql(&f.sql().replace("lake.", "external_reader."))),
         json!(f.expected(true))
     );
     fresh.close();

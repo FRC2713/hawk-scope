@@ -65,7 +65,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .execute(sql, Limits::default(), &fixture::control())
         .unwrap();
     assert_eq!(json!(actual.rows), expected["rows"]);
-    let legacy_before = held
+    let durable_before = held
         .execute(
             &format!("SELECT * FROM analytical.robot_{robot} ORDER BY _hs_source_sequence"),
             Limits::default(),
@@ -105,9 +105,35 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
                 .map(|s| q(&format!("{name}{s}")))
                 .collect::<Vec<_>>()
                 .join(",");
-            let legacy = suffixes
+            let source_column = if let Some(signal) = &binding.signal_id {
+                held.execute(
+                    &format!("SELECT name FROM catalog.signals WHERE id='{signal}'"),
+                    Limits::default(),
+                    &fixture::control(),
+                )
+                .unwrap()
+                .rows[0][0]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            } else {
+                held.execute(
+                    &format!(
+                        "SELECT column_name FROM catalog.fields WHERE id='{}'",
+                        binding.field_ids[0]
+                    ),
+                    Limits::default(),
+                    &fixture::control(),
+                )
+                .unwrap()
+                .rows[0][0]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let durable = suffixes
                 .iter()
-                .map(|s| q(&format!("{}{s}", binding.legacy_column)))
+                .map(|s| q(&format!("{}{s}", source_column)))
                 .collect::<Vec<_>>()
                 .join(",");
             let a = held
@@ -123,8 +149,8 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
             let b = held
                 .execute(
                     &format!(
-                        "SELECT {legacy} FROM {} ORDER BY _hs_source_sequence",
-                        binding.legacy_relation
+                        "SELECT {durable} FROM {} ORDER BY _hs_source_sequence",
+                        format!("lake.analytical.robot_{}", binding.robot_id)
                     ),
                     Limits::default(),
                     &fixture::control(),
@@ -155,7 +181,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
     }
     assert_eq!(
         held.execute(
-            "SELECT \"drive speed\" FROM memory.signals.competition_robot WHERE source_time_us=20",
+            "SELECT \"drive speed\" FROM lake.signals.competition_robot WHERE source_time_us=20",
             Limits::default(),
             &fixture::control()
         )
@@ -234,7 +260,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .iter()
         .map(|c| &c.name)
         .collect::<Vec<_>>(),
-        legacy_before
+        durable_before
             .columns
             .iter()
             .map(|c| &c.name)
@@ -306,7 +332,7 @@ fn readable_signals_alignment_and_mapping_commits_preserve_held_snapshots() {
         .unwrap();
     let mut f = Fixture::new(&library, dir.path(), &robot);
     let sql = "SELECT source_time_us,session_time_us,speed,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM signals.consistency ORDER BY source_time_us,source_sequence";
-    let legacy = format!(
+    let durable = format!(
         "SELECT _hs_source_time_us,_hs_session_time_us,speed,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM analytical.robot_{robot} ORDER BY _hs_source_time_us,_hs_source_sequence"
     );
     let eager = library.snapshot(&fixture::control()).unwrap();
@@ -317,7 +343,7 @@ fn readable_signals_alignment_and_mapping_commits_preserve_held_snapshots() {
     assert_eq!(
         before.rows,
         eager
-            .execute(&legacy, Limits::default(), &fixture::control())
+            .execute(&durable, Limits::default(), &fixture::control())
             .unwrap()
             .rows
     );
@@ -338,7 +364,7 @@ fn readable_signals_alignment_and_mapping_commits_preserve_held_snapshots() {
     assert_eq!(
         after.rows,
         library
-            .query(&legacy, Limits::default(), &fixture::control())
+            .query(&durable, Limits::default(), &fixture::control())
             .unwrap()
             .rows
     );
@@ -526,7 +552,7 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
         )
         .unwrap();
     let session = d.sessions.iter().find(|s| s.key == "hoot").unwrap();
-    let legacy = library
+    let durable = library
         .query(
             &format!(
                 "SELECT count(*) FROM analytical.robot_{robot} WHERE _hs_session_id='{}'",
@@ -536,7 +562,7 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
             &fixture::control(),
         )
         .unwrap();
-    assert_eq!(public.rows, legacy.rows);
+    assert_eq!(public.rows, durable.rows);
     assert_ne!(public.rows[0][0], "0");
     for sql in [
         "DELETE FROM signals.names",
@@ -616,8 +642,8 @@ fn readable_signals_competing_origins_remain_null() {
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();
     let src = d.sources.iter().find(|s| s.key == "anchors_0").unwrap();
-    let legacy=library.query(&format!("SELECT _hs_source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",src.entity_id),Limits::default(),&fixture::control()).unwrap();
-    assert_eq!(actual.rows, legacy.rows);
+    let durable=library.query(&format!("SELECT _hs_source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",src.entity_id),Limits::default(),&fixture::control()).unwrap();
+    assert_eq!(actual.rows, durable.rows);
 }
 #[test]
 fn readable_signals_explicit_rename_mapping_and_session_comparison() {

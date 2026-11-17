@@ -55,7 +55,7 @@ pub fn adapter_cases(
     use serde_json::{Value, json};
     let project = |source: &str, field: &str| {
         format!(
-            "SELECT _hs_source_sequence,_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us,{field},{field}_origin_field_id,{field}_origin_source_id,{field}_origin_sequence,{field}_origin_time_us,{field}_origin_session_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+            "SELECT _hs_source_sequence,_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us,{field},{field}_origin_field_id,{field}_origin_source_id,{field}_origin_sequence,{field}_origin_time_us,{field}_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
         )
     };
     let rows = |value: Value| serde_json::from_value::<Vec<Vec<Value>>>(value).unwrap();

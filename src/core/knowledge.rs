@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.knowledge (id VARCHAR, revision BIGINT, title VARCHAR, claim VARCHAR, scope_kind VARCHAR, robot_id VARCHAR, season INTEGER, status VARCHAR, record_json VARCHAR); CREATE TABLE catalog.knowledge_operations (operation_id VARCHAR, request_json VARCHAR, outcome_json VARCHAR);";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -170,21 +169,6 @@ fn now() -> String {
         .as_millis()
         .to_string()
 }
-fn version(conn: &Connection) -> Result<i64> {
-    Ok(
-        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-            r.get(0)
-        })?,
-    )
-}
-pub(crate) fn prepare(conn: &Connection) -> Result<()> {
-    if version(conn)? == 5 {
-        conn.execute_batch("BEGIN")?;
-        conn.execute_batch(SCHEMA)?;
-        conn.execute_batch("UPDATE catalog.library SET schema_version=6; COMMIT")?;
-    }
-    Ok(())
-}
 fn read_note(conn: &Connection, id: &str) -> Result<Note> {
     let records = conn
         .prepare("SELECT record_json FROM catalog.knowledge WHERE id=?")?
@@ -203,9 +187,6 @@ fn read_note(conn: &Connection, id: &str) -> Result<Note> {
     }
 }
 fn read_operation(conn: &Connection, id: &str) -> Result<Option<Operation>> {
-    if version(conn)? == 5 {
-        return Ok(None);
-    }
     let rows = conn
         .prepare("SELECT outcome_json FROM catalog.knowledge_operations WHERE operation_id=?")?
         .query_map([id], |r| r.get::<_, String>(0))?
@@ -433,12 +414,6 @@ impl Library {
     pub fn knowledge_get(&self, id: &str, c: &Control) -> Result<Note> {
         let _life = self.lifecycle(c)?;
         let conn = self.connect(true, c)?;
-        if version(&conn)? == 5 {
-            return Err(Error::new(
-                "missing_entity",
-                "Knowledge record does not exist",
-            ));
-        }
         read_note(&conn, id)
     }
     pub fn knowledge_operation(&self, id: &str, c: &Control) -> Result<Operation> {
@@ -481,12 +456,6 @@ impl Library {
         } else {
             season
         };
-        if version(&conn)? == 5 {
-            return Ok(SearchResult {
-                records: vec![],
-                more: false,
-            });
-        }
         search_records(&conn, text, robot, season, all, limit)
     }
     pub fn knowledge_inspect(
@@ -533,17 +502,6 @@ impl Library {
             Some(Scope::Season { season }) => (None, Some(*season), false),
             _ => (None, None, true),
         };
-        if version(&conn)? == 5 {
-            return Ok(Inspection {
-                matches: SearchResult {
-                    records: vec![],
-                    more: false,
-                },
-                has_knowledge: false,
-                seasons: vec![],
-                selected: None,
-            });
-        }
         let has_knowledge =
             conn.query_row("SELECT EXISTS(SELECT 1 FROM catalog.knowledge)", [], |r| {
                 r.get(0)
@@ -603,7 +561,6 @@ impl Library {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
-        prepare(&conn)?;
         if let Some(previous) = read_operation(&conn, &request.operation_id)? {
             if encode(&previous.request)? != serialized {
                 return Err(Error::new(
@@ -740,9 +697,6 @@ impl Library {
 }
 
 pub(crate) fn validate(conn: &Connection) -> Result<()> {
-    if version(conn)? == 5 {
-        return Ok(());
-    }
     let records = conn
         .prepare("SELECT id,revision,record_json,title,claim,scope_kind,robot_id,season,status FROM catalog.knowledge")?
         .query_map([], |r| {
@@ -1272,39 +1226,11 @@ mod tests {
         assert_eq!(l.knowledge_get(&first.id, &c).unwrap().revision, 3);
     }
     #[test]
-    fn knowledge_upgrade_failure_ack_and_backup() {
+    fn knowledge_failure_ack_and_backup() {
         let dir = tempfile::tempdir().unwrap();
         let l = Library::open(dir.path().join("library")).unwrap();
         let c = Control::default();
         l.create_robot("A", 2026, None, &c).unwrap();
-        {
-            let conn = l.connect(false, &c).unwrap();
-            conn.execute_batch("DROP TABLE catalog.history; DROP TABLE catalog.history_operations; DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations; UPDATE catalog.library SET schema_version=5").unwrap();
-        }
-        assert!(
-            l.knowledge_search("", None, None, true, 10, &c)
-                .unwrap()
-                .records
-                .is_empty()
-        );
-        assert_eq!(version(&l.connect(true, &c).unwrap()).unwrap(), 5);
-        // Closing a connection after DDL but before the version/commit rolls back the upgrade.
-        {
-            let conn = l.connect(false, &c).unwrap();
-            conn.execute_batch("BEGIN").unwrap();
-            conn.execute_batch(SCHEMA).unwrap();
-        }
-        assert_eq!(version(&l.connect(true, &c).unwrap()).unwrap(), 5);
-        assert!(
-            l.knowledge_search("", None, None, true, 10, &c)
-                .unwrap()
-                .records
-                .is_empty()
-        );
-
-        let legacy = dir.path().join("legacy");
-        l.backup(&legacy, &c).unwrap();
-        Library::restore(&legacy, dir.path().join("legacy-restored"), &c).unwrap();
         let mut req = request(Scope::Global);
         req.note.status = Status::Confirmed;
         req.note.confirmation = Some(Confirmation {

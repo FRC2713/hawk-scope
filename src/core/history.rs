@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, io::Write};
 
-pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.history (id VARCHAR, created_ms BIGINT, outcome VARCHAR, record_json VARCHAR, sql_text VARCHAR, name VARCHAR, robot_id VARCHAR, session_id VARCHAR, source_id VARCHAR, robot_label VARCHAR, session_label VARCHAR, source_label VARCHAR); CREATE TABLE catalog.history_operations (operation_id VARCHAR, request_json VARCHAR, outcome_json VARCHAR);";
 const MAX_RETRY_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveStatus {
@@ -111,38 +110,6 @@ fn valid_id(v: &str) -> Result<()> {
         Err(Error::new("invalid_arguments", "Invalid history identity"))
     }
 }
-fn version(conn: &Connection) -> Result<i64> {
-    Ok(
-        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-            r.get(0)
-        })?,
-    )
-}
-pub(crate) fn prepare(conn: &Connection) -> Result<()> {
-    let version = version(conn)?;
-    if version >= 7 {
-        return Ok(());
-    }
-    if ![5, 6].contains(&version) {
-        return Err(Error::new(
-            "unsupported_schema",
-            "Unsupported history schema",
-        ));
-    }
-    conn.execute_batch("BEGIN")?;
-    let result = (|| {
-        if version == 5 {
-            conn.execute_batch(super::knowledge::SCHEMA)?;
-        }
-        conn.execute_batch(SCHEMA)?;
-        conn.execute_batch("UPDATE catalog.library SET schema_version=7; COMMIT")?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = conn.execute_batch("ROLLBACK");
-    }
-    result
-}
 fn read(conn: &Connection, id: &str) -> Result<Record> {
     let rows = conn
         .prepare("SELECT record_json FROM catalog.history WHERE id=?")?
@@ -194,9 +161,7 @@ pub(crate) fn validate_recovery_input(conn: &Connection, path: &Path) -> Result<
     if path.file_stem().and_then(|v| v.to_str()) != Some(op.operation_id.as_str()) {
         return Err(Error::new("invalid_history", "Recovery identity mismatch"));
     }
-    if version(conn)? >= 7 {
-        replay(conn, &op)?;
-    }
+    replay(conn, &op)?;
     Ok(())
 }
 fn validate_operation(op: &Operation) -> Result<()> {
@@ -284,7 +249,6 @@ impl Library {
         let conn = cached.or(owned.as_ref()).expect("history connection");
         let interrupt = InterruptGuard::start(conn, c)?;
         let result = (|| {
-            prepare(conn)?;
             if let Some(saved) = replay(&conn, op)? {
                 return Ok(saved);
             }
@@ -466,9 +430,6 @@ impl Library {
         }
         let _life = self.lifecycle(c)?;
         let conn = self.connect(true, c)?;
-        if version(&conn)? < 7 {
-            return Err(Error::new("missing_entity", "History entry does not exist"));
-        }
         read(&conn, id)
     }
     pub fn history_search(&self, search: &Search, c: &Control) -> Result<Page> {
@@ -491,14 +452,6 @@ impl Library {
         let conn = self.connect(true, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
-        if version(&conn)? < 7 {
-            return Ok(Page {
-                records: vec![],
-                more: false,
-                next: None,
-                has_history: false,
-            });
-        }
         let has_history =
             conn.query_row("SELECT count(*) > 0 FROM catalog.history", [], |r| r.get(0))?;
         let mut conditions = vec!["true".to_owned()];
@@ -750,9 +703,7 @@ impl Library {
         {
             Ok(lock) => lock,
             Err(cause) => {
-                if ["legacy_library", "unsupported_schema", "unsupported_layout"]
-                    .contains(&cause.code.as_str())
-                {
+                if ["unsupported_schema", "unsupported_layout"].contains(&cause.code.as_str()) {
                     let mut error = cause.clone();
                     let status = SaveStatus {
                         saved: false,
@@ -789,7 +740,6 @@ impl Library {
                     ),
                 };
                 let code = if [
-                    "legacy_library",
                     "unsupported_schema",
                     "unsupported_layout",
                     "cancelled",
@@ -959,9 +909,6 @@ impl Library {
 }
 /// Called while restoring into private staging, after archive integrity validation.
 pub(crate) fn validate(conn: &Connection) -> Result<()> {
-    if version(conn)? < 7 {
-        return Ok(());
-    }
     let rows = conn
         .prepare("SELECT id,created_ms,outcome,record_json,sql_text,name,robot_id,session_id,source_id,robot_label,session_label,source_label FROM catalog.history")?
         .query_map([], |r| {
@@ -1302,24 +1249,18 @@ mod tests {
         assert!(!rejected.exists());
     }
     #[test]
-    fn history_read_only_legacy_and_atomic_first_write() {
-        for version in [5, 6] {
+    fn history_rejects_old_metadata_without_mutation() {
+        for version in [5, 6, 7, 8, 10] {
             let (_dir, library) = library();
             let c = Control::default();
-            let robot = library
-                .create_robot("Legacy history", 2026, None, &c)
-                .unwrap();
+            library.create_robot("History", 2026, None, &c).unwrap();
             let conn = library.connect(false, &c).unwrap();
-            conn.execute_batch(&format!("DROP TABLE catalog.history; DROP TABLE catalog.history_operations; UPDATE catalog.library SET schema_version={version}")).unwrap();
-            if version == 5 {
-                conn.execute_batch(
-                    "DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations",
-                )
-                .unwrap();
-            }
-            drop(conn);
-            assert!(
-                !library
+            conn.execute_batch(&format!(
+                "UPDATE catalog.library SET schema_version={version}"
+            ))
+            .unwrap();
+            assert_eq!(
+                library
                     .history_search(
                         &Search {
                             limit: 20,
@@ -1327,63 +1268,22 @@ mod tests {
                         },
                         &c
                     )
-                    .unwrap()
-                    .has_history
+                    .unwrap_err()
+                    .code,
+                "unsupported_schema"
             );
+            assert!(library.submit_query(request("SELECT 1"), &c).is_err());
             assert_eq!(
-                super::version(&library.connect(true, &c).unwrap()).unwrap(),
+                conn.query_row("SELECT schema_version FROM catalog.library", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
                 version
             );
-            // A process stopping before the upgrade commit leaves the old schema intact.
-            {
-                let conn = library.connect(false, &c).unwrap();
-                conn.execute_batch("BEGIN").unwrap();
-                if version == 5 {
-                    conn.execute_batch(super::super::knowledge::SCHEMA).unwrap();
-                }
-                conn.execute_batch(SCHEMA).unwrap();
-            }
             assert_eq!(
-                super::version(&library.connect(true, &c).unwrap()).unwrap(),
-                version
-            );
-            let archive_root = tempfile::tempdir().unwrap();
-            let archive = archive_root.path().join("archive");
-            library.backup(&archive, &c).unwrap();
-            let destination = archive_root.path().join("restored");
-            Library::restore(&archive, &destination, &c).unwrap();
-            let restored = Library::open(destination).unwrap();
-            assert_eq!(
-                super::version(&restored.connect(true, &c).unwrap()).unwrap(),
-                7
-            );
-            assert_eq!(
-                restored
-                    .query(
-                        "SELECT id FROM catalog.robots",
-                        query::Limits::default(),
-                        &c
-                    )
-                    .unwrap()
-                    .rows,
-                vec![vec![json!(robot)]]
-            );
-            assert!(
-                !restored
-                    .history_search(
-                        &Search {
-                            limit: 20,
-                            ..Default::default()
-                        },
-                        &c
-                    )
-                    .unwrap()
-                    .has_history
-            );
-            library.submit_query(request("SELECT 1"), &c).unwrap();
-            assert_eq!(
-                super::version(&library.connect(true, &c).unwrap()).unwrap(),
-                7
+                conn.query_row("SELECT count(*) FROM catalog.history", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
             );
         }
     }

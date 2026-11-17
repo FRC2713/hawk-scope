@@ -212,7 +212,7 @@ try {
             Assert-Rows (Query $aliasSql "alias-$($alias.column_name)") $expected.after_rows 'alias equivalence'
         }
         # Regeneration advances source revision/publication bookkeeping; compare stable metadata.
-        $recoverySql = @('SELECT * FROM catalog.signals ORDER BY id','SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name','SELECT * FROM catalog.signal_fields ORDER BY signal_id,field_id','SELECT * FROM catalog.alignments ORDER BY source_id,segment_id','SELECT id,robot_id,recording_id,sha256,byte_length,original_path FROM catalog.sources ORDER BY id',"SELECT * FROM memory.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence", "SELECT * FROM memory.analytical.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence")
+        $recoverySql = @('SELECT * FROM catalog.signals ORDER BY id','SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name','SELECT * FROM catalog.signal_fields ORDER BY signal_id,field_id','SELECT * FROM catalog.alignments ORDER BY source_id,segment_id','SELECT id,robot_id,recording_id,sha256,byte_length,original_path FROM catalog.sources ORDER BY id',"SELECT * FROM lake.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence", "SELECT * FROM lake.analytical.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence")
         $baseline = @()
         for ($i=0; $i -lt $recoverySql.Count; $i++) { $q=Query $recoverySql[$i] "recovery-$i"; $baseline += Json ([ordered]@{columns=$q.columns;rows=$q.rows}) }
         $originalHashes = @{}

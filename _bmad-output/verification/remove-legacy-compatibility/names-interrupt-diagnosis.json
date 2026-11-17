@@ -1,0 +1,26 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--features",
+    "desktop",
+    "--lib",
+    "core::names::tests::readable_discovery_interrupts_sql_on_cancellation_and_deadline",
+    "--",
+    "--exact",
+    "--test-threads=1"
+  ],
+  "source_hash": "9ab29d8e8cd0fa5f783381411d91108f0e06fd8ab342ea3e5239255bf7bc6bf9",
+  "exit_code": 101,
+  "seconds": 23.037261962890625,
+  "test_results": [
+    [
+      "FAILED",
+      "0",
+      "1",
+      "0"
+    ]
+  ],
+  "executed": 1
+}

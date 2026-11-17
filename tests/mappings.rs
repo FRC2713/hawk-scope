@@ -74,7 +74,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
     ];
     for i in 0..10 {
         let sql = format!(
-            "SELECT alias{i},alias{i}_origin_field_id,alias{i}_origin_sequence,alias{i}_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
+            "SELECT alias{i},alias{i}_origin_field_id,alias{i}_origin_sequence,alias{i}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
         );
         assert_eq!(
             held.execute(&sql, Limits::default(), &fixture::control())
@@ -84,7 +84,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         );
     }
     let current_sql = format!(
-        "SELECT replacement,replacement_origin_field_id,replacement_origin_sequence,replacement_origin_time_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
+        "SELECT replacement,replacement_origin_field_id,replacement_origin_sequence,replacement_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
     );
     assert_eq!(
         library
@@ -96,7 +96,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
     assert_eq!(
         library
             .query(
-                &format!("SELECT alias0 FROM memory.analytical.robot_{robot}"),
+                &format!("SELECT alias0 FROM lake.analytical.robot_{robot}"),
                 Limits::default(),
                 &fixture::control()
             )
@@ -105,7 +105,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         "invalid_sql"
     );
     let sql = format!(
-        "SELECT speed,speed_origin_field_id FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{b}'"
+        "SELECT speed,speed_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}'"
     );
     assert_eq!(
         library
@@ -140,7 +140,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
     assert_eq!(
         library
             .query(
-                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
                 Limits::default(),
                 &fixture::control()
             )
@@ -344,7 +344,7 @@ fn mappings_survive_reopen_regeneration_and_backup() {
         .update_signal(&robot, &first.id, 1, &input, &fixture::control())
         .unwrap();
     let sql = format!(
-        "SELECT speed,speed_origin_field_id,speed_origin_sequence,speed_origin_time_us FROM memory.analytical.robot_{robot} ORDER BY _hs_source_sequence"
+        "SELECT speed,speed_origin_field_id,speed_origin_sequence,speed_origin_time_us FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"
     );
     let expected = library
         .query(&sql, Limits::default(), &fixture::control())

@@ -1,0 +1,171 @@
+COMMAND: cargo test --locked --features desktop --all-targets -- --test-threads=4 --skip cancel --skip interrupt --skip deadline --skip writer_wait
+SOURCE: 240b10f725fbac86f064b28c0fa80eb9070ab7848b6ab30b5e09dd91017d08a2
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 4m 58s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 118 tests
+test core::backup::tests::manifest_requires_current_version_and_recovery_fields ... ok
+test core::backup::tests::restore_rejects_old_archive_versions_without_publication ... ok
+test core::backup::tests::telemetry_validation_requires_catalog_field_columns ... ok
+test core::backup::tests::parquet_types_and_relocation ... ok
+test core::backup::tests::restore_rejects_missing_robot_telemetry_and_base_columns ... ok
+test core::alignment::tests::corruption_of_alignment_associations_is_rejected ... ok
+test core::history::history_query_payload_byte_limit_is_independent_of_save_status ... ok
+test core::backup::tests::typed_payload_validation_rejects_bad_bindings_types_and_column_order ... ok
+test core::history::history_review_fix_concurrent_recovery_rereads_stale_page ... ok
+test core::history::history_review_fix_rejected_sql_cannot_poison_recovery ... ok
+test core::history::history_uncertain_ack_and_snapshot_refusal_retry_never_execute ... ok
+test core::history::tests::history_failed_start_finalization_ack_and_retention_are_independent ... ok
+test core::import::observations::tests::arrow_owned_arrays_keep_exact_values_after_decoded_rows_drop ... ok
+test core::import::observations::tests::byte_admission_flushes_and_records_single_oversize ... ok
+test core::import::observations::tests::native_conversion_retains_float_bits_and_owned_lists ... ok
+test core::history::tests::history_rejects_old_metadata_without_mutation ... ok
+test core::import::tests::batch_serialization_preserves_outcomes_for_non_unicode_paths ... ok
+test core::history::tests::history_live_owner_replay_conflict_stale_and_backup_recovery ... ok
+test core::import::tests::nonregular_inputs_are_rejected_before_content_reads ... ok
+test core::import::tests::publication_rechecks_competing_commit_on_same_attachment ... ok
+test core::history::tests::history_tiny_ledger_limits_literal_pages_and_unchanged_snapshot ... ok
+test core::import::regenerate::tests::restores_missing_rows_rejects_incompatible_state_and_reconciles_exact_token ... ok
+test core::knowledge::tests::knowledge_concurrent_edits_leave_one_complete_revision ... ok
+test core::import::tests::committed_small_import_preserves_native_bits_lists_and_empty_values ... ok
+test core::import::tests::uncertain_commit_reconciles_durable_source_identity ... ok
+test core::knowledge::tests::knowledge_nested_decimal_evidence_matches_query_values ... ok
+test core::knowledge::tests::knowledge_failure_ack_and_backup ... ok
+test core::import::tests::selected_and_reviewed_batches_recheck_competing_commits_between_sources ... ok
+test core::knowledge::tests::knowledge_operation_validation_preserves_original_replays_and_rejects_corruption ... ok
+test core::knowledge::tests::knowledge_inspection_scope_bounds_revision_and_schema_are_read_only ... ok
+test core::maintenance::tests::cleanup_paths_reject_traversal_directories_and_links ... ok
+test core::maintenance::tests::staging_names_are_exact ... ok
+test core::mappings::tests::corrupt_relationships_and_explicit_evidence_are_rejected ... ok
+test core::maintenance::runtime_tests::engine_scheduled_obsolete_files_are_retained ... ok
+test core::names::tests::normalization_and_display_titles_are_explicit ... ok
+test core::names::tests::registry_validation_preserves_relationship_and_reservation_checks ... ok
+test core::maintenance::runtime_tests::unsupported_and_malformed_schema_refuse_before_mutation ... ok
+test core::publication::tests::changed_column_manifest_fails_without_rebinding_or_repair ... ok
+test core::publication::tests::damaged_analytical_graph_fails_reads_and_discovery_without_repair ... ok
+test core::publication::tests::differently_cased_unowned_view_rejects_alias_and_rolls_back ... ok
+test core::knowledge::tests::knowledge_scope_confirmation_retry_and_conflict ... ok
+test core::publication::tests::dropped_discovery_view_fails_reads_and_discovery ... ok
+test core::query::tests::analytical_carry_preserves_nested_null_payloads ... FAILED
+test core::publication::tests::replaced_discovery_view_fails_reads_and_discovery ... ok
+test core::query::tests::durable_raw_preserves_sparse_rows_and_held_snapshot ... FAILED
+test core::query::tests::historical_memory_relations_are_not_synthesized ... FAILED
+test core::query::tests::payload_width_stays_constant_across_distinct_source_schemas ... FAILED
+test core::mappings::tests::uncertain_mapping_commit_reconciles_content_removal_and_publication ... ok
+test core::query::tests::query_spill_is_bounded_isolated_and_cleaned ... ok
+test core::recovery::tests::failed_native_commit_without_publication_refuses_success_and_retries ... ok
+test core::recovery::tests::repair_owned_damage_conflicts_and_unsupported_versions ... ok
+test core::recovery::tests::fresh_validation_failure_refuses_success_and_retries ... ok
+test core::storage::reference_tests::rejects_duplicate_dangling_and_unsupported_reference_evidence ... ok
+test core::storage::tests::extended_paths_keep_absolute_unc_identity ... ok
+test core::query::tests::readable_signal_registration_measurements has been running for over 60 seconds
+test core::storage::tests::missing_practice_metadata_is_not_recreated ... ok
+test core::recovery::tests::repair_rolls_back_and_reconciles_uncertain_commit ... ok
+test core::storage::tests::raw_column_validation_rejects_missing_duplicate_and_invalid_bindings ... ok
+test core::storage::tests::reset_library_preserves_initialized_library_and_managed_files ... ok
+test core::recovery::tests::repair_rejects_old_metadata_without_mutation ... ok
+test desktop::query_ui::tests::values_stay_distinct_and_exact ... ok
+test desktop::knowledge_ui::tests::knowledge_obsolete_workers_never_publish_or_block_replacement ... ok
+test core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings ... FAILED
+test desktop::tests::catalog_load_rejects_missing_required_tables_without_mutation ... ok
+test desktop::tests::catalog_pane_width_stays_stable_across_repaints ... ok
+test desktop::tests::catalog_search_changes_selection_without_changing_sql ... ok
+test desktop::tests::closing_does_not_wait_for_a_debounced_review ... ok
+test desktop::tests::completed_groups_leave_pending_queue_but_partial_runs_keep_membership ... ok
+test desktop::tests::background_batch_retains_each_outcome_and_retry_history ... ok
+test desktop::tests::desktop_poll_freezes_reviewed_run_membership_through_refresh_and_execution ... ok
+test desktop::tests::event_named_practice_keeps_separate_branch_and_reveals_match ... ok
+test desktop::tests::first_refresh_reconciles_result_snapshot_without_false_staleness ... ok
+test desktop::tests::flat_field_and_result_cells_support_pointer_and_keyboard_selection ... ok
+test desktop::tests::history_open_during_active_query_preserves_draft_link_and_result ... ok
+test desktop::tests::import_session_resolution_never_uses_destination_as_fallback ... ok
+test desktop::tests::empty_run_membership_survives_refresh_and_robot_change ... ok
+test desktop::tests::incompatible_library_delete_confirmation_preserves_safety_refusal ... ok
+test desktop::tests::incompatible_library_offers_confirmed_deletion_only ... ok
+test desktop::tests::local_robot_form_scrolls_focused_name_into_small_import_window ... ok
+test desktop::tests::analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_inspection ... ok
+test desktop::tests::native_drop_routes_both_main_views_and_preserves_busy_work ... ok
+test desktop::tests::new_intake_defaults_newest_robot_and_pending_work_survives_hiding ... ok
+test desktop::tests::new_result_waits_for_sql_view_before_resetting_scroll_once ... ok
+test desktop::tests::older_refresh_cannot_hide_completed_mutation ... ok
+test desktop::tests::overlapping_refresh_preserves_saved_practice_selection_and_draft ... ok
+test desktop::tests::progress_summary_stays_visible_above_long_list_and_counts_real_outcomes ... ok
+test desktop::tests::publication_worker_failure_retains_uncertainty_and_blocks_retry ... ok
+test desktop::tests::query_shortcut_requires_editor_focus_and_respects_confirmation ... ok
+test desktop::tests::remove_pending_row_preserves_sources_destinations_and_history ... ok
+test desktop::tests::removing_last_pending_file_leaves_clean_empty_intake ... ok
+test desktop::tests::imported_catalog_load_resolves_source_session_and_fields ... ok
+test desktop::tests::mixed_batch_review_retains_groups_and_robot_form_choices ... ok
+test desktop::tests::rendered_attachment_publishes_through_desktop_job_into_selected_session ... ok
+test desktop::tests::rendered_accepted_alignment_methods_and_warnings has been running for over 60 seconds
+test desktop::tests::rendered_history_empty_filter_paging_retry_and_safe_linked_draft ... ok
+test desktop::tests::rendered_alignment_status_and_ordered_query has been running for over 60 seconds
+test core::query::tests::readable_signal_registration_measurements ... ok
+test desktop::tests::rendered_knowledge_active_query_and_first_failure_remain_independent ... ok
+test desktop::tests::rendered_history_save_retry_preserves_actual_result_and_failed_start_keeps_draft ... ok
+test desktop::tests::rendered_knowledge_fresh_library_is_empty_without_initialization ... ok
+test desktop::tests::rendered_library_path_copy_measurement_and_folder_retry ... ok
+test desktop::tests::rendered_accepted_alignment_methods_and_warnings ... ok
+test desktop::tests::rendered_knowledge_empty_filters_retry_revision_and_sql_preservation ... ok
+test desktop::tests::rendered_shared_names_can_remove_but_not_readd_conflicting_field ... ok
+test desktop::tests::rendered_practice_edit_validation_save_search_and_reopen ... ok
+test desktop::tests::reveal_opens_once_and_collapse_survives_view_changes_and_refresh ... ok
+test desktop::tests::run_progress_is_labeled_per_file_and_uses_execution_indices ... ok
+test desktop::tests::search_matches_robot_event_and_session_and_distinguishes_empty_states ... ok
+test desktop::tests::session_fields_keep_exact_source_bindings_and_sql_is_explicit ... ok
+test desktop::tests::sql_replacement_protects_edits_but_not_generated_or_exported_sql ... ok
+test desktop::tests::states_do_not_render_failure_as_empty_success ... ok
+test desktop::tests::taller_catalog_displays_more_field_rows ... ok
+test desktop::tests::tree_branches_have_independent_identity_and_selection_is_explicit ... ok
+test desktop::tests::unavailable_review_can_recheck_without_top_level_error ... ok
+test desktop::tests::uncertain_batch_keeps_outcomes_but_does_not_offer_retry ... ok
+test desktop::tests::rendered_session_label_keeps_focus_across_review_categories ... ok
+test desktop::tests::worker_panic_is_an_actionable_error ... ok
+test diagnostics::tests::bounded_memory_rotation_and_visible_io_failure ... ok
+test desktop::tests::worker_failure_retains_exclusions_destination_context_and_reset_guard ... ok
+test desktop::tests::rendered_alignment_status_and_ordered_query ... ok
+test desktop::tests::rendered_shared_names_create_query_conflict_and_remove ... ok
+
+failures:
+
+---- core::query::tests::analytical_carry_preserves_nested_null_payloads stdout ----
+
+thread 'core::query::tests::analytical_carry_preserves_nested_null_payloads' (25320) panicked at src\core\query.rs:806:199:
+called `Result::unwrap()` on an `Err` value: Error { code: "invalid_sql", message: "Binder Error: Referenced column \"f_1a9d5e4662264c7092519cd9ea882682\" not found in FROM clause!\nCandidate bindings: \"_hs_recording_id\"\n\nLINE 1: SELECT f_1a9d5e4662264c7092519cd9ea882682,f_1a9d5e4662264c7092519c...\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^", details: Some(Object {"run_id": String("68862cf9fbc141be90cedb0e2415724e"), "snapshot_id": String("1")}) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- core::query::tests::durable_raw_preserves_sparse_rows_and_held_snapshot stdout ----
+
+thread 'core::query::tests::durable_raw_preserves_sparse_rows_and_held_snapshot' (37712) panicked at src\core\query.rs:906:169:
+called `Result::unwrap()` on an `Err` value: Error { code: "invalid_sql", message: "Binder Error: Referenced column \"f_1728eb66c5554971b462432a632fdbbb\" not found in FROM clause!\nCandidate bindings: \"_hs_recording_id\"\n\nLINE 1: SELECT f_1728eb66c5554971b462432a632fdbbb,f_d2c161940e594fd4a9f0d1...\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^", details: Some(Object {"run_id": String("fda0231fd38f460fa742d64a5bbc39b8"), "snapshot_id": String("2")}) }
+
+---- core::query::tests::historical_memory_relations_are_not_synthesized stdout ----
+
+thread 'core::query::tests::historical_memory_relations_are_not_synthesized' (34680) panicked at src\core\query.rs:500:13:
+assertion `left == right` failed
+  left: "invalid_sql"
+ right: "database"
+
+---- core::query::tests::payload_width_stays_constant_across_distinct_source_schemas stdout ----
+
+thread 'core::query::tests::payload_width_stays_constant_across_distinct_source_schemas' (28876) panicked at src\core\query.rs:851:14:
+called `Result::unwrap()` on an `Err` value: Error { code: "invalid_sql", message: "Binder Error: Referenced column \"f_eef940e72cb2440f9a0ecfec52233d6b\" not found in FROM clause!\nCandidate bindings: \"_hs_recording_id\"\n\nLINE 1: SELECT f_eef940e72cb2440f9a0ecfec52233d6b,f_70114b501b91493baa7439...\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^", details: Some(Object {"run_id": String("90d51c2e2b2c4777b1c0782b4f42464f"), "snapshot_id": String("1")}) }
+
+---- core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings stdout ----
+
+thread 'core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings' (31452) panicked at src\core\storage.rs:807:9:
+assertion failed: library.query(&format!("SELECT * FROM lake.raw.robot_{robot}"),
+        query::Limits::default(), &c).is_err()
+
+
+failures:
+    core::query::tests::analytical_carry_preserves_nested_null_payloads
+    core::query::tests::durable_raw_preserves_sparse_rows_and_held_snapshot
+    core::query::tests::historical_memory_relations_are_not_synthesized
+    core::query::tests::payload_width_stays_constant_across_distinct_source_schemas
+    core::storage::tests::open_checks_metadata_and_layout_independently_without_scanning_bindings
+
+test result: FAILED. 113 passed; 5 failed; 0 ignored; 0 measured; 15 filtered out; finished in 500.81s
+
+error: test failed, to rerun pass `--lib`

@@ -6,11 +6,11 @@ validation or snapshot acquisition. SQL file and argument errors before submissi
 remain command errors. An initial save must be confirmed before execution starts.
 Retrying a save never executes SQL; choose Run or `history rerun` explicitly.
 
-Metadata schema 7 adds `catalog.history` and `catalog.history_operations`. Schemas
-5 and 6 remain readable without migration. The first history write prepares schema
-7 atomically, including knowledge tables for schema 5. New libraries use schema 7.
-History bookkeeping does not change `modified_sequence`, telemetry identity, or
-retained result provenance. Payload layout 1 and archive format 4 remain unchanged.
+Metadata schema 11 includes `catalog.history` and `catalog.history_operations`.
+Fresh initialization creates both tables. Earlier metadata is rejected before
+history reads or writes; no first-write migration is performed. History bookkeeping
+does not change `modified_sequence`, telemetry identity, or retained result
+provenance. The supported payload layout is 1 and archive format is 5.
 
 ## CLI
 
@@ -82,9 +82,9 @@ are reconciled on a separate connection under the writer lock. Exact retries rep
 the originally committed record; changed-input identity reuse and stale revisions
 cannot overwrite it. No retry runs SQL.
 
-Archive 4 supports metadata schemas 5, 6 and 7. All application tables and retained
-retry inputs are hashed and copied. Prior archives without retry files still work.
-Restore validates original contents in private staging, upgrades there, reconciles
+Archive 5 requires metadata 11. All application tables and retained retry inputs
+are hashed and copied. Earlier archive and metadata versions are rejected without
+conversion. Restore validates original contents in private staging, reconciles
 retained operations, and marks unrecoverable running entries interrupted before
 publishing a separate library. It never resumes queries. Unsupported versions and
 corrupt inputs cannot publish a destination. Keep managed originals and lock files;
@@ -94,7 +94,7 @@ manual deletion is not a recovery procedure.
 
 Small core fixtures cover success, rejection, cancellation, timeout, truncation,
 failed starts/finalization, lost acknowledgements, retention failure, immutable
-retry, schema upgrade, literal pages, owner locks and backup recovery. CLI fixtures
+retry, unsupported-schema rejection, literal pages, owner locks and backup recovery. CLI fixtures
 compare exact SQL/outcomes to an independent ledger, exercise export/linked rerun,
 and kill a real query child after proving its live owner cannot be interrupted.
 Rendered desktop checks cover empty/no-match/read-error/missing states, retry,

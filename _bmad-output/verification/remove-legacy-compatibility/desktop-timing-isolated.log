@@ -1,0 +1,40 @@
+COMMAND: cargo test --locked --features desktop --all-targets -- cancel interrupt deadline writer_wait --test-threads=1
+SOURCE: 28b1e0050c689f38ee3b712bfde82c72eb03a7d88f7860b1e8adecf939c072a0
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 34.57s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 15 tests
+test core::import::observations::tests::accounting_uses_capacity_and_cancellation_does_not_append ... ok
+test core::import::regenerate::tests::interrupted_sql_rolls_back_rows_and_publication_before_reopening ... ok
+test core::import::tests::active_import_sql_interrupts_and_releases_locks_within_one_second ... ok
+test core::import::tests::duplicate_skips_decode_and_cancelled_publication_can_retry ... ok
+test core::import::tests::run_traversal_cancellation_retains_discovered_members ... ok
+test core::names::tests::readable_discovery_interrupts_sql_on_cancellation_and_deadline ... FAILED
+test core::names::tests::readable_discovery_rejects_cancelled_and_expired_controls ... ok
+test core::query::lifecycle_blocked_reader_cancels_and_releases_handles ... ok
+test core::storage::tests::reset_library_refuses_live_incompatible_and_interrupted_without_mutation ... ok
+test desktop::tests::editing_and_reset_never_wait_for_cancelled_review_worker ... ok
+test desktop::tests::failed_and_cancelled_reruns_keep_previous_result_provenance ... ok
+test desktop::tests::incompatible_library_interrupted_reset_survives_restart ... ok
+test desktop::tests::rendered_cancel_review_preserves_intake_and_retires_worker ... ok
+test desktop::tests::rendered_mixed_batch_form_cancel_recovery_and_navigation ... ok
+test desktop::tests::rendered_query_retains_snapshot_across_combined_changes_and_cancellation ... ok
+
+failures:
+
+---- core::names::tests::readable_discovery_interrupts_sql_on_cancellation_and_deadline stdout ----
+
+thread 'core::names::tests::readable_discovery_interrupts_sql_on_cancellation_and_deadline' (3708) panicked at src\core\names.rs:884:17:
+assertion `left == right` failed
+  left: "database"
+ right: "cancelled"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    core::names::tests::readable_discovery_interrupts_sql_on_cancellation_and_deadline
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 118 filtered out; finished in 168.33s
+
+error: test failed, to rerun pass `--lib`

@@ -38,7 +38,7 @@ fn incompatible_library_delete_confirmation_preserves_safety_refusal() {
     app.loaded = false;
     let catalog = app.library.root.join("catalog.sqlite");
     std::fs::write(&catalog, "legacy").unwrap();
-    app.catalog_error = Some(Error::new("legacy_library", "Old library"));
+    app.catalog_error = Some(Error::new("unsupported_schema", "Old library"));
     let ctx = egui::Context::default();
     let output = frame(&ctx, vec![], |ui| app.startup_view(ui));
     click(
@@ -84,12 +84,7 @@ fn incompatible_library_delete_confirmation_preserves_safety_refusal() {
 fn incompatible_library_offers_confirmed_deletion_only() {
     let (dir, mut app) = app();
     app.loaded = false;
-    for code in [
-        "legacy_library",
-        "unsupported_schema",
-        "unsupported_layout",
-        "reset_failed",
-    ] {
+    for code in ["unsupported_schema", "unsupported_layout", "reset_failed"] {
         app.catalog_error = Some(Error::new(code, "Incompatible library"));
         assert!(rendered_text(|ui| app.startup_view(ui)).contains("Delete library…"));
     }
@@ -316,8 +311,8 @@ fn catalog() -> Catalog {
         declared: "double".into(),
         column: "f_velocity".into(),
         metadata: "{\"unit\":\"m/s\"}".into(),
-        raw_relation: format!("memory.raw.robot_{robot}"),
-        analytical_relation: format!("memory.analytical.robot_{robot}"),
+        raw_relation: format!("lake.raw.robot_{robot}"),
+        analytical_relation: format!("lake.analytical.robot_{robot}"),
         logical_type: String::new(),
         origin_sequence: String::new(),
         origin_time: String::new(),
@@ -1933,38 +1928,18 @@ fn rendered_library_path_copy_measurement_and_folder_retry() {
 }
 
 #[test]
-fn legacy_catalog_load_without_optional_tables_does_not_migrate() {
-    let (directory, mut app) = app();
+fn catalog_load_rejects_missing_required_tables_without_mutation() {
+    let (directory, app) = app();
     let c = Control::default();
-    let robot = app.library.create_robot("Legacy", 2026, None, &c).unwrap();
-    let input = directory.path().join("legacy.wpilog");
-    fixture::fixture(&input, false);
-    let imported = app.library.import(&input, &robot, &c).unwrap();
-    {
-        let conn = app.library.connect(false, &c).unwrap();
-        conn.execute_batch(
-            "DROP TABLE catalog.source_provenance; DROP TABLE catalog.practice_metadata;",
-        )
-        .unwrap();
-    }
+    app.library.create_robot("Robot", 2026, None, &c).unwrap();
+    let conn = app.library.connect(false, &c).unwrap();
+    conn.execute_batch(
+        "DROP TABLE catalog.source_provenance; DROP TABLE catalog.practice_metadata",
+    )
+    .unwrap();
     let library = Library::open(directory.path()).unwrap();
-    let before = library.discover("sources", Some(&robot), &c).unwrap();
-    app.catalog = Catalog::load(&library, &c).unwrap();
-    assert_eq!(app.catalog.sessions.len(), 1);
-    assert!(app.catalog.sessions[0].tags.is_empty());
-    assert!(!app.catalog.sessions[0].explicit_name);
-    assert_eq!(app.catalog.sources[0].id, imported.source_id);
-    assert_eq!(app.catalog.fields.len(), 5);
-    assert!(
-        !app.catalog.sources[0]
-            .provenance
-            .iter()
-            .any(|(label, _)| label == "Run directory")
-    );
-    assert!(library.query("SELECT table_name FROM information_schema.tables WHERE table_schema='catalog' AND table_name IN ('source_provenance','practice_metadata')", Limits::default(), &c).unwrap().rows.is_empty());
-    let after = library.discover("sources", Some(&robot), &c).unwrap();
-    assert_eq!(after.rows, before.rows);
-    assert_eq!(after.snapshot_id, before.snapshot_id);
+    assert!(Catalog::load(&library, &c).is_err());
+    assert_eq!(conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name IN ('source_provenance','practice_metadata')", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
 }
 
 #[test]
@@ -2282,7 +2257,7 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
     let field = app.catalog.fields[0].clone();
     assert_eq!(
         field.analytical_relation,
-        format!("memory.analytical.robot_{robot}")
+        format!("lake.analytical.robot_{robot}")
     );
     assert_eq!(field.logical_type, "BIGINT");
     assert_eq!(
@@ -2303,7 +2278,7 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
     assert!(text.contains("9007199254740993"));
     assert!(text.contains("Copy exact value"));
     let previous = app.query.result.as_ref().unwrap().run_id.clone();
-    app.query.sql = "SELECT missing FROM memory.analytical.robot_missing".into();
+    app.query.sql = "SELECT missing FROM lake.analytical.robot_missing".into();
     let context = egui::Context::default();
     let output = frame(&context, vec![], |ui| app.query_view(ui));
     click(&context, text_rect(&output, "Run").center(), |ui| {
@@ -2314,7 +2289,7 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
     assert_eq!(app.query.result.as_ref().unwrap().run_id, previous);
     assert_eq!(
         app.query.sql,
-        "SELECT missing FROM memory.analytical.robot_missing"
+        "SELECT missing FROM lake.analytical.robot_missing"
     );
 }
 
@@ -2483,7 +2458,7 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
         .collect::<Vec<_>>()
         .join(",");
     app.query.sql = format!(
-        "SELECT {cols} FROM memory.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
+        "SELECT {cols} FROM lake.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
         sources[0]
     );
     let output = frame(&context, vec![], |ui| app.query_view(ui));
@@ -2566,7 +2541,7 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
     assert_eq!(
         app.library
             .query(
-                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
                 Limits::default(),
                 &c()
             )
@@ -2728,7 +2703,7 @@ fn rendered_accepted_alignment_methods_and_warnings() {
             "{visible}"
         );
         app.query.sql = format!(
-            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
+            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
             request.source
         );
         let context = egui::Context::default();

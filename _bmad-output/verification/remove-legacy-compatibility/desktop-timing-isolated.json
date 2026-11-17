@@ -1,0 +1,28 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "--features",
+    "desktop",
+    "--all-targets",
+    "--",
+    "cancel",
+    "interrupt",
+    "deadline",
+    "writer_wait",
+    "--test-threads=1"
+  ],
+  "source_hash": "28b1e0050c689f38ee3b712bfde82c72eb03a7d88f7860b1e8adecf939c072a0",
+  "exit_code": 101,
+  "seconds": 203.16799759864807,
+  "test_results": [
+    [
+      "FAILED",
+      "14",
+      "1",
+      "0"
+    ]
+  ],
+  "executed": 15
+}

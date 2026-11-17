@@ -2,10 +2,11 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. Current compatibility is **metadata schema 7 (schemas 5 and 6 readable), typed-payload
-layout 1, archive format 4**. Schemas 5/6 upgrade atomically when history is first written; read-only opening never
-migrates it. Schemas 1-4 require original-log recovery with a compatible application.
-See [knowledge handoff](knowledge-handoff.md) for upgrade and archive compatibility.
+historical evidence. The supported contract is **metadata schema 11, typed-payload
+layout 1, SQL contract 2, generator 2, archive format 5**. Earlier metadata and
+archives are rejected without mutation or conversion. There is no upgrade command
+or automatic migration. See [knowledge handoff](knowledge-handoff.md) for knowledge
+storage and [the direct SQL guide](external-raw-development.md) for repair and restore.
 
 ## Discover before querying
 
@@ -80,7 +81,7 @@ BLOB uses base64, lists preserve element encodings, null is JSON null, and
 nonfinite floats are `NaN`, `Infinity`, `-Infinity`. Unsupported lossless types
 fail. Preserve these encodings in Epic 4; never round integers through a float.
 
-Telemetry, mappings, alignment and lazily prepared analytical views use the same
+Telemetry, mappings, alignment and durable analytical views use the same
 starting snapshot. Later imports/edits do not alter a running or retained result.
 An explicit rerun sees committed changes. Desktop retains changed-catalog notices
 and Previous result behavior. Old snapshot, observation age and unknown timing
@@ -98,10 +99,10 @@ fixtures with stricter 30-second command deadlines, not changed product limits.
 ## Recovery and package evidence
 
 Regeneration uses hash/length-verified managed originals, retaining source/field
-identities, mappings, placement, provenance and raw timestamps. Archive 4 includes
+identities, mappings, placement, provenance and raw timestamps. Archive 5 includes
 all application tables and referenced originals with logical types/counts/hashes.
 Restore validates into a new library using matching DuckDB/DuckLake/SQLite runtime
-versions. Preserve schema 7/layout 1/archive 4 and extend round-trip tests when
+versions. Preserve schema 11/layout 1/archive 5 and extend round-trip tests when
 adding durable data. Future durable objects/files need explicit archive coverage.
 Do not delete original or lock files manually. Maintenance is not corruption repair.
 

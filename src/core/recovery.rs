@@ -16,14 +16,6 @@ pub enum RecoveryPhase {
     AfterCommit,
 }
 
-fn version(conn: &Connection) -> Result<i64> {
-    Ok(
-        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-            r.get(0)
-        })?,
-    )
-}
-
 fn robots(conn: &Connection) -> Result<Vec<String>> {
     Ok(conn
         .prepare("SELECT id FROM catalog.robots ORDER BY id")?
@@ -77,7 +69,7 @@ pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
             ))
         },
     ) {
-        if (contract, generator) != (2, 2) || ![10, 11].contains(&metadata) {
+        if (contract, generator) != (2, 2) || metadata != 11 {
             return Err(Error::new(
                 "publication_incompatible",
                 "Unsupported SQL contract or generator version. Use a compatible application.",
@@ -88,33 +80,8 @@ pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
 }
 
 pub(crate) fn reconstruct(conn: &Connection, c: &Control) -> Result<()> {
-    let source = version(conn)?;
-    if source == 5 {
-        conn.execute_batch(knowledge::SCHEMA)?;
-    }
-    if source < 7 {
-        conn.execute_batch(history::SCHEMA)?;
-    }
-    if source < 8 {
-        conn.execute_batch(names::SCHEMA)?;
-        conn.execute_batch("UPDATE catalog.library SET schema_version=8")?;
-        names::publish(conn, c)?;
-    }
-    if source < 10 {
-        // No old publication record can authorize taking over an occupied discovery name.
-        let occupied: i64 = conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='discovery' AND lower(table_name) IN ('contract','identities','columns','signal_fields','publications','sessions','sources')", [], |r| r.get(0))?;
-        if occupied != 0 {
-            return Err(Error::new(
-                "publication_conflict",
-                "An unowned discovery relation already exists. Move it before upgrading.",
-            ));
-        }
-        publication::initialize_schema(conn)?;
-    } else {
-        check_public_versions(conn)?;
-        conn.execute_batch("CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS discovery")?;
-    }
-    conn.execute_batch("UPDATE catalog.library SET schema_version=11")?;
+    check_public_versions(conn)?;
+    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS discovery")?;
     publication::rebuild_discovery(conn)?;
     for robot in robots(conn)? {
         publication::publish(conn, &robot, c)?;
@@ -123,40 +90,26 @@ pub(crate) fn reconstruct(conn: &Connection, c: &Control) -> Result<()> {
 }
 
 impl Library {
-    pub fn upgrade_publication(&self, c: &Control) -> Result<RecoveryOutcome> {
-        self.recover_publication_with_progress(false, c, |_| Ok(()))
-    }
     pub fn repair_publication(&self, c: &Control) -> Result<RecoveryOutcome> {
-        self.recover_publication_with_progress(true, c, |_| Ok(()))
+        self.repair_publication_with_progress(c, |_| Ok(()))
     }
     /// Progress faults before commit roll back; after commit they trigger independent reconciliation.
-    pub fn recover_publication_with_progress(
+    pub fn repair_publication_with_progress(
         &self,
-        repair: bool,
         c: &Control,
         mut progress: impl FnMut(RecoveryPhase) -> Result<()>,
     ) -> Result<RecoveryOutcome> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
-        let source = version(&conn)?;
-        if repair && source < 10 {
-            return Err(Error::new(
-                "publication_incompatible",
-                "This library has no owned publication. Run hawk-scope --library PATH upgrade.",
-            ));
-        }
-        if source >= 10 {
-            check_public_versions(&conn)?;
-        }
-        let status = if repair { "repaired" } else { "upgraded" };
+        check_public_versions(&conn)?;
         let outcome = || RecoveryOutcome {
-            status,
+            status: "repaired",
             metadata_version: 11,
             contract_version: 2,
             generator_version: 2,
         };
-        if source == 11 && validate(&conn, c).is_ok() {
+        if validate(&conn, c).is_ok() {
             drop(conn);
             validate(&self.connect(true, c)?, c)?;
             return Ok(outcome());
@@ -200,7 +153,7 @@ impl Library {
             if state != (11, sequence + 1) {
                 return Err(Error::new(
                     "publication_failed",
-                    "Publication did not commit. Retry the explicit upgrade or repair.",
+                    "Publication did not commit. Retry the explicit repair.",
                 ));
             }
             validate(&fresh, &independent)
@@ -211,7 +164,7 @@ impl Library {
             Err(error) => Err(Error::new(
                 "indeterminate",
                 format!(
-                    "Could not verify publication after uncertain commit: {error}. Retry upgrade or repair."
+                    "Could not verify publication after uncertain commit: {error}. Retry repair."
                 ),
             )),
         }
@@ -221,120 +174,60 @@ impl Library {
 mod tests {
     use super::*;
 
-    fn legacy(library: &Library, version: i64, c: &Control) {
-        let conn = library.connect(false, c).unwrap();
-        if version < 10 {
-            let views = conn.prepare("SELECT schema_name,view_name FROM duckdb_views() WHERE database_name='lake' AND schema_name IN ('discovery','observations','signals','raw','analytical')").unwrap().query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<std::result::Result<Vec<_>,_>>().unwrap();
-            for (schema, name) in views {
-                conn.execute_batch(&format!(
-                    "DROP VIEW {schema}.{}",
-                    names::quote_identifier(&name)
-                ))
-                .unwrap();
-            }
-            conn.execute_batch("DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication").unwrap();
-        }
-        if version < 8 {
-            conn.execute_batch("DROP TABLE catalog.name_bindings; DROP TABLE catalog.name_aliases; DROP TABLE catalog.signal_name_reservations").unwrap();
-        }
-        if version < 7 {
-            conn.execute_batch("DROP TABLE catalog.history; DROP TABLE catalog.history_operations")
-                .unwrap();
-        }
-        if version == 5 {
-            conn.execute_batch(
-                "DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations",
-            )
-            .unwrap();
-        }
-        conn.execute_batch(&format!(
-            "UPDATE catalog.library SET schema_version={version}"
-        ))
-        .unwrap();
-    }
-
     #[test]
-    fn supported_sources_rollback_retry_idempotence_and_archive4() {
-        for source in [5, 6, 7, 8, 10] {
-            let root = tempfile::tempdir().unwrap();
-            let library = Library::open(root.path().join("library")).unwrap();
-            let c = Control::default();
-            let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
-            legacy(&library, source, &c);
-            if source <= 8 {
-                let archive = root.path().join("archive");
-                library.backup(&archive, &c).unwrap();
-                let path = archive.join("manifest.json");
-                let mut manifest: serde_json::Value =
-                    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-                manifest["format_version"] = 4.into();
-                manifest.as_object_mut().unwrap().remove("public_versions");
-                std::fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-                let restored = root.path().join("restored");
-                Library::restore(&archive, &restored, &c).unwrap();
-                validate(
-                    &Library::open(restored).unwrap().connect(true, &c).unwrap(),
-                    &c,
-                )
-                .unwrap();
-            }
-            let error = library
-                .recover_publication_with_progress(false, &c, |phase| {
-                    if phase == RecoveryPhase::BeforeCommit {
-                        Err(Error::new("injected", "precommit fault"))
-                    } else {
-                        Ok(())
-                    }
-                })
-                .unwrap_err();
-            assert_eq!(error.code, "injected");
-            assert_eq!(
-                version(&library.connect(true, &c).unwrap()).unwrap(),
-                source
-            );
+    fn repair_rolls_back_and_reconciles_uncertain_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::open(root.path()).unwrap();
+        let c = Control::default();
+        library.create_robot("Robot", 2026, None, &c).unwrap();
+        let conn = library.connect(false, &c).unwrap();
+        conn.execute_batch("DROP VIEW discovery.sources").unwrap();
+        let before: i64 = conn
+            .query_row("SELECT modified_sequence FROM catalog.library", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
             library
-                .recover_publication_with_progress(false, &c, |phase| {
-                    if phase == RecoveryPhase::AfterCommit {
-                        Err(Error::new("injected", "lost acknowledgement"))
+                .repair_publication_with_progress(&c, |phase| {
+                    if phase == RecoveryPhase::BeforeCommit {
+                        Err(Error::new("injected", "precommit"))
                     } else {
                         Ok(())
                     }
                 })
-                .unwrap();
-            let conn = library.connect(true, &c).unwrap();
-            let before: (String, i64) = conn
-                .query_row(
-                    "SELECT id,modified_sequence FROM catalog.library",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .unwrap();
-            assert_eq!(version(&conn).unwrap(), 11);
-            assert!(
-                ![5, 6, 7, 8, 10].contains(&version(&conn).unwrap()),
-                "old writer schema gate rejects target"
-            );
-            assert_eq!(
-                conn.query_row("SELECT id FROM catalog.robots", [], |r| r
-                    .get::<_, String>(0))
-                    .unwrap(),
-                robot
-            );
-            drop(conn);
-            library.upgrade_publication(&c).unwrap();
-            assert_eq!(
-                library
-                    .connect(true, &c)
-                    .unwrap()
-                    .query_row(
-                        "SELECT id,modified_sequence FROM catalog.library",
-                        [],
-                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-                    )
-                    .unwrap(),
-                before
-            );
-        }
+                .unwrap_err()
+                .code,
+            "injected"
+        );
+        assert_eq!(
+            conn.query_row("SELECT modified_sequence FROM catalog.library", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap(),
+            before
+        );
+        assert!(validate(&conn, &c).is_err());
+        library
+            .repair_publication_with_progress(&c, |phase| {
+                if phase == RecoveryPhase::AfterCommit {
+                    Err(Error::new("injected", "lost acknowledgement"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        validate(&conn, &c).unwrap();
+        library.repair_publication(&c).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT modified_sequence FROM catalog.library", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap(),
+            before + 1
+        );
     }
 
     #[test]
@@ -351,7 +244,7 @@ mod tests {
                 .unwrap();
             let mut after_commit = 0;
             let error = library
-                .recover_publication_with_progress(true, &c, |phase| {
+                .repair_publication_with_progress(&c, |phase| {
                     if phase == RecoveryPhase::AfterCommit {
                         after_commit += 1;
                         // The publisher connection is closed; damage the committed
@@ -387,7 +280,11 @@ mod tests {
         let library = Library::open(root.path()).unwrap();
         let c = Control::default();
         let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
-        legacy(&library, 8, &c);
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch("DROP VIEW discovery.sources")
+            .unwrap();
         let conn = library.connect(false, &c).unwrap();
         let sequence: i64 = conn
             .query_row("SELECT modified_sequence FROM catalog.library", [], |r| {
@@ -413,7 +310,7 @@ mod tests {
             "indeterminate"
         );
         let fresh = library.connect(true, &c).unwrap();
-        assert_eq!(version(&fresh).unwrap(), 8);
+        assert!(validate(&fresh, &c).is_err());
         assert_eq!(
             fresh
                 .query_row("SELECT modified_sequence FROM catalog.library", [], |r| r
@@ -431,31 +328,33 @@ mod tests {
             robot
         );
         drop(fresh);
-        library.upgrade_publication(&c).unwrap();
+        library.repair_publication(&c).unwrap();
         validate(&library.connect(true, &c).unwrap(), &c).unwrap();
     }
 
     #[test]
-    fn legacy_upgrade_preserves_unowned_discovery_collision() {
-        let root = tempfile::tempdir().unwrap();
-        let library = Library::open(root.path()).unwrap();
-        let c = Control::default();
-        library.create_robot("Robot", 2026, None, &c).unwrap();
-        legacy(&library, 8, &c);
-        let conn = library.connect(false, &c).unwrap();
-        conn.execute_batch("CREATE VIEW discovery.contract AS SELECT 42 AS preserved")
+    fn repair_rejects_old_metadata_without_mutation() {
+        for version in [1, 2, 3, 4, 5, 6, 7, 8, 10] {
+            let root = tempfile::tempdir().unwrap();
+            let library = Library::open(root.path()).unwrap();
+            let c = Control::default();
+            library.create_robot("Robot", 2026, None, &c).unwrap();
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch(&format!(
+                "UPDATE catalog.library SET schema_version={version}"
+            ))
             .unwrap();
-        assert_eq!(
-            library.upgrade_publication(&c).unwrap_err().code,
-            "publication_conflict"
-        );
-        assert_eq!(version(&conn).unwrap(), 8);
-        assert_eq!(
-            conn.query_row("SELECT preserved FROM discovery.contract", [], |r| r
-                .get::<_, i64>(0))
-                .unwrap(),
-            42
-        );
+            assert_eq!(
+                library.repair_publication(&c).unwrap_err().code,
+                "unsupported_schema"
+            );
+            assert_eq!(
+                conn.query_row("SELECT schema_version FROM catalog.library", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                version
+            );
+        }
     }
 
     #[test]
@@ -503,7 +402,7 @@ mod tests {
             ),
         ] {
             conn.execute_batch(damage).unwrap();
-            assert_eq!(library.upgrade_publication(&c).unwrap_err().code, expected);
+            assert_eq!(library.repair_publication(&c).unwrap_err().code, expected);
             conn.execute_batch(restore).unwrap();
         }
     }

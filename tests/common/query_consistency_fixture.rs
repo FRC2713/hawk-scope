@@ -107,7 +107,7 @@ impl Fixture {
     }
     pub fn sql(&self) -> String {
         format!(
-            "SELECT _hs_robot_id,_hs_session_id,_hs_recording_id,_hs_source_id,_hs_source_sequence,_hs_source_time_us,_hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us,speed,speed_origin_field_id,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM memory.analytical.robot_{} ORDER BY _hs_source_time_us,_hs_source_sequence",
+            "SELECT _hs_robot_id,_hs_session_id,_hs_recording_id,_hs_source_id,_hs_source_sequence,_hs_source_time_us,_hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us,speed,speed_origin_field_id,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM lake.analytical.robot_{} ORDER BY _hs_source_time_us,_hs_source_sequence",
             self.robot
         )
     }

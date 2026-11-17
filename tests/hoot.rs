@@ -85,7 +85,7 @@ fn verify_observations(input: &Path) {
         let signal = report.schema.get(raw_id).unwrap();
         assert_eq!(field[1], signal.original_type);
         let column = field[2].as_str().unwrap();
-        let projected = reopened.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM memory.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits { rows: 20000, ..Limits::default() }, &c).unwrap();
+        let projected = reopened.query(&format!("SELECT _hs_source_sequence,_hs_source_time_us,{column} FROM lake.raw.robot_{robot} WHERE {column} IS NOT NULL ORDER BY _hs_source_sequence"), Limits { rows: 20000, ..Limits::default() }, &c).unwrap();
         let expected: Vec<_> = updates
             .iter()
             .enumerate()
@@ -254,7 +254,7 @@ fn explicit_runs_replays_destinations_duplicates_and_cancellation() {
         "2"
     );
     let times = query(&format!(
-        "SELECT DISTINCT _hs_source_time_us FROM memory.raw.robot_{robot} ORDER BY 1"
+        "SELECT DISTINCT _hs_source_time_us FROM lake.raw.robot_{robot} ORDER BY 1"
     ));
     assert_eq!(
         times.rows,

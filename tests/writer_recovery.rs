@@ -156,14 +156,14 @@ fn killed_writer_retries_exactly_once_and_preserves_held_snapshot() {
         assert_eq!(
             count(
                 &library,
-                &format!("SELECT count(*) FROM memory.raw.robot_{robot}")
+                &format!("SELECT count(*) FROM lake.raw.robot_{robot}")
             ),
             expected,
             "{phase}"
         );
         assert_eq!(
             held.execute(
-                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
                 Limits::default(),
                 &Control::default()
             )

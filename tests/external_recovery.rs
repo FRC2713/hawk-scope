@@ -54,6 +54,25 @@ fn mutate(root: &Path, sql: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+// Inspect deliberately unsupported fixtures without invoking the application's
+// current-format probe. The only permitted read is the library identity row.
+fn native_library_metadata(root: &Path) -> Value {
+    let output = Command::new("python")
+        .args([
+            "-c",
+            "import json,sys; from pathlib import Path; sys.path.insert(0,'scripts'); import probe_external_raw as p; c=p.connect(); p.attach(c,Path(sys.argv[1]),'lake',readonly=True); print(json.dumps(c.execute('SELECT id,schema_version,modified_sequence FROM lake.catalog.library').fetchall())); c.close()",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 fn cli(root: &Path, action: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
         .arg("--library")
@@ -70,7 +89,7 @@ fn cli(root: &Path, action: &str) {
 }
 
 #[test]
-fn native_upgrade_repair_archive_and_managed_regeneration() {
+fn native_repair_archive_and_managed_regeneration() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("library");
     let library = Library::open(&root).unwrap();
@@ -120,26 +139,11 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
         "origin_reader",
         "SELECT * FROM signals.robot ORDER BY source_key,source_sequence",
     );
-    // A genuine pre-publication schema-8 archive contains no derived publication tables/views.
-    let drops = external(&root,"inventory_reader","SELECT 'DROP VIEW ' || schema_name || '.' || chr(34) || view_name || chr(34) || ';' FROM duckdb_views() WHERE database_name='inventory_reader' AND schema_name IN ('raw','analytical','observations','signals','discovery')")["rows"].as_array().unwrap().iter().map(|r|r[0].as_str().unwrap()).collect::<Vec<_>>().join(" ");
-    mutate(
-        &root,
-        &format!(
-            "{drops} DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication; UPDATE catalog.library SET schema_version=8"
-        ),
-    );
-    let old_archive = dir.path().join("old_archive");
-    library.backup(&old_archive, &c).unwrap();
-    let manifest_path = old_archive.join("manifest.json");
-    let mut manifest: Value =
-        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["format_version"] = json!(4);
-    manifest.as_object_mut().unwrap().remove("public_versions");
-    std::fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    mutate(&root, "DROP VIEW discovery.sources");
     let cancelled = Control::default();
     assert_eq!(
         library
-            .recover_publication_with_progress(false, &cancelled, |phase| {
+            .repair_publication_with_progress(&cancelled, |phase| {
                 if phase == RecoveryPhase::BeforeCommit {
                     cancelled.cancel();
                 }
@@ -149,8 +153,8 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
             .code,
         "cancelled"
     );
-    cli(&root, "upgrade");
-    cli(&root, "upgrade");
+    cli(&root, "repair");
+    cli(&root, "repair");
     for alias in ["reader_a", "reader_b"] {
         for (sql, expected) in [
             (&raw, fixture::raw_expected()),
@@ -158,7 +162,7 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
         ] {
             assert_eq!(
                 encoded(
-                    external(&root, alias, &sql.replace("memory.", &format!("{alias}.")))["rows"]
+                    external(&root, alias, &sql.replace("lake.", &format!("{alias}.")))["rows"]
                         .clone()
                 ),
                 json!(expected)
@@ -181,7 +185,7 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
     );
     assert!(
         library
-            .recover_publication_with_progress(true, &c, |phase| {
+            .repair_publication_with_progress(&c, |phase| {
                 if phase == RecoveryPhase::BeforeCommit {
                     Err(Error::new("injected", "before commit"))
                 } else {
@@ -208,7 +212,7 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
     library.backup(&archive, &c).unwrap();
     drop(library);
     std::fs::remove_dir_all(&root).unwrap();
-    for (name, archive) in [("old_restored", old_archive), ("new_restored", archive)] {
+    for (name, archive) in [("restored", archive)] {
         let destination = dir.path().join(name);
         let mut callbacks = 0;
         let failed = Library::restore_with_progress(&archive, &destination, &c, || {
@@ -267,75 +271,29 @@ fn native_upgrade_repair_archive_and_managed_regeneration() {
 }
 
 #[test]
-fn all_supported_sources_recover_native_values_and_origins() {
-    for version in [5, 6, 7, 10] {
+fn old_metadata_is_rejected_without_external_mutation() {
+    for version in [5, 6, 7, 8, 10] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");
         let library = Library::open(&root).unwrap();
-        let c = Control::new(std::time::Duration::from_secs(300));
-        let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
-        let input = dir.path().join("small.wpilog");
-        fixture::session_b(&input);
-        fixture::import(
-            &library,
-            &input,
-            &robot,
-            ImportDestination::CreateSession {
-                label: "Session".into(),
-            },
-        );
-        let sql = "SELECT * FROM signals.robot ORDER BY source_sequence";
-        let expected = external(&root, "before", sql);
-        let raw = external(
+        let c = Control::default();
+        library.create_robot("Robot", 2026, None, &c).unwrap();
+        mutate(
             &root,
-            "raw_before",
-            "SELECT * FROM observations.robot ORDER BY source_sequence",
+            &format!("UPDATE catalog.library SET schema_version={version}"),
         );
-        let mut damage = String::new();
-        if version < 10 {
-            let views = external(
-                &root,
-                "inventory",
-                "SELECT 'DROP VIEW ' || schema_name || '.' || chr(34) || view_name || chr(34) || ';' FROM duckdb_views() WHERE database_name='inventory' AND schema_name IN ('raw','analytical','observations','signals','discovery')",
-            );
-            for row in views["rows"].as_array().unwrap() {
-                damage.push_str(row[0].as_str().unwrap());
-            }
-            damage.push_str("DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication;");
-        }
-        if version < 8 {
-            damage.push_str("DROP TABLE catalog.name_bindings; DROP TABLE catalog.name_aliases; DROP TABLE catalog.signal_name_reservations;");
-        }
-        if version < 7 {
-            damage.push_str("DROP TABLE catalog.history; DROP TABLE catalog.history_operations;");
-        }
-        if version == 5 {
-            damage
-                .push_str("DROP TABLE catalog.knowledge; DROP TABLE catalog.knowledge_operations;");
-        }
-        damage.push_str(&format!(
-            "UPDATE catalog.library SET schema_version={version}"
-        ));
-        mutate(&root, &damage);
-        cli(&root, "upgrade");
-        for alias in ["first_reader", "second_reader"] {
-            assert_eq!(
-                external(&root, alias, sql),
-                expected,
-                "source metadata {version}"
-            );
-            assert_eq!(
-                external(
-                    &root,
-                    alias,
-                    "SELECT * FROM observations.robot ORDER BY source_sequence"
-                ),
-                raw
-            );
-        }
-        cli(&root, "upgrade");
-        println!(
-            "Native upgrade source metadata {version}: exact raw, analytical and origins under two aliases"
+        let before = native_library_metadata(&root);
+        assert_eq!(
+            library.repair_publication(&c).unwrap_err().code,
+            "unsupported_schema"
         );
+        assert_eq!(
+            library
+                .query("SELECT 1", Default::default(), &c)
+                .unwrap_err()
+                .code,
+            "unsupported_schema"
+        );
+        assert_eq!(native_library_metadata(&root), before);
     }
 }

@@ -2,14 +2,6 @@
 use super::*;
 use duckdb::{Connection, params};
 
-pub(crate) fn enabled(conn: &Connection) -> Result<bool> {
-    Ok(
-        conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
-            r.get::<_, i64>(0)
-        })? >= 10,
-    )
-}
-
 pub(crate) fn initialize(conn: &Connection) -> Result<()> {
     initialize_schema(conn)?;
     rebuild_discovery(conn)
@@ -30,7 +22,7 @@ pub(crate) fn rebuild_discovery(conn: &Connection) -> Result<()> {
         CREATE OR REPLACE VIEW discovery.columns AS SELECT p.*,r.name AS robot_name,b.stable_key AS robot_key,f.id AS field_id,f.name AS field_name,f.source_id,f.declared_type,f.metadata FROM catalog.published_columns p JOIN catalog.robots r ON r.id=p.robot_id JOIN catalog.name_bindings b ON b.kind='robot' AND b.entity_id=r.id LEFT JOIN catalog.name_aliases a ON a.kind='field' AND a.scope=p.robot_id AND a.name=p.column_name LEFT JOIN catalog.fields f ON f.id=a.entity_id;
         CREATE OR REPLACE VIEW discovery.signal_fields AS SELECT s.robot_id,s.id AS signal_id,s.name AS signal_name,s.revision,a.name AS alias,f.field_id FROM catalog.signals s JOIN catalog.signal_fields f ON f.signal_id=s.id LEFT JOIN catalog.signal_aliases a ON a.signal_id=s.id;
         CREATE OR REPLACE VIEW discovery.publications AS SELECT * FROM catalog.raw_publications;")?;
-    let title = names::session_title_sql_for(conn, "")?;
+    let title = names::session_title_sql("");
     conn.execute_batch(&format!("CREATE OR REPLACE VIEW discovery.sessions AS SELECT b.stable_key AS session_key,s.robot_id,s.id AS session_id,{title} AS session_name FROM catalog.sessions s JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=s.id; CREATE OR REPLACE VIEW discovery.sources AS SELECT b.stable_key AS source_key,s.*,p.format,p.bus,p.header_json,p.diagnostics_json FROM catalog.sources s JOIN catalog.name_bindings b ON b.kind='source' AND b.entity_id=s.id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id;"))?;
     conn.execute(
         "INSERT INTO catalog.discovery_publication VALUES (?)",
@@ -77,7 +69,7 @@ pub(crate) fn readable_sql(
     raw_prefix: &str,
     c: &Control,
 ) -> Result<String> {
-    let title = names::session_title_sql_for(conn, prefix)?;
+    let title = names::session_title_sql(prefix);
     let mut columns = String::new();
     for row in conn.prepare("SELECT f.column_name,a.name FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id AND a.scope=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal,a.name")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
         c.check()?;
@@ -90,14 +82,14 @@ pub(crate) fn readable_sql(
 }
 
 fn signal_sql(conn: &Connection, robot: &str, c: &Control) -> Result<String> {
-    let title = super::names::session_title_sql_for(conn, "")?;
+    let title = super::names::session_title_sql("");
     let mut columns = String::new();
     for binding in super::names::analytical_bindings(conn, robot, c)? {
         for name in std::iter::once(&binding.column).chain(binding.aliases.iter()) {
             for suffix in super::names::SUFFIXES {
                 columns.push_str(&format!(
                     ",raw.{} AS {}",
-                    super::names::quote_identifier(&format!("{}{suffix}", binding.legacy_column)),
+                    super::names::quote_identifier(&format!("{}{suffix}", binding.source_column)),
                     super::names::quote_identifier(&format!("{name}{suffix}"))
                 ));
             }
@@ -223,9 +215,6 @@ fn fingerprint(definitions: &[(String, String)]) -> String {
 }
 
 pub(crate) fn publish(conn: &Connection, robot: &str, c: &Control) -> Result<()> {
-    if !enabled(conn)? {
-        return Ok(());
-    }
     require(conn)?;
     let started = Instant::now();
     let definitions = definitions(conn, robot, c)?;
@@ -292,9 +281,6 @@ pub(crate) fn publish(conn: &Connection, robot: &str, c: &Control) -> Result<()>
 }
 
 pub(crate) fn validate_robot(conn: &Connection, robot: &str, c: &Control) -> Result<()> {
-    if !enabled(conn)? {
-        return Ok(());
-    }
     let definitions = definitions(conn, robot, c)?;
     let count:i64=conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE robot_id=? AND contract_version=2 AND generator_version=2 AND definition_hash=?",params![robot,fingerprint(&definitions)],|r|r.get(0))?;
     if count != 1 {
@@ -313,7 +299,7 @@ pub(crate) fn validate_recorded(conn: &Connection, robot: &str, c: &Control) -> 
     if count != 1 {
         return Err(Error::new(
             "publication_incompatible",
-            "Analytical views are missing or incompatible. Upgrade or repair the publication with a compatible application.",
+            "Analytical views are missing or incompatible. Repair the publication with a compatible application.",
         ));
     }
     let definitions = conn.prepare("SELECT DISTINCT relation_name FROM catalog.published_columns WHERE robot_id=? ORDER BY relation_name")?.query_map([robot], |r| Ok((r.get::<_,String>(0)?, String::new())))?.collect::<std::result::Result<Vec<_>,_>>()?;
@@ -505,12 +491,6 @@ mod tests {
 }
 
 pub(crate) fn require(conn: &Connection) -> Result<()> {
-    if !enabled(conn)? {
-        return Err(Error::new(
-            "publication_incompatible",
-            "This library needs a compatible publication upgrade before querying. Run hawk-scope --library PATH upgrade.",
-        ));
-    }
     let discovery_valid = (|| -> Result<bool> {
         let expected = conn
             .prepare("SELECT stored_hash FROM catalog.discovery_publication")?
@@ -531,7 +511,7 @@ pub(crate) fn require(conn: &Connection) -> Result<()> {
     if contract != (2, 2, metadata) {
         return Err(Error::new(
             "publication_incompatible",
-            "The SQL publication contract is incompatible. Upgrade or repair it with a compatible application.",
+            "The SQL publication contract is incompatible. Repair it with a compatible application.",
         ));
     }
     Ok(())

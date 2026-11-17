@@ -90,7 +90,7 @@ pub fn comparison(
 ) -> String {
     let branches = sources.iter().enumerate().map(|(i, source)| {
         let x=field(library,source,"x"); let y=field(library,source,"y");
-        format!("SELECT 'S{}' AS session,_hs_source_sequence AS sequence,_hs_source_time_us AS time,_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,{x} AS x,{y} AS y,{x}_origin_sequence AS x_origin_sequence,{x}_origin_time_us AS x_origin_time,{y}_origin_sequence AS y_origin_sequence,{y}_origin_time_us AS y_origin_time FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{source}'",i+1)
+        format!("SELECT 'S{}' AS session,_hs_source_sequence AS sequence,_hs_source_time_us AS time,_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,{x} AS x,{y} AS y,{x}_origin_sequence AS x_origin_sequence,{x}_origin_time_us AS x_origin_time,{y}_origin_sequence AS y_origin_sequence,{y}_origin_time_us AS y_origin_time FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}'",i+1)
     }).collect::<Vec<_>>();
     format!("{} ORDER BY session,sequence", branches.join(" UNION ALL "))
 }
@@ -113,7 +113,7 @@ pub fn raw_comparison(
 ) -> String {
     let branches=sources.iter().enumerate().map(|(index,source)|{
         let x=field(library,source,"x"); let y=field(library,source,"y");
-        format!("SELECT 'S{}' AS session,_hs_source_sequence AS sequence,_hs_source_time_us AS time,{x} AS x,{y} AS y FROM memory.raw.robot_{robot} WHERE _hs_source_id='{source}'",index+1)
+        format!("SELECT 'S{}' AS session,_hs_source_sequence AS sequence,_hs_source_time_us AS time,{x} AS x,{y} AS y FROM lake.raw.robot_{robot} WHERE _hs_source_id='{source}'",index+1)
     }).collect::<Vec<_>>();
     format!("{} ORDER BY session,sequence", branches.join(" UNION ALL "))
 }

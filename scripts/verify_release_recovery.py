@@ -175,7 +175,7 @@ def _verify(c):
     assert c.data('history', 'search', '--limit', 100) == ledger
     c.passed('post-query timeout and failed save are distinct; terminal retry is immutable and does not execute')
 
-    queries = [f'SELECT * FROM memory.{kind}.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence'
+    queries = [f'SELECT * FROM lake.{kind}.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence'
                for kind in ('raw', 'analytical')]
     queries += ['SELECT * FROM catalog.signals ORDER BY id',
                 'SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name',

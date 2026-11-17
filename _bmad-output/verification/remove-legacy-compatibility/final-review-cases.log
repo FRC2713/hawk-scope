@@ -1,0 +1,12 @@
+COMMAND: cargo test --locked --features desktop --lib -- manifest_requires_current_version_and_recovery_fields incompatible_library_offers_confirmed_deletion_only parquet_types_and_relocation --test-threads=1
+SOURCE: 240b10f725fbac86f064b28c0fa80eb9070ab7848b6ab30b5e09dd91017d08a2
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 21.90s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 3 tests
+test core::backup::tests::manifest_requires_current_version_and_recovery_fields ... ok
+test core::backup::tests::parquet_types_and_relocation ... ok
+test desktop::tests::incompatible_library_offers_confirmed_deletion_only ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 130 filtered out; finished in 15.29s

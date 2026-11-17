@@ -102,7 +102,7 @@ def main():
             record[metric] = sum(item["seconds"] for item in record[phase])
         first_robot = robots[0]["id"]
         result, elapsed = run(library, "query", "--sql",
-                              "SELECT count(*) FROM memory.raw.robot_" + mapping[first_robot])
+                              "SELECT count(*) FROM lake.raw.robot_" + mapping[first_robot])
         count = sum(s["observations"] for s in sources if s["robot_id"] == first_robot)
         assert result["complete"] and result["rows"] == [[str(count)]], result
         record["first_query_seconds"] = elapsed

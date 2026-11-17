@@ -113,16 +113,15 @@ fn preview_apply_exact_rows_and_snapshot() {
         proposal: Proposal::ManualOffset { offset_us: -100 },
     };
     let sql = format!(
-        "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
+        "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
     );
     let held = lib.snapshot(&base::control()).unwrap();
     let old = held
         .execute(&sql, Default::default(), &base::control())
         .unwrap()
         .rows;
-    let raw = format!(
-        "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
-    );
+    let raw =
+        format!("SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence");
     let before = rows(&lib, &raw);
     let revision = rows(&lib, "SELECT * FROM catalog.library");
     let report = lib
@@ -231,7 +230,7 @@ fn preview_apply_exact_rows_and_snapshot() {
         (&request.source, &request.reference_field),
         (&request.reference_source, &request.field),
     ] {
-        assert!(rows(&lib,&format!("SELECT f_{field},f_{field}_origin_source_id FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{source}'")).iter().all(|r|r.iter().all(Value::is_null)));
+        assert!(rows(&lib,&format!("SELECT f_{field},f_{field}_origin_source_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}'")).iter().all(|r|r.iter().all(Value::is_null)));
     }
     let placement = rows(
         &lib,
@@ -545,7 +544,7 @@ fn corrected_reset_segment_keeps_empty_local_history() {
         serde_json::json!(rows(
             &lib,
             &format!(
-                "SELECT _hs_source_sequence,_hs_session_time_us,{x},{y},{x}_origin_sequence,{y}_origin_sequence FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+                "SELECT _hs_source_sequence,_hs_session_time_us,{x},{y},{x}_origin_sequence,{y}_origin_sequence FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
             )
         )),
         json!([

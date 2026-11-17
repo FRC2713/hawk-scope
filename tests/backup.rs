@@ -77,7 +77,7 @@ fn cli_recovers_mixed_library_without_source_or_inputs_and_regenerates() {
         .iter()
         .map(|name| format!("SELECT * FROM catalog.{name} ORDER BY ALL"))
         .chain([format!(
-            "SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
+            "SELECT * FROM lake.raw.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
         )])
         .collect();
     let expected: Vec<_> = sqls.iter().map(|q| rows(&l, q)).collect();

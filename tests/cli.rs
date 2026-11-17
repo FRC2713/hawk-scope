@@ -56,7 +56,7 @@ fn cli_rejects_legacy_library_without_automatic_upgrade() {
         .unwrap();
     assert!(!output.status.success());
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["error"]["code"], "legacy_library");
+    assert_eq!(json["error"]["code"], "unsupported_schema");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("Updating"));
     assert!(!root.join("history-recovery").exists());
     assert!(!std::fs::read_dir(&root).unwrap().any(|entry| {
@@ -804,7 +804,7 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
         .collect::<Vec<_>>()
         .join(",");
     let sql = format!(
-        "SELECT {columns} FROM memory.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
+        "SELECT {columns} FROM lake.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
         sources[0]
     );
     let result = run(&["query", "--sql", &sql]);
@@ -889,7 +889,7 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
     assert_eq!(
         library
             .query(
-                &format!("SELECT count(*) FROM memory.raw.robot_{robot}"),
+                &format!("SELECT count(*) FROM lake.raw.robot_{robot}"),
                 Limits::default(),
                 &common::interpretation_fixture::control()
             )
@@ -951,7 +951,7 @@ fn cli_alignment_discovery_reference_and_stale_request() {
     assert_eq!(discovery["ok"], true, "{discovery}");
     let revision = discovery["data"]["snapshot_id"].as_str().unwrap();
     let sql = format!(
-        "SELECT _hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
+        "SELECT _hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
     );
     let before = run(&["query", "--sql", &sql]);
     assert_eq!(
@@ -1029,7 +1029,7 @@ fn cli_candidate_preview_apply_and_exact_rows() {
         );
         let method = ["manual_offset", "manual_event", "correlation"][index];
         let sql = format!(
-            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM memory.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
+            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
             request.source
         );
         let expected = serde_json::json!([
@@ -1569,8 +1569,6 @@ fn cli_readable_discovery_executes_emitted_sql_and_retains_aliases() {
         assert!(output.status.success(), "{json}");
         json
     };
-    let prepared = run(&["names", "prepare"]);
-    assert_eq!(prepared["data"]["status"], "prepared");
     let discovery = run(&["names", "discover", "--robot", &robot]);
     for binding in discovery["data"]["analytical"].as_array().unwrap() {
         for key in ["session_example", "comparison_example", "rename_example"] {
@@ -1694,4 +1692,20 @@ fn cli_readable_competing_writers_allocate_unique_names() {
         keys,
         std::collections::HashSet::from(["competing", "competing_2026"])
     );
+}
+
+#[test]
+fn cli_help_omits_removed_preparation_and_upgrade_commands() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("upgrade"));
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+        .args(["names", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("prepare"));
 }

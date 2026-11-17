@@ -1,0 +1,24 @@
+{
+  "command": [
+    "cargo",
+    "test",
+    "--test",
+    "external_recovery",
+    "old_metadata_is_rejected_without_external_mutation",
+    "--",
+    "--exact",
+    "--test-threads=1"
+  ],
+  "source_hash": "28b1e0050c689f38ee3b712bfde82c72eb03a7d88f7860b1e8adecf939c072a0",
+  "exit_code": 0,
+  "seconds": 38.17975068092346,
+  "test_results": [
+    [
+      "ok",
+      "1",
+      "0",
+      "0"
+    ]
+  ],
+  "executed": 1
+}
