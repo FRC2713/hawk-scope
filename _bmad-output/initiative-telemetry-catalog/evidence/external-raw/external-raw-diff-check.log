@@ -1,0 +1,4 @@
+warning: in the working copy of 'src/core/import.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/mod.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/names.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/core/query.rs', LF will be replaced by CRLF the next time Git touches it

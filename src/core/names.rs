@@ -50,11 +50,19 @@ pub fn session_title(
     }
 }
 pub(crate) fn session_title_sql(conn: &Connection) -> Result<String> {
-    let metadata:i64=conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema='catalog' AND table_name='practice_metadata'",[],|r|r.get(0))?;
-    let explicit = if metadata == 1 {
-        "EXISTS(SELECT 1 FROM lake.catalog.practice_metadata m WHERE m.session_id=s.id)"
+    session_title_sql_for(conn, "lake.")
+}
+pub(crate) fn session_title_sql_for(conn: &Connection, prefix: &str) -> Result<String> {
+    let catalog = if prefix.is_empty() {
+        conn.query_row("SELECT current_database()", [], |r| r.get::<_, String>(0))?
     } else {
-        "false"
+        prefix.trim_end_matches('.').to_owned()
+    };
+    let metadata:i64=conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog=? AND table_schema='catalog' AND table_name='practice_metadata'",[catalog],|r|r.get(0))?;
+    let explicit = if metadata == 1 {
+        format!("EXISTS(SELECT 1 FROM {prefix}catalog.practice_metadata m WHERE m.session_id=s.id)")
+    } else {
+        "false".to_owned()
     };
     Ok(format!(
         "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN {explicit} THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END"
@@ -82,7 +90,7 @@ pub(crate) fn prepared(conn: &Connection) -> Result<bool> {
     Ok(
         conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
             r.get::<_, i64>(0)
-        })? == 8,
+        })? >= 8,
     )
 }
 pub(crate) fn require(conn: &Connection) -> Result<()> {
@@ -718,6 +726,7 @@ impl Library {
         let preferred:String=conn.query_row("SELECT name FROM catalog.name_aliases WHERE kind=? AND scope=? AND entity_id=? AND folded=?",params![kind,scope,entity,folded],|r|r.get(0))?;
         conn.execute("UPDATE catalog.name_bindings SET preferred=?,revision=revision+1 WHERE kind=? AND entity_id=?",params![preferred,kind,entity])?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        super::publication::publish(&conn, if kind == "robot" { entity } else { &scope }, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
         Ok(())

@@ -1,0 +1,59 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 28.30s
+     Running tests\external_raw.rs (target\debug\deps\external_raw-fd53b4770a963147.exe)
+
+running 4 tests
+test held_external_process_observes_atomic_columns_labels_and_rows ... affected robot import plus label/name publication: 7.200542s
+fresh process attach, bind and query: 729.9177ms
+1794883304.409 DEBUG {"definitions":2,"elapsed_seconds":0.6123336,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883308.457 DEBUG {"definitions":2,"elapsed_seconds":0.5784411,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883314.509 DEBUG {"definitions":2,"elapsed_seconds":0.5960904,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883318.319 DEBUG {"definitions":3,"elapsed_seconds":0.7628441,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+ok
+test native_runtime_gate ... {"C:\\Users\\wtoth\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\_duckdb.pyd": "d76f91a658596313787fc4e6cdfb8b6d1889f9ecc695f3e6d456db1b98f6ff15", "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\ducklake.duckdb_extension": "7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf", "C:\\Users\\wtoth\\Src\\hawk-scope\\runtime\\windows_amd64\\sqlite_scanner.duckdb_extension": "21767701412cf4be828ddc8c2ae6c07f122024b4c31616d8ee79c19852748be9"}
+[('v2.0.0', 'd54cbbe3df', 'Cyanoptera')]
+[('3.54.1', '2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76')]
+EXPECTED LEGACY PREFLIGHT: Direct raw access requires metadata schema 9; use a compatible application for explicit upgrade
+CREATE VIEW raw.robot AS SELECT * FROM telemetry.payload
+CREATE VIEW observations.robot AS SELECT * FROM raw.robot
+[('observations', 'robot', 'CREATE VIEW observations.robot AS SELECT * FROM raw.robot;'), ('raw', 'robot', 'CREATE VIEW raw.robot AS SELECT * FROM telemetry.payload;')]
+EXPECTED NATIVE MISSING PATH: Failed to probe DuckLake metadata: Unable to open database "C:/Users/wtoth/AppData/Local/Temp/external-raw-probe-qln87dww/absent.sqlite": unable to open database file
+SELECT * FROM raw.observations.robot
+EXPECTED COLLISION LIMIT: Binder Error: Ambiguous reference to catalog or schema "raw" - use a fully qualified path like 'raw.raw'
+SELECT * FROM telemetry.observations.robot
+EXPECTED COLLISION LIMIT: Binder Error: Ambiguous reference to catalog or schema "telemetry" - use a fully qualified path like 'telemetry.telemetry'
+PASS: fresh processes, alias limits, replacement, rollback, held snapshot and next transaction
+
+ok
+test ordinary_readers_exact_rows_types_aliases_and_rollback ... ok
+test wider_publication_keeps_unrelated_robots_stable ... 24 fields / 4 robots fresh attach, bind, query: 741.1826ms
+1794883304.409 DEBUG {"definitions":2,"elapsed_seconds":0.6123336,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883308.457 DEBUG {"definitions":2,"elapsed_seconds":0.5784411,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883314.509 DEBUG {"definitions":2,"elapsed_seconds":0.5960904,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883318.319 DEBUG {"definitions":3,"elapsed_seconds":0.7628441,"event":"raw_publication_generated","robot_id":"8ea1e23591ec481fad3da61d390c5527"}
+1794883324.338 DEBUG {"definitions":2,"elapsed_seconds":0.5954812,"event":"raw_publication_generated","robot_id":"d57e6f82c24a4bd2ae4fea14594dd03f"}
+1794883326.631 DEBUG {"definitions":2,"elapsed_seconds":0.4648448,"event":"raw_publication_generated","robot_id":"f9fa01ea763841a1b1cc0f83fb13447d"}
+1794883332.472 DEBUG {"definitions":2,"elapsed_seconds":0.6718764,"event":"raw_publication_generated","robot_id":"d57e6f82c24a4bd2ae4fea14594dd03f"}
+1794883339.950 DEBUG {"definitions":2,"elapsed_seconds":0.6316616,"event":"raw_publication_generated","robot_id":"d57e6f82c24a4bd2ae4fea14594dd03f"}
+1794883342.306 DEBUG {"definitions":3,"elapsed_seconds":0.8094766,"event":"raw_publication_generated","robot_id":"d57e6f82c24a4bd2ae4fea14594dd03f"}
+1794883348.816 DEBUG {"definitions":3,"elapsed_seconds":0.8254345,"event":"raw_publication_generated","robot_id":"d57e6f82c24a4bd2ae4fea14594dd03f"}
+1794883353.412 DEBUG {"definitions":2,"elapsed_seconds":0.6886907,"event":"raw_publication_generated","robot_id":"7c7a0971da7643d49569c1d7af7a2e22"}
+1794883355.743 DEBUG {"definitions":2,"elapsed_seconds":0.4572231,"event":"raw_publication_generated","robot_id":"144a4cc2ad1c4dd4a04688dadc6b0051"}
+1794883358.216 DEBUG {"definitions":2,"elapsed_seconds":0.5662188,"event":"raw_publication_generated","robot_id":"1ddd12525cf140f995ae4b96cdf6b727"}
+1794883360.746 DEBUG {"definitions":2,"elapsed_seconds":0.5217518,"event":"raw_publication_generated","robot_id":"92f2af7eaaec47939c01bf075e0ed842"}
+1794883365.810 DEBUG {"definitions":2,"elapsed_seconds":0.774899,"event":"raw_publication_generated","robot_id":"7c7a0971da7643d49569c1d7af7a2e22"}
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 65.12s

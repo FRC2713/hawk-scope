@@ -412,35 +412,10 @@ impl Snapshot {
                 return Err(Error::new("missing_entity", "Robot does not exist"));
             }
             let started = Instant::now();
-            let mut columns = String::new();
-            {
-                super::storage::validate_robot_raw_columns(&self.conn, &robot)?;
-                let mut statement = self.conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?;
-                let fields = statement
-                    .query_map([&robot], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                for (field, alias, declared) in fields {
-                    c.check()?;
-                    if !generated_id(&field) || alias != format!("f_{field}") {
-                        return Err(Error::new(
-                            "invalid_catalog",
-                            "Invalid generated field identifier",
-                        ));
-                    }
-                    columns.push_str(&format!(
-                        ",CASE WHEN t.field_id={} THEN t.{} END AS {alias}",
-                        literal(&field),
-                        payload_column(&declared)
-                    ));
-                }
-            }
-            self.conn.execute_batch(&format!("CREATE VIEW memory.raw.robot_{robot} AS SELECT s.robot_id AS _hs_robot_id,r.session_id AS _hs_session_id,s.recording_id AS _hs_recording_id,t.source_id AS _hs_source_id,t.source_sequence AS _hs_source_sequence,t.source_time_us AS _hs_source_time_us{columns} FROM lake.telemetry.robot_{robot} t JOIN lake.catalog.sources s ON s.id=t.source_id JOIN lake.catalog.recordings r ON r.id=s.recording_id"))?;
+            let projection = super::publication::raw_sql(&self.conn, &robot, "lake.", c)?;
+            self.conn.execute_batch(&format!(
+                "CREATE VIEW memory.raw.robot_{robot} AS {projection}"
+            ))?;
             self.raw_views.borrow_mut().insert(robot.clone());
             crate::diagnostics::log("DEBUG", json!({"event":"raw_view_created","robot_id":robot,"elapsed_seconds":started.elapsed().as_secs_f64()}).to_string());
         }
@@ -455,16 +430,8 @@ impl Snapshot {
             return Ok(());
         }
         super::names::validate(&self.conn)?;
-        let title = super::names::session_title_sql(&self.conn)?;
-        let mut columns = String::new();
-        for row in self.conn.prepare("SELECT f.column_name,a.name FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id AND a.scope=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal,a.name")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
-            c.check()?;
-            let (column,name)=row?;
-            columns.push_str(&format!(",raw.{} AS {}",super::names::quote_identifier(&column),super::names::quote_identifier(&name)));
-        }
-        let projection = format!(
-            "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence{columns} FROM memory.raw.robot_{robot} raw JOIN lake.catalog.robots r ON r.id=raw._hs_robot_id JOIN lake.catalog.sessions s ON s.id=raw._hs_session_id JOIN lake.catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN lake.catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN lake.catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
-        );
+        let projection =
+            super::publication::readable_sql(&self.conn, robot, "lake.", "memory.", c)?;
         let aliases = self
             .conn
             .prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=?")?

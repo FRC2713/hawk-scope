@@ -938,6 +938,7 @@ impl Library {
             c.check()?;
             storage::validate_robot_raw_columns(&conn, robot)?;
             super::alignment_candidates::recompute_preserving(&conn, &session, c)?;
+            super::publication::publish(conn, robot, c)?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -970,6 +971,17 @@ impl Library {
     }
     fn reconcile_commit(&self, source: &str, cause: &Error, control: &Control) -> Result<()> {
         let recovered = self.connect(true, control).and_then(|conn| {
+            conn.execute_batch("BEGIN")?;
+            let robot: Option<String> = conn
+                .query_row(
+                    "SELECT robot_id FROM catalog.sources WHERE id=?",
+                    [source],
+                    |row| row.get(0),
+                )
+                .ok();
+            if let Some(robot) = robot {
+                super::publication::validate_robot(&conn, &robot, control)?;
+            }
             conn.query_row(
                 "SELECT count(*) FROM catalog.sources WHERE id=?",
                 [source],
@@ -1536,6 +1548,33 @@ mod tests {
                 .code,
             "publication_failed"
         );
+        // Source membership alone is insufficient: damaged SQL and discovery
+        // must never turn a lost acknowledgement into reported success.
+        for damage in [
+            format!(
+                "UPDATE catalog.raw_publications SET generator_version=999 WHERE robot_id='{robot}'"
+            ),
+            format!("CREATE OR REPLACE VIEW raw.robot_{robot} AS SELECT 1 AS damaged"),
+            format!("DELETE FROM catalog.published_columns WHERE robot_id='{robot}'"),
+        ] {
+            let conn = library.connect(false, &c).unwrap();
+            conn.execute_batch("BEGIN").unwrap();
+            super::super::publication::publish(&conn, &robot, &c).unwrap();
+            conn.execute_batch("COMMIT").unwrap();
+            conn.execute_batch(&damage).unwrap();
+            drop(conn);
+            assert_eq!(
+                library
+                    .reconcile_commit(
+                        &imported.source_id,
+                        &Error::new("database", "lost acknowledgement"),
+                        &c
+                    )
+                    .unwrap_err()
+                    .code,
+                "indeterminate"
+            );
+        }
         // A different root with an unreadable catalog cannot prove either outcome.
         let unavailable = tempfile::tempdir().unwrap();
         let library = Library::open(unavailable.path()).unwrap();

@@ -264,14 +264,14 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8])
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8] || v.as_slice()==[9])
         {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8,9]}),
             );
             return Err(error);
         }
@@ -363,10 +363,11 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,8,?)",
+                "INSERT INTO catalog.library VALUES (?,9,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch(super::names::SCHEMA)?;
+            super::publication::initialize(&conn)?;
             conn.execute_batch("COMMIT")?;
         }
         Ok(conn)
@@ -410,6 +411,7 @@ impl Library {
         )?;
         conn.execute_batch(&create_payload_table_sql(&robot))?;
         super::names::publish(&conn, c)?;
+        super::publication::publish(&conn, &robot, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
         Ok(robot)

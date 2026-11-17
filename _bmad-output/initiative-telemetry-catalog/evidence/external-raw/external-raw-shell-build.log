@@ -1,0 +1,61 @@
+MSBuild version 17.14.14+a129329f1 for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule C:/Users/wtoth/Src/hawk-scope/target/runtime-package/duckdb/extension/core_functions/aggregate/algebraic/CMakeLists.txt
+  ub_duckdb_core_functions_algebraic.cpp
+  Building Custom Rule C:/Users/wtoth/Src/hawk-scope/target/runtime-package/duckdb/extension/core_functions/scalar/array/CMakeLists.txt
+  ub_duckdb_core_functions_array.cpp
+  ub_duckdb_adbc.cpp
+  duckdb_core_functions_array.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\extension\core_functions\scalar\array\duckdb_core_functions_array.dir\Release\duckdb_core_functions_array.lib
+  ub_duckdb_adbc_nanoarrow.cpp
+  duckdb_core_functions_algebraic.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\extension\core_functions\aggregate\algebraic\duckdb_core_functions_algebraic.dir\Release\duckdb_core_functions_algebraic.lib
+  ub_duckdb_aggr_distr.cpp
+  duckdb_adbc.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\adbc\duckdb_adbc.dir\Release\duckdb_adbc.lib
+  ub_duckdb_arrow_conversion.cpp
+  duckdb_adbc_nanoarrow.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\adbc\nanoarrow\duckdb_adbc_nanoarrow.dir\Release\duckdb_adbc_nanoarrow.lib
+  ub_duckdb_bind_expression.cpp
+  duckdb_arrow_conversion.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\function\table\arrow\duckdb_arrow_conversion.dir\Release\duckdb_arrow_conversion.lib
+  ub_duckdb_bind_query_node.cpp
+  duckdb_aggr_distr.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\function\aggregate\distributive\duckdb_aggr_distr.dir\Release\duckdb_aggr_distr.lib
+  ub_duckdb_bind_statement.cpp
+  duckdb_bind_expression.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\planner\binder\expression\duckdb_bind_expression.dir\Release\duckdb_bind_expression.lib
+  ub_duckdb_bind_tableref.cpp
+  duckdb_bind_query_node.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\planner\binder\query_node\duckdb_bind_query_node.dir\Release\duckdb_bind_query_node.lib
+  ub_duckdb_catalog.cpp
+  duckdb_bind_tableref.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\planner\binder\tableref\duckdb_bind_tableref.dir\Release\duckdb_bind_tableref.lib
+  ub_duckdb_catalog_default_entries.cpp
+  duckdb_catalog_default_entries.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\catalog\default\duckdb_catalog_default_entries.dir\Release\duckdb_catalog_default_entries.lib
+  ub_duckdb_catalog_entries.cpp
+  duckdb_bind_statement.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\planner\binder\statement\duckdb_bind_statement.dir\Release\duckdb_bind_statement.lib
+  ub_duckdb_catalog_entries_dependency.cpp
+  duckdb_catalog.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\catalog\duckdb_catalog.dir\Release\duckdb_catalog.lib
+  ub_duckdb_common.cpp
+  duckdb_catalog_entries_dependency.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\catalog\catalog_entry\dependency\duckdb_catalog_entries_dependency.dir\Release\duckdb_catalog_entries_dependency.lib
+  ub_duckdb_common_allocator.cpp
+  duckdb_common_allocator.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\allocator\duckdb_common_allocator.dir\Release\duckdb_common_allocator.lib
+  ub_duckdb_common_arrow.cpp
+  duckdb_common_arrow.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\arrow\duckdb_common_arrow.dir\Release\duckdb_common_arrow.lib
+  ub_duckdb_common_arrow_appender.cpp
+  duckdb_catalog_entries.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\catalog\catalog_entry\duckdb_catalog_entries.dir\Release\duckdb_catalog_entries.lib
+  ub_duckdb_common_crypto.cpp
+  duckdb_common_arrow_appender.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\arrow\appender\duckdb_common_arrow_appender.dir\Release\duckdb_common_arrow_appender.lib
+  ub_duckdb_common_enums.cpp
+  duckdb_common_crypto.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\crypto\duckdb_common_crypto.dir\Release\duckdb_common_crypto.lib
+  ub_duckdb_common_exception.cpp
+  duckdb_common_exception.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\exception\duckdb_common_exception.dir\Release\duckdb_common_exception.lib
+  ub_duckdb_common_http.cpp
+  duckdb_common_enums.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\enums\duckdb_common_enums.dir\Release\duckdb_common_enums.lib
+  ub_duckdb_common_multi_file.cpp
+  duckdb_common_http.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\main\http\duckdb_common_http.dir\Release\duckdb_common_http.lib
+  ub_duckdb_common_operators.cpp
+  ub_duckdb_common_serializer.cpp
+  duckdb_common.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\duckdb_common.dir\Release\duckdb_common.lib
+  duckdb_common_operators.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\operator\duckdb_common_operators.dir\Release\duckdb_common_operators.lib
+  ub_duckdb_common_tree_renderer.cpp
+  duckdb_common_multi_file.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\multi_file\duckdb_common_multi_file.dir\Release\duckdb_common_multi_file.lib
+  ub_duckdb_common_types.cpp
+  duckdb_common_serializer.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\serializer\duckdb_common_serializer.dir\Release\duckdb_common_serializer.lib
+  ub_duckdb_common_types_column.cpp
+  duckdb_common_tree_renderer.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\tree_renderer\duckdb_common_tree_renderer.dir\Release\duckdb_common_tree_renderer.lib
+  ub_duckdb_common_types_row.cpp
+  duckdb_common_types_column.vcxproj -> C:\Users\wtoth\Src\hawk-scope\target\runtime-package\build\src\common\types\column\duckdb_common_types_column.dir\Release\duckdb_common_types_column.lib
