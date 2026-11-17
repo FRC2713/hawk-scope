@@ -56,7 +56,7 @@ fn fixture_connection(root: &std::path::Path) -> duckdb::Connection {
     conn
 }
 #[test]
-fn reclaims_obsolete_files_preserving_current_data_and_unknown_entries() {
+fn retains_obsolete_files_preserving_current_data_and_unknown_entries() {
     let (dir, l, robot) = common::setup();
     let c = Control::default();
     let input = dir.path().join("input.wpilog");
@@ -107,13 +107,41 @@ fn reclaims_obsolete_files_preserving_current_data_and_unknown_entries() {
             (p, bytes)
         })
         .collect();
+    let mut pending = vec![l.root.join("data")];
+    let mut retained = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                retained.push((path.clone(), fs::read(path).unwrap()));
+            }
+        }
+    }
+    let snapshots = fixture_connection(&l.root)
+        .query_row("SELECT count(*) FROM ducklake_snapshots('lake')", [], |r| {
+            r.get::<_, u64>(0)
+        })
+        .unwrap();
     let report = cli(dir.path());
     assert_eq!(report["ok"], true, "{report}");
     assert_eq!(report["data"]["removed_staging_files"], 1);
-    assert!(
-        report["data"]["removed_derived_files"].as_u64().unwrap() > 0,
-        "{report}"
+    assert_eq!(report["data"]["removed_derived_files"], 0);
+    assert_eq!(report["data"]["expired_snapshots"], 0);
+    assert_eq!(report["data"]["reclaimed_bytes"], 9);
+    assert!(report["data"]["retained_derived_files"].as_u64().unwrap() > 0);
+    assert!(report["data"]["retained_derived_bytes"].as_u64().unwrap() > 0);
+    assert!(report["data"]["retained_snapshots"].as_u64().unwrap() > 1);
+    assert_eq!(report["data"]["retained_snapshots"], snapshots);
+    assert_eq!(report["data"]["retained_derived_files"], retained.len());
+    assert_eq!(
+        report["data"]["retained_derived_bytes"],
+        retained.iter().map(|(_, b)| b.len() as u64).sum::<u64>()
     );
+    for (path, bytes) in retained {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
     assert!(!abandoned.exists());
     assert!(unknown.exists() && directory.is_dir());
     for (path, bytes) in originals {

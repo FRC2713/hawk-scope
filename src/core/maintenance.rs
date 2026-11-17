@@ -3,6 +3,9 @@ use storage::is_link;
 
 #[derive(Debug, Default, Serialize)]
 pub struct MaintenanceReport {
+    pub retained_snapshots: u64,
+    pub retained_derived_files: u64,
+    pub retained_derived_bytes: u64,
     pub expired_snapshots: u64,
     pub removed_staging_files: u64,
     pub removed_derived_files: u64,
@@ -11,7 +14,7 @@ pub struct MaintenanceReport {
 }
 
 impl Library {
-    /// Reclaims only known staging and engine-scheduled files while excluding all readers.
+    /// Removes known unpublished staging only. External readers do not hold our locks.
     /// Errors carry committed progress in details; retrying is safe.
     pub fn maintain(&self, c: &Control) -> Result<MaintenanceReport> {
         let conn = self.connect(false, c)?;
@@ -20,57 +23,53 @@ impl Library {
         let _interrupt = InterruptGuard::start(&conn, c)?;
         let mut report = MaintenanceReport::default();
         let result = (|| -> Result<()> {
-            let mut stmt = conn.prepare("SELECT snapshot_id FROM ducklake_snapshots('lake') WHERE snapshot_id < (SELECT max(snapshot_id) FROM ducklake_snapshots('lake'))")?;
-            let versions = stmt
-                .query_map([], |r| r.get::<_, i64>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            drop(stmt);
-            if !versions.is_empty() {
-                c.check()?;
-                conn.execute_batch(&format!(
-                    "CALL ducklake_expire_snapshots('lake', versions => [{}])",
-                    versions
-                        .iter()
-                        .map(i64::to_string)
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ))?;
-                report.expired_snapshots = versions.len() as u64;
-            }
-            // Membership comes exclusively from DuckLake's supported dry-run API.
-            let mut stmt = conn.prepare(
-                "CALL ducklake_cleanup_old_files('lake', cleanup_all => true, dry_run => true)",
-            )?;
-            let paths = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            drop(stmt);
+            report.diagnostics.push("Snapshots and derived files are retained for external readers. Storage can grow without a bound; application locks and elapsed time cannot prove reader safety.".into());
+            report.retained_snapshots =
+                conn.query_row("SELECT count(*) FROM ducklake_snapshots('lake')", [], |r| {
+                    r.get(0)
+                })?;
             let data = self.root.join("data");
-            let mut eligible = Vec::new();
-            let mut safe = true;
-            for path in paths {
-                c.check()?;
-                let path = PathBuf::from(path);
-                match safe_file(&data, &path, true) {
-                    Ok(bytes) => eligible.push((path, bytes)),
-                    Err(error) => {
-                        safe = false;
-                        report.diagnostics.push(error.message);
+            if data.exists() {
+                let mut pending = vec![(data, 0usize)];
+                let mut entries = 0usize;
+                while let Some((directory, depth)) = pending.pop() {
+                    c.check()?;
+                    if is_link(&std::fs::symlink_metadata(&directory)?) {
+                        report.diagnostics.push(format!(
+                            "Preserved linked data directory {}",
+                            directory.display()
+                        ));
+                        continue;
+                    }
+                    for entry in std::fs::read_dir(directory)? {
+                        c.check()?;
+                        entries += 1;
+                        if entries > 1_000_000 || depth > 128 {
+                            return Err(Error::new(
+                                "storage_limit",
+                                "Retained storage inventory exceeded its entry or depth limit",
+                            ));
+                        }
+                        let entry = entry?;
+                        let metadata = std::fs::symlink_metadata(entry.path())?;
+                        if is_link(&metadata) {
+                            report.diagnostics.push(format!(
+                                "Preserved linked data entry {}",
+                                entry.path().display()
+                            ));
+                        } else if metadata.is_dir() {
+                            pending.push((entry.path(), depth + 1));
+                        } else if metadata.is_file() {
+                            report.retained_derived_files += 1;
+                            report.retained_derived_bytes = report
+                                .retained_derived_bytes
+                                .checked_add(metadata.len())
+                                .ok_or_else(|| {
+                                    Error::new("storage_limit", "Retained storage size overflow")
+                                })?;
+                        }
                     }
                 }
-            }
-            if safe && !eligible.is_empty() {
-                c.check()?;
-                // The exclusive lifecycle lock prevents new publications between dry-run and cleanup.
-                let cleanup = conn
-                    .execute_batch("CALL ducklake_cleanup_old_files('lake', cleanup_all => true)");
-                for (path, bytes) in eligible {
-                    if bytes.is_some() && !path.try_exists()? {
-                        report.removed_derived_files += 1;
-                        report.reclaimed_bytes += bytes.unwrap_or(0);
-                    }
-                }
-                cleanup?;
             }
             let staging = self.root.join("staging");
             if staging.exists() {
@@ -241,7 +240,7 @@ mod fixture;
 mod runtime_tests {
     use super::*;
     #[test]
-    fn engine_scheduled_obsolete_files_are_actually_removed() {
+    fn engine_scheduled_obsolete_files_are_retained() {
         let dir = tempfile::tempdir().unwrap();
         let l = Library::open(dir.path()).unwrap();
         let c = Control::default();
@@ -258,8 +257,12 @@ mod runtime_tests {
         let sql = format!("SELECT * FROM memory.raw.robot_{robot} ORDER BY _hs_source_sequence");
         let before = l.query(&sql, query::Limits::default(), &c).unwrap().rows;
         let report = l.maintain(&c).unwrap();
-        assert!(report.removed_derived_files > 0, "{report:?}");
-        assert!(report.reclaimed_bytes > 0);
+        assert_eq!(report.removed_derived_files, 0, "{report:?}");
+        assert_eq!(report.expired_snapshots, 0);
+        assert_eq!(report.reclaimed_bytes, 0);
+        assert!(report.retained_derived_files > 0);
+        assert!(report.retained_derived_bytes > 0);
+        assert!(report.retained_snapshots > 1);
         assert_eq!(
             l.query(&sql, query::Limits::default(), &c).unwrap().rows,
             before
@@ -306,7 +309,7 @@ mod runtime_tests {
                 assert_eq!(error.code, "unsupported_schema", "{error}");
                 assert_eq!(
                     error.details.as_ref().unwrap()["supported"],
-                    serde_json::json!([5, 6, 7, 8])
+                    serde_json::json!([5, 6, 7, 8, 10])
                 );
             }
             assert_eq!(

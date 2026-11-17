@@ -1,0 +1,76 @@
+{
+  "baseline_revision": "e18ee2bd0440de0fc56b7398b26069a31f642b28",
+  "source_manifest": "inputs-final.json",
+  "source_manifest_sha256": "1ad8175cb10f6b5627dd777f7e1609029a48db49620d17d9a3525df110954462",
+  "pre_concurrency_fixture_manifest": "inputs.json",
+  "environment": "environment.json",
+  "execution": "Sequential Cargo coordinator; --test-threads=1 throughout; native cancellation had no overlapping test. Default features only for desktop selector.",
+  "reuse": "Native maintenance passed before later reset guidance/cfg(test) assertions and concurrency-only fixture edits. Its test, Python helper, publication/maintenance behavior and runtime are unchanged; evidence reused. Core/CLI/reset/writer-wait results predate only concurrency fixture edits. Final manifest includes the untracked native test; original and final manifests differ only in tests/concurrency.rs.",
+  "tests": [
+    {
+      "command": "cargo test --locked --no-default-features --test external_maintenance -- --test-threads=1 --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "log": "external-maintenance.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test maintenance -- --test-threads=1 --nocapture",
+      "passed": 6,
+      "failed": 0,
+      "log": "maintenance.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --lib core::maintenance:: -- --test-threads=1 --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "log": "core-maintenance.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --lib core::storage::tests::reset_library -- --test-threads=1 --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "log": "reset.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test concurrency writer_wait_is_bounded_across_processes -- --exact --test-threads=1 --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "log": "writer-wait.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test concurrency simultaneous_distinct_and_additional_robot_publications_preserve_snapshot -- --exact --test-threads=1 --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "log": "publishers.log"
+    },
+    {
+      "command": "cargo test --locked --lib desktop::tests::incompatible_library -- --test-threads=1 --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "log": "desktop.log"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test external_analytical held_external_prepared_interpretation_and_dynamic_alignment -- --exact --test-threads=1 --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "log": "existing-held-reader.log"
+    }
+  ],
+  "checks": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "log": "fmt.log"
+    },
+    {
+      "command": "git diff HEAD --check",
+      "exit_code": 0,
+      "log": "diff-check.log"
+    }
+  ],
+  "failed_development_attempts": [
+    "publishers-initial-failure.log",
+    "publishers-staging-expectation-failure.log"
+  ],
+  "pending": "Post-review affected checks only if fixes change relevant inputs. No full regression authorized."
+}

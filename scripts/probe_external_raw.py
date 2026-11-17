@@ -5,6 +5,7 @@ import tempfile
 import subprocess
 import sys
 import sqlite3
+import threading
 from pathlib import Path
 
 import duckdb
@@ -118,8 +119,22 @@ if __name__ == "__main__":
         preflight(c, "external_reader")
         c.execute("USE external_reader")
         for line in sys.stdin:
-            result = c.execute(json.loads(line))
-            print(json.dumps(result.fetchall(), default=lambda b: {"hex": b.hex()}), flush=True)
+            command = json.loads(line)
+            if isinstance(command, dict) and command.get("action") == "interrupt":
+                # Interrupt only the query. The caller must explicitly roll back its transaction.
+                timer = threading.Timer(0.1, c.interrupt)
+                timer.start()
+                try:
+                    c.execute("SELECT sum(a.i*b.i) FROM range(1000000000) a(i), range(1000000000) b(i)").fetchall()
+                    raise AssertionError("Long query unexpectedly completed")
+                except duckdb.InterruptException:
+                    print(json.dumps({"interrupted": True, "rollback_performed": False}), flush=True)
+                finally:
+                    timer.cancel()
+                    timer.join()
+            else:
+                result = c.execute(command)
+                print(json.dumps(result.fetchall(), default=lambda b: {"hex": b.hex()}), flush=True)
         c.close()
     elif len(sys.argv) > 1 and sys.argv[1] == "--query":
         c = connect()

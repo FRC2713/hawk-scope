@@ -145,8 +145,8 @@ Regeneration verifies retained hash/length, uses managed originals only, and
 preserves identities, provenance, field bindings and associations. Compatibility
 is schema 2/current decoder semantics, WPILog 1.0 and Hoot compliancy 19; this is
 not migration or missing-schema recovery. Maintenance takes exclusive lifecycle
-before writer locks and preserves current data and all originals; partial cleanup
-can be committed and safely retried. Never manually delete lock files or originals.
+before writer locks and preserves all snapshots, derived files and originals;
+partial unpublished staging cleanup can be committed and safely retried. Never manually delete lock files or originals.
 
 Archive format 1 exports all application tables and referenced originals with
 logical types, row counts, lengths and hashes. Restore verifies into a new library
@@ -350,3 +350,32 @@ These are constructed Windows development tests, not native installed human
 acceptance, real-capture alignment accuracy, or Linux/macOS runtime evidence.
 Human installed acceptance remains story 3.7. Existing tests continue to cover
 query limits, exact encodings, truncation and individual mutation/recovery cases.
+
+
+### External reader retention (Story 3.15 development policy)
+
+Maintenance removes only recognized unpublished staging files. It never expires
+DuckLake snapshots or deletes derived files, including engine-scheduled obsolete
+files. The JSON report keeps `expired_snapshots` and `removed_derived_files` at
+zero and reports `retained_snapshots`, `retained_derived_files` and
+`retained_derived_bytes` (regular files under data, logical lengths, excluding
+links/reparse points). Unknown entries and originals remain untouched. Reclaimed
+bytes refer only to staging. Storage can grow without a bound; elapsed retention
+and Hawk Scope locks do not establish that unregistered readers have finished.
+
+Library reset is refused with `external_reader_safety` before creating a reset
+marker or deleting files, including incompatible and interrupted libraries. Use a
+new library directory and import original logs. Destructive offline maintenance
+requires all external clients to be closed and a supported offline procedure;
+there is no force flag or operator assertion that bypasses this guard. Upgrade,
+archive and repair procedures remain Story 3.16 work. Never delete library files
+manually while clients may be using them.
+
+Native clients should use BEGIN/COMMIT for a consistent multi-query snapshot.
+Interrupt cancels a query; explicitly ROLLBACK the transaction before reuse.
+Closing a connection releases its transaction. This remains development evidence,
+not an external-support rollout.
+
+Focused Windows verification commands, executed counts, source fingerprints and
+supporting logs are recorded in
+[`story-3.15` evidence](../_bmad-output/verification/story-3.15/commands.json).

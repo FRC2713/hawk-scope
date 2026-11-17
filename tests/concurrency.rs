@@ -288,16 +288,101 @@ fn simultaneous_distinct_and_additional_robot_publications_preserve_snapshot() {
             .spawn()
             .unwrap()
     };
-    let children = [
-        spawn(&b, &shared),
-        spawn(&b, &shared),
-        spawn(&a, &distinct),
-        spawn(&b, &distinct),
+    struct Publisher(Option<std::process::Child>);
+    impl Publisher {
+        fn finish(mut self) -> std::process::Output {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while self.0.as_mut().unwrap().try_wait().unwrap().is_none() {
+                assert!(Instant::now() < deadline, "publisher exceeded 60 seconds");
+                thread::sleep(Duration::from_millis(10));
+            }
+            self.0.take().unwrap().wait_with_output().unwrap()
+        }
+    }
+    impl Drop for Publisher {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+    let requests = [
+        (&b, &shared),
+        (&b, &shared),
+        (&a, &distinct),
+        (&b, &distinct),
     ];
+    let children: Vec<_> = requests
+        .iter()
+        .map(|(robot, path)| Publisher(Some(spawn(robot, path))))
+        .collect();
     FileExt::unlock(&gate).unwrap();
+    // Collect every child before examining outcomes; failures cannot leave live children behind.
+    let outputs: Vec<_> = children.into_iter().map(Publisher::finish).collect();
     let mut statuses = Vec::new();
-    for child in children {
-        let output = child.wait_with_output().unwrap();
+    let mut retry = Vec::new();
+    let mut successful = std::collections::BTreeSet::new();
+    for ((robot, path), output) in requests.iter().zip(outputs) {
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        if output.status.success() {
+            statuses.push(value["data"]["status"].as_str().unwrap().to_owned());
+            successful.insert((
+                (*robot).clone(),
+                (*path).clone(),
+                value["data"]["source_id"].as_str().unwrap().to_owned(),
+            ));
+        } else {
+            assert_eq!(value["error"]["code"], "busy", "{value}");
+            retry.push((*robot, *path));
+        }
+    }
+    // Before retries, each successful identity is complete and no failed writer added a partial source.
+    assert_eq!(
+        snapshot.execute(&sql, Limits::default(), &c).unwrap().rows,
+        before
+    );
+    assert_eq!(
+        library.discover("sources", None, &c).unwrap().rows.len(),
+        1 + successful.len()
+    );
+    assert_complete_source(
+        &library,
+        &a,
+        &original.source_id,
+        &std::fs::read(&shared).unwrap(),
+        false,
+        0,
+    );
+    for (robot, path, source) in &successful {
+        assert_complete_source(
+            &library,
+            robot,
+            source,
+            &std::fs::read(path).unwrap(),
+            path == &distinct,
+            0,
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("originals"))
+            .unwrap()
+            .count(),
+        1 + successful.len()
+    );
+    // A writer that times out leaves only its complete unpublished input in staging.
+    let staged: Vec<_> = std::fs::read_dir(dir.path().join("staging"))
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(staged.len(), retry.len());
+    for bytes in staged {
+        assert!(
+            bytes == std::fs::read(&shared).unwrap() || bytes == std::fs::read(&distinct).unwrap()
+        );
+    }
+    for (robot, path) in retry {
+        let output = Publisher(Some(spawn(robot, path))).finish();
         assert!(
             output.status.success(),
             "{}",

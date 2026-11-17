@@ -60,59 +60,13 @@ pub struct Library {
     pub root: PathBuf,
 }
 impl Library {
-    /// Development reset: callers must obtain explicit confirmation first.
+    /// Refuse before touching locks, markers or library files: native readers are unregistered.
     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
-        let root = normalize_path(std::fs::canonicalize(&self.root)?);
-        if root != self.root || root.parent().is_none() {
-            return Err(Error::new(
-                "invalid_path",
-                "Library folder changed. Reopen the library before deleting it.",
-            ));
-        }
-        let _life = self.exclusive_lifecycle(c)?;
-        let _writer = self.writer(c)?;
-        // Opening must not attach a partially deleted catalog after a restart.
-        let marker = root.join("reset-in-progress");
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&marker)
-        {
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
-        // Keep lock files in place so other processes cannot lock replacement inodes.
-        // Never enumerate and delete arbitrary user files or sibling archives.
-        for name in [
-            "data",
-            "originals",
-            "staging",
-            "history-recovery",
-            "catalog.sqlite-wal",
-            "catalog.sqlite-shm",
-            "catalog.sqlite",
-        ] {
-            let path = root.join(name);
-            let metadata = match std::fs::symlink_metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if normalize_path(std::fs::canonicalize(&path)?) != path {
-                return Err(Error::new(
-                    "invalid_path",
-                    "Library contains a linked path. Remove the link before deleting the library.",
-                ));
-            }
-            if metadata.is_dir() {
-                std::fs::remove_dir_all(path)?;
-            } else {
-                std::fs::remove_file(path)?;
-            }
-        }
-        std::fs::remove_file(marker)?;
-        Ok(())
+        c.check()?;
+        Err(Error::new(
+            "external_reader_safety",
+            "Library deletion is unavailable because external readers may still need its files. Use a new library directory and import your original logs. Destructive offline maintenance requires all external clients to be closed and a supported offline procedure; closing Hawk Scope alone is not sufficient.",
+        ))
     }
 
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -162,7 +116,7 @@ impl Library {
         if self.root.join("reset-in-progress").try_exists()? {
             return Err(Error::new(
                 "reset_failed",
-                "Library deletion did not finish. Choose Delete library to finish deleting it.",
+                "Library deletion did not finish. This folder is preserved because external readers may still need its files. Use a new library directory and import original logs; recovery requires a supported offline procedure with all external clients closed.",
             ));
         }
         let config = duckdb::Config::default().allow_unsigned_extensions()?;
@@ -749,53 +703,65 @@ pub(crate) fn normalize_path(path: PathBuf) -> PathBuf {
 mod tests {
     use super::*;
     #[test]
-    fn reset_library_removes_managed_data_and_reopens() {
+    fn reset_library_preserves_initialized_library_and_managed_files() {
         let dir = tempfile::tempdir().unwrap();
-        let library = Library::open(dir.path().join("library")).unwrap();
+        let library = Library::open(dir.path()).unwrap();
         let c = Control::default();
         library.initialize(&c).unwrap();
-        for name in ["originals", "data", "staging"] {
+        let mut paths = vec![library.root.join("catalog.sqlite")];
+        for name in ["data", "originals", "staging", "history-recovery"] {
             std::fs::create_dir_all(library.root.join(name)).unwrap();
-            std::fs::write(library.root.join(name).join("sample"), "data").unwrap();
+            let path = library.root.join(name).join("keep");
+            std::fs::write(&path, "keep").unwrap();
+            paths.push(path);
         }
-        std::fs::write(dir.path().join("external.wpilog"), "original").unwrap();
-        std::fs::write(library.root.join("notes.txt"), "keep").unwrap();
-        let conn = library.connect(false, &c).unwrap();
-        conn.execute_batch("UPDATE catalog.library SET schema_version=2")
-            .unwrap();
-        drop(conn);
-        library.reset_library(&c).unwrap();
-        assert!(!library.root.join("catalog.sqlite").exists());
-        for name in ["originals", "data", "staging"] {
-            assert!(!library.root.join(name).exists());
-        }
-        assert!(dir.path().join("external.wpilog").exists());
-        assert!(library.root.join("notes.txt").exists());
-        std::fs::write(library.root.join("reset-in-progress"), "").unwrap();
+        let before: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
         assert_eq!(
-            library.connect(true, &c).err().unwrap().code,
-            "reset_failed"
+            library.reset_library(&c).unwrap_err().code,
+            "external_reader_safety"
         );
-        library.reset_library(&c).unwrap(); // Retry after an interrupted reset is harmless.
+        for (path, bytes) in paths.iter().zip(before) {
+            assert_eq!(std::fs::read(path).unwrap(), bytes);
+        }
         assert!(!library.root.join("reset-in-progress").exists());
-        library.initialize(&c).unwrap();
         library.connect(true, &c).unwrap();
     }
 
     #[test]
-    fn reset_library_waits_for_readers_before_deleting() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Library::open(dir.path()).unwrap();
-        std::fs::write(library.root.join("catalog.sqlite"), "untouched").unwrap();
-        let reader = library.lifecycle(&Control::default()).unwrap();
-        let control = Control::new(Duration::from_millis(50));
-        assert!(library.reset_library(&control).is_err());
-        assert_eq!(
-            std::fs::read_to_string(library.root.join("catalog.sqlite")).unwrap(),
-            "untouched"
-        );
-        drop(reader);
+    fn reset_library_refuses_live_incompatible_and_interrupted_without_mutation() {
+        for interrupted in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let library = Library::open(dir.path()).unwrap();
+            for contents in ["live", "incompatible"] {
+                std::fs::write(library.root.join("catalog.sqlite"), contents).unwrap();
+                if interrupted {
+                    std::fs::write(library.root.join("reset-in-progress"), "preserve").unwrap();
+                }
+                let reader = library.lifecycle(&Control::default()).unwrap();
+                assert_eq!(
+                    library.reset_library(&Control::default()).unwrap_err().code,
+                    "external_reader_safety"
+                );
+                drop(reader);
+                assert_eq!(
+                    library.reset_library(&Control::default()).unwrap_err().code,
+                    "external_reader_safety"
+                );
+                assert_eq!(
+                    std::fs::read_to_string(library.root.join("catalog.sqlite")).unwrap(),
+                    contents
+                );
+                assert_eq!(library.root.join("reset-in-progress").exists(), interrupted);
+                if interrupted {
+                    assert_eq!(
+                        std::fs::read_to_string(library.root.join("reset-in-progress")).unwrap(),
+                        "preserve"
+                    );
+                }
+            }
+        }
     }
+
     #[test]
     fn open_checks_metadata_and_layout_independently_without_scanning_bindings() {
         for (mutation, code) in [

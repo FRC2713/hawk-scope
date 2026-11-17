@@ -1,0 +1,10 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 20.62s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 3 tests
+test desktop::tests::incompatible_library_delete_confirmation_preserves_safety_refusal ... ok
+test desktop::tests::incompatible_library_interrupted_reset_survives_restart ... ok
+test desktop::tests::incompatible_library_offers_confirmed_deletion_only ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.19s

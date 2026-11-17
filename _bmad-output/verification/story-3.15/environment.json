@@ -1,0 +1,19 @@
+{
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.2 (tags/v3.14.2:df79316, Dec  5 2025, 17:18:21) [MSC v.1944 64 bit (AMD64)]",
+  "native_duckdb": "2.0.0",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+  "runtime_sha256": {
+    "runtime\\windows_amd64\\ducklake.duckdb_extension": "7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf",
+    "runtime\\windows_amd64\\manifest.json": "9a1895cfbf856644348d0537f1371e06945b5b99e4448468af5dcdb80d111ea4",
+    "runtime\\windows_amd64\\sqlite_scanner.duckdb_extension": "21767701412cf4be828ddc8c2ae6c07f122024b4c31616d8ee79c19852748be9",
+    "C:\\Users\\wtoth\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\_duckdb.pyd": "d76f91a658596313787fc4e6cdfb8b6d1889f9ecc695f3e6d456db1b98f6ff15"
+  },
+  "environment": {
+    "HAWK_SCOPE_RUNTIME": null,
+    "CARGO_TARGET_DIR": null,
+    "RUSTFLAGS": null
+  },
+  "workspace": "C:\\Users\\wtoth\\Src\\hawk-scope"
+}

@@ -1,0 +1,25 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Refuse before touching locks, markers or library files: native readers are unregistered.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 23.84s
+     Running tests\maintenance.rs (target\debug\deps\maintenance-773278ce026662d6.exe)
+
+running 6 tests
+test active_writer_defers_cleanup ... ok
+test child_lock_owner ... ok
+test cli_rejects_unsupported_version_without_committed_changes ... ok
+test crashed_owner_releases_os_lock_and_cancel_preserves_staging ... ok
+test held_reader_defers_separate_process_cleanup ... ok
+test retains_obsolete_files_preserving_current_data_and_unknown_entries ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 69.14s

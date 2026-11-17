@@ -13,9 +13,10 @@ impl Desktop {
                 } else {
                     error_message(ui, "Could not open library", error);
                 }
-                if ui
-                    .add_enabled(!self.closing, egui::Button::new("Retry"))
-                    .clicked()
+                if error.code != "external_reader_safety"
+                    && ui
+                        .add_enabled(!self.closing, egui::Button::new("Retry"))
+                        .clicked()
                 {
                     self.reload();
                 }
@@ -49,7 +50,7 @@ impl Desktop {
         if self.confirm_delete_library {
             let response = egui::Modal::new(egui::Id::unique("delete_library")).show(ui.ctx(), |ui| {
                 ui.heading("Delete library?");
-                ui.label("Permanently delete all imported data, saved log copies, sessions, and settings in this library. This cannot be undone.");
+                ui.label("Deletion is unavailable while external reader safety cannot be established. Use a new library directory and import your original logs.");
                 ui.label(self.library.root.display().to_string());
                 ui.label("Original logs outside this folder will not be deleted.");
                 ui.horizontal(|ui| {
@@ -65,7 +66,7 @@ impl Desktop {
                         self.catalog_error = None;
                         let library = self.library.clone();
                         self.catalog_job = Some(Job::start(120, move |control| {
-                            library.reset_library(&control).map_err(|error| Error::new("reset_failed", format!("Could not finish deleting the library. Close other HawkScope windows and try Delete library again. {error}")))?;
+                            library.reset_library(&control)?;
                             Ok(Catalog::default())
                         }));
                     }

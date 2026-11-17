@@ -130,3 +130,32 @@ commit. Each carry calculation uses a separate materialized CTE over shared even
 a private event identity preserves row multiplicity when the results join together.
 Carry predicates, tie ranking, ambiguity rules and all exposed columns are unchanged.
 This bounds wide-schema planner expansion without client-specific optimizer settings.
+
+
+### External reader retention (Story 3.15 development policy)
+
+Maintenance removes only recognized unpublished staging files. It never expires
+DuckLake snapshots or deletes derived files, including engine-scheduled obsolete
+files. The JSON report keeps `expired_snapshots` and `removed_derived_files` at
+zero and reports `retained_snapshots`, `retained_derived_files` and
+`retained_derived_bytes` (regular files under data, logical lengths, excluding
+links/reparse points). Unknown entries and originals remain untouched. Reclaimed
+bytes refer only to staging. Storage can grow without a bound; elapsed retention
+and Hawk Scope locks do not establish that unregistered readers have finished.
+
+Library reset is refused with `external_reader_safety` before creating a reset
+marker or deleting files, including incompatible and interrupted libraries. Use a
+new library directory and import original logs. Destructive offline maintenance
+requires all external clients to be closed and a supported offline procedure;
+there is no force flag or operator assertion that bypasses this guard. Upgrade,
+archive and repair procedures remain Story 3.16 work. Never delete library files
+manually while clients may be using them.
+
+Native clients should use BEGIN/COMMIT for a consistent multi-query snapshot.
+Interrupt cancels a query; explicitly ROLLBACK the transaction before reuse.
+Closing a connection releases its transaction. This remains development evidence,
+not an external-support rollout.
+
+Focused Windows verification commands, executed counts, source fingerprints and
+supporting logs are recorded in
+[`story-3.15` evidence](../_bmad-output/verification/story-3.15/commands.json).
