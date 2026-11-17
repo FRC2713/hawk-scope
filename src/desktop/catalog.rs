@@ -13,10 +13,9 @@ impl Desktop {
                 } else {
                     error_message(ui, "Could not open library", error);
                 }
-                if error.code != "external_reader_safety"
-                    && ui
-                        .add_enabled(!self.closing, egui::Button::new("Retry"))
-                        .clicked()
+                if ui
+                    .add_enabled(!self.closing, egui::Button::new("Retry"))
+                    .clicked()
                 {
                     self.reload();
                 }
@@ -50,8 +49,9 @@ impl Desktop {
         if self.confirm_delete_library {
             let response = egui::Modal::new(egui::Id::unique("delete_library")).show(ui.ctx(), |ui| {
                 ui.heading("Delete library?");
-                ui.label("Deletion is unavailable while external reader safety cannot be established. Use a new library directory and import your original logs.");
+                ui.label("This deletes all sessions, imported data and query history in this library. This cannot be undone.");
                 ui.label(self.library.root.display().to_string());
+                ui.label("Close external clients using this library before deleting it.");
                 ui.label("Original logs outside this folder will not be deleted.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm_delete_library = false; }

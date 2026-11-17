@@ -364,13 +364,7 @@ links/reparse points). Unknown entries and originals remain untouched. Reclaimed
 bytes refer only to staging. Storage can grow without a bound; elapsed retention
 and Hawk Scope locks do not establish that unregistered readers have finished.
 
-Library reset is refused with `external_reader_safety` before creating a reset
-marker or deleting files, including incompatible and interrupted libraries. Use a
-new library directory and import original logs. Destructive offline maintenance
-requires all external clients to be closed and a supported offline procedure;
-there is no force flag or operator assertion that bypasses this guard. Upgrade,
-archive and repair procedures are described in the Story 3.16 section below. Never delete library files
-manually while clients may be using them.
+On the desktop, confirm **Delete library** to clear an incompatible library and start with an empty catalog in the same folder. Close external clients first. Deletion waits for Hawk Scope operations and preserves unrelated files and original logs outside the library.
 
 Native clients should use BEGIN/COMMIT for a consistent multi-query snapshot.
 Interrupt cancels a query; explicitly ROLLBACK the transaction before reuse.
@@ -387,4 +381,4 @@ The current development target is metadata 11 / typed-payload layout 1 / SQL con
 
 `repair` rebuilds missing or corrupt owned definitions and validates a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly. Archive 5 requires metadata 11 and reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, then atomically publishes only to an absent destination. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
 
-Historical snapshots/files remain retained, and destructive-maintenance/reset refusals remain active. This is Windows development evidence only; installed release-platform acceptance and full epic regression remain deferred. See [the direct SQL guide](external-raw-development.md) for native-client preflight, exact runtime compatibility and recovery diagnostics.
+Routine maintenance retains historical snapshots and files. This is Windows development evidence only; installed release-platform acceptance and full epic regression remain deferred. See [the direct SQL guide](external-raw-development.md) for native-client preflight, exact runtime compatibility and recovery diagnostics.

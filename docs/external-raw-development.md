@@ -13,7 +13,7 @@ hawk-scope --library PATH repair
 
 Repair requires recorded ownership and supported versions. Missing or corrupt owned robot/discovery definitions are rebuilt atomically; occupied names without ownership produce `publication_conflict`. Move an unowned conflicting object before retrying. Missing ownership requires a verified backup.
 
-Repair serializes writers, retains historical snapshots/files and validates the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. Reset and destructive-maintenance refusal gates remain in force.
+Repair serializes writers, retains historical snapshots/files and validates the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. Routine maintenance retains files needed by external readers.
 
 Archive format **5** requires metadata **11** and `public_versions: [1,2,2]`. Restore checks required authoritative tables, hashes, paths and runtime, regenerates durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Retained originals support regeneration after external logs are gone. Invalid archives leave no published destination. Archive 4 and earlier metadata are rejected without conversion.
 
@@ -144,13 +144,7 @@ links/reparse points). Unknown entries and originals remain untouched. Reclaimed
 bytes refer only to staging. Storage can grow without a bound; elapsed retention
 and Hawk Scope locks do not establish that unregistered readers have finished.
 
-Library reset is refused with `external_reader_safety` before creating a reset
-marker or deleting files, including incompatible and interrupted libraries. Use a
-new library directory and import original logs. Destructive offline maintenance
-requires all external clients to be closed and a supported offline procedure;
-there is no force flag or operator assertion that bypasses this guard. There is no upgrade command: unsupported versions are rejected. Supported repair
-and staged archive restore are described above. Never delete library files
-manually while clients may be using them.
+On the desktop, confirm **Delete library** to clear an incompatible library and start with an empty catalog in the same folder. Close external clients first. Deletion waits for Hawk Scope operations and preserves unrelated files and original logs outside the library.
 
 Native clients should use BEGIN/COMMIT for a consistent multi-query snapshot.
 Interrupt cancels a query; explicitly ROLLBACK the transaction before reuse.

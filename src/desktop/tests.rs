@@ -21,19 +21,17 @@ fn incompatible_library_interrupted_reset_survives_restart() {
             .code,
         "reset_failed"
     );
-    assert_eq!(
-        library.reset_library(&Control::default()).unwrap_err().code,
-        "external_reader_safety"
-    );
-    assert!(library.root.join("reset-in-progress").exists());
-    assert_eq!(
-        std::fs::read_to_string(library.root.join("catalog.sqlite")).unwrap(),
-        "partial"
+    library.reset_library(&Control::default()).unwrap();
+    assert!(
+        Catalog::load(&library, &Control::default())
+            .unwrap()
+            .sources
+            .is_empty()
     );
 }
 
 #[test]
-fn incompatible_library_delete_confirmation_preserves_safety_refusal() {
+fn incompatible_library_delete_click_requires_confirmation_and_reopens() {
     let (_dir, mut app) = app();
     app.loaded = false;
     let catalog = app.library.root.join("catalog.sqlite");
@@ -69,15 +67,10 @@ fn incompatible_library_delete_confirmation_preserves_safety_refusal() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let error = app.catalog_error.as_ref().unwrap();
-    assert_eq!(error.code, "external_reader_safety");
-    assert!(error.message.contains("new library directory"));
-    assert!(error.message.contains("external clients"));
-    assert_eq!(std::fs::read_to_string(catalog).unwrap(), "legacy");
-    assert!(!app.library.root.join("reset-in-progress").exists());
-    let text = rendered_text(|ui| app.startup_view(ui));
-    assert!(!text.contains("Retry"));
-    assert!(!text.contains("Delete library…"));
+    assert!(app.loaded);
+    assert!(app.catalog_error.is_none());
+    assert!(app.catalog.sources.is_empty());
+    assert!(!catalog.exists());
 }
 
 #[test]
@@ -93,7 +86,7 @@ fn incompatible_library_offers_confirmed_deletion_only() {
     frame(&ctx, vec![], |ui| app.startup_view(ui));
     let text = output_text(&frame(&ctx, vec![], |ui| app.startup_view(ui)));
     assert!(text.contains("Delete library?"));
-    assert!(text.contains("Deletion is unavailable"));
+    assert!(text.contains("This cannot be undone."));
     assert!(text.contains("Original logs outside this folder will not be deleted."));
     assert!(dir.path().exists());
     app.confirm_delete_library = false;
