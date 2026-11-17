@@ -18,7 +18,7 @@ Package the additive readable interface and verify the installed Windows desktop
 
 ## Requirements
 
-Verify: On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence; a separate native DuckDB process discovers and queries both durable surfaces without application registration, with upgrade/restore and reader-safety evidence complete.
+Verify: On an installed Windows build a person completes all four tasks in desktop/CLI and fresh conversations in both agents, checks readability and oracle results, and records build identity and evidence; a separate native DuckDB process discovers and queries both durable surfaces without application registration, with current-format relocated restore and reader-safety evidence complete.
 
 
 1. **Installed four-task journey** (R1, R2, R3, R4, R6, R7)
@@ -40,14 +40,14 @@ Verify: On an installed Windows build a person completes all four tasks in deskt
 
 
 4. **Compatibility and release evidence** (R5, R7)
-   **Given** legacy queries/history plus the feature verification records and separately pending 3.7 acceptance,
+   **Given** current-format query history plus the feature verification records and separately pending 3.7 acceptance,
    **When** the increment is reviewed for delivery,
-   **Then** legacy SQL/discovery and history preservation, snapshots, recovery and performance records pass; 3.7 person-performed acceptance is explicitly reconciled by its owner rather than inferred from research or 5.6 closure; Windows evidence is recorded and Linux/macOS release checks remain honestly deferred.
+   **Then** readable SQL discovery and exact history preservation, snapshots, recovery and performance records pass; 3.7 person-performed acceptance is explicitly reconciled by its owner rather than inferred from research or 5.6 closure; Windows evidence is recorded and Linux/macOS release checks remain honestly deferred.
 
 5. **Installed independent DuckDB access** (R8)
    **Given** a packaged Windows library with verified compatible external engine/extensions and no Hawk Scope process running,
    **When** a person follows the read-only attach instructions in a fresh native client, enumerates views/columns and runs raw and analytical task SQL,
-   **Then** results match the independent oracle without Hawk Scope libraries, registration or bootstrap DDL. Record versions, SQL, output and tester; repeat fresh attachment after the explicit fixture upgrade and relocated restore. Publication-failure, external-reader maintenance and repair evidence from 3.13–3.16 must pass before delivery; do not infer it from earlier cooperative-reader tests.
+   **Then** results match the independent oracle without Hawk Scope libraries, registration or bootstrap DDL. Record versions, SQL, output and tester; repeat fresh attachment after restoring the current-format archive to a new location. Publication-failure, external-reader maintenance and repair evidence from 3.13–3.16 must pass before delivery; do not infer it from earlier cooperative-reader tests.
 
 ## Boundaries
 
