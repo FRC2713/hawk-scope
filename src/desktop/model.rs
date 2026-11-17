@@ -94,6 +94,7 @@ pub struct Catalog {
     pub fields: Vec<Field>,
     pub signals: Vec<crate::core::mappings::Signal>,
     pub snapshot: String,
+    pub names: Option<crate::core::names::Discovery>,
 }
 impl Catalog {
     pub fn load(library: &Library, control: &Control) -> Result<Self> {
@@ -253,6 +254,7 @@ impl Catalog {
             sources,
             fields,
             signals: snapshot.signals(None, control)?,
+            names: Some(snapshot.readable_names(None, control)?),
             snapshot: snapshot.snapshot_id.clone(),
         })
     }
@@ -354,25 +356,18 @@ pub fn text(v: &Value) -> String {
         _ => v.to_string(),
     }
 }
-pub fn quoted(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+pub fn field_sql(catalog: &Catalog, field: &Field) -> Option<String> {
+    catalog
+        .names
+        .as_ref()?
+        .fields
+        .iter()
+        .find(|b| b.entity_id == field.id && b.source_id.as_deref() == Some(&field.source))?
+        .raw_example
+        .clone()
 }
-pub fn field_sql(field: &Field) -> String {
-    format!(
-        "SELECT _hs_source_time_us, {} AS \"{}\"\nFROM {}\nWHERE _hs_source_id = {}\n  AND {} IS NOT NULL\nORDER BY _hs_source_sequence\nLIMIT 1000;",
-        field.column,
-        field.name.replace('"', "\"\""),
-        field.raw_relation,
-        quoted(&field.source),
-        field.column
-    )
-}
-pub fn session_sql(session: &Session) -> String {
-    format!(
-        "SELECT *\nFROM lake.raw.robot_{}\nWHERE _hs_session_id = {}\nORDER BY _hs_source_id, _hs_source_sequence\nLIMIT 100;",
-        session.robot,
-        quoted(&session.id)
-    )
+pub fn session_sql(catalog: &Catalog, session: &Session, analytical: bool) -> Option<String> {
+    catalog.names.as_ref()?.session_sql(&session.id, analytical)
 }
 pub fn bytes_label(bytes: u64) -> String {
     let n = bytes as f64;

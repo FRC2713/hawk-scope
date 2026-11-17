@@ -20,6 +20,9 @@ def parser():
     p.add_argument('--timeout-seconds', type=int, default=30)
     commands = p.add_subparsers(dest='command', required=True)
     commands.add_parser('runtime')
+    names = commands.add_parser('names')
+    names.add_argument('action', choices=['discover'])
+    names.add_argument('--robot')
     catalog = commands.add_parser('catalog')
     catalog.add_argument('kind', choices=CATALOGS)
     catalog.add_argument('--robot')
@@ -91,6 +94,8 @@ def run(args, prepare=None):
             raise ValueError('timeout-seconds must be between 1 and 120')
         command = [str(args.cli), '--library', str(library), '--timeout-seconds',
                    str(args.timeout_seconds), args.command]
+        if args.command == 'names':
+            command.append(args.action)
         if args.command == 'catalog':
             command.append(args.kind)
         if args.command == 'search':

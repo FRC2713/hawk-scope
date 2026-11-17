@@ -1,0 +1,9 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 18.73s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
+
+running 2 tests
+test desktop::tests::readable_consumer_rendered_drafts_copy_and_oracle ... ok
+test desktop::tests::readable_consumer_rendered_held_query_and_fresh_catalog ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 133 filtered out; finished in 113.58s

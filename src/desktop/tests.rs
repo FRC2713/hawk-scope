@@ -339,6 +339,7 @@ fn catalog() -> Catalog {
         ],
         signals: vec![],
         snapshot: "2".into(),
+        names: None,
     }
 }
 fn result() -> QueryResult {
@@ -496,13 +497,8 @@ fn session_fields_keep_exact_source_bindings_and_sql_is_explicit() {
     assert_eq!(all.len(), 2);
     assert_ne!(all[0].key(), all[1].key());
     assert_eq!(all[0].unit().as_deref(), Some("m/s"));
-    let session_sql = model::session_sql(catalog.session("first").unwrap());
-    assert!(session_sql.contains("WHERE _hs_session_id = 'first'"));
-    crate::core::query::validate(&session_sql).unwrap();
-    let field_sql = model::field_sql(first[0]);
-    assert!(field_sql.contains("WHERE _hs_source_id = 'source_one'"));
-    assert!(field_sql.contains("AS \"Drive \"\"velocity\"\"\""));
-    crate::core::query::validate(&field_sql).unwrap();
+    assert!(model::session_sql(&catalog, catalog.session("first").unwrap(), false).is_none());
+    assert!(model::field_sql(&catalog, first[0]).is_none());
 }
 
 #[test]
@@ -3173,4 +3169,328 @@ fn rendered_knowledge_fresh_library_is_empty_without_initialization() {
     assert!(app.knowledge.error.is_none());
     assert!(!catalog.try_exists().unwrap());
     assert!(!data.try_exists().unwrap());
+}
+
+#[path = "../../tests/common/readable_consumer_fixture.rs"]
+mod readable_consumer_fixture;
+
+#[test]
+fn readable_consumer_rendered_drafts_copy_and_oracle() {
+    let (directory, mut app) = app();
+    let names = readable_consumer_fixture::setup(&app.library, directory.path());
+    readable_consumer_fixture::inspect(&names);
+    app.catalog = Catalog::load(&app.library, &interpretation_fixture::control()).unwrap();
+    let field = app
+        .catalog
+        .fields
+        .iter()
+        .find(|f| f.name == "old speed")
+        .unwrap()
+        .clone();
+    let session = app
+        .catalog
+        .sources
+        .iter()
+        .find(|s| s.id == field.source)
+        .unwrap()
+        .session
+        .clone();
+    app.query.sql = "SELECT 42 -- edited".into();
+    app.query.result = Some(result());
+    app.select_session(session.clone());
+    app.selected_field = Some(field.key());
+    assert_eq!(app.query.sql, "SELECT 42 -- edited");
+    let sql = model::field_sql(&app.catalog, &field).unwrap();
+    assert_eq!(sql, readable_consumer_fixture::examples(&names)[0]);
+    // Exercise the rendered adjacent action and real replacement modal.
+    let context = egui::Context::default();
+    let selected = app.catalog.session(&session).unwrap().clone();
+    let output = frame(&context, vec![], |ui| app.fields(ui, &selected));
+    click(&context, text_rect(&output, "Raw samples").center(), |ui| {
+        app.fields(ui, &selected)
+    });
+    assert_eq!(app.pending_sql.as_deref(), Some(sql.as_str()));
+    assert_eq!(app.query.sql, "SELECT 42 -- edited");
+    frame(&context, vec![], |ui| app.dialogs(ui.ctx()));
+    let output = frame(&context, vec![], |ui| app.dialogs(ui.ctx()));
+    click(&context, text_rect(&output, "Cancel").center(), |ui| {
+        app.dialogs(ui.ctx())
+    });
+    assert!(app.pending_sql.is_none());
+    assert_eq!(app.query.sql, "SELECT 42 -- edited");
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, "previous");
+    app.query.safe_sql = app.query.sql.clone();
+    let output = frame(&context, vec![], |ui| app.fields(ui, &selected));
+    click(&context, text_rect(&output, "Raw samples").center(), |ui| {
+        app.fields(ui, &selected)
+    });
+    assert_eq!(app.query.sql, sql);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    assert!(output_text(&output).contains(&sql));
+    let output = click(&context, text_rect(&output, "Copy SQL").center(), |ui| {
+        app.query_view(ui)
+    });
+    assert!(
+        output
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == &sql))
+    );
+    let binding = names
+        .analytical
+        .iter()
+        .find(|b| b.signal_id.is_some())
+        .unwrap();
+    for (label, expected_sql, expected_values) in [
+        (
+            "Analytical samples",
+            names.analytical_sample_sql(&field.id, binding).unwrap(),
+            json!(["10", "10"]),
+        ),
+        (
+            "Compare sessions",
+            binding.comparison_example.clone(),
+            json!([30.0, 10.0]),
+        ),
+        (
+            "Query field renames",
+            binding.rename_example.clone(),
+            json!(["30", "30", "10", "10"]),
+        ),
+    ] {
+        app.query.safe_sql = app.query.sql.clone();
+        let output = frame(&context, vec![], |ui| app.signal_actions(ui, &field));
+        click(&context, text_rect(&output, label).center(), |ui| {
+            app.signal_actions(ui, &field)
+        });
+        assert_eq!(app.query.sql, expected_sql);
+        let output = frame(&context, vec![], |ui| app.query_view(ui));
+        let output = click(&context, text_rect(&output, "Copy SQL").center(), |ui| {
+            app.query_view(ui)
+        });
+        assert!(output.platform_output.commands.iter().any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == &expected_sql)));
+        let result = app
+            .library
+            .query(
+                &expected_sql,
+                Limits::default(),
+                &interpretation_fixture::control(),
+            )
+            .unwrap();
+        assert_eq!(
+            json!(
+                result
+                    .rows
+                    .iter()
+                    .map(|r| r.last().unwrap())
+                    .collect::<Vec<_>>()
+            ),
+            expected_values
+        );
+    }
+    for (sql, expected) in readable_consumer_fixture::examples(&names)
+        .iter()
+        .zip(readable_consumer_fixture::expected())
+    {
+        let result = app
+            .library
+            .query(sql, Limits::default(), &interpretation_fixture::control())
+            .unwrap();
+        assert_eq!(json!(result.rows), expected, "{sql}");
+    }
+    for analytical in [false, true] {
+        let sql = model::session_sql(&app.catalog, &selected, analytical).unwrap();
+        assert!(sql.contains("session_key='old_speed'"));
+        assert!(!sql.contains("SELECT *"));
+        let result = app
+            .library
+            .query(&sql, Limits::default(), &interpretation_fixture::control())
+            .unwrap();
+        assert_eq!(result.rows.len(), 2);
+        assert!(
+            result
+                .rows
+                .iter()
+                .all(|r| r[1] == "old_speed" && r[2] == "old_speed")
+        );
+        let column = result
+            .columns
+            .iter()
+            .position(|c| c.name == "old_speed")
+            .unwrap();
+        assert_eq!(result.rows[0][column], "10");
+        assert_eq!(
+            result.rows[1][column],
+            if analytical { json!("10") } else { json!(null) }
+        );
+    }
+}
+
+#[test]
+fn readable_consumer_rendered_held_query_and_fresh_catalog() {
+    use crate::core::query::test_gate::Gate;
+    let (directory, mut app) = app();
+    let c = interpretation_fixture::control;
+    let robot = app
+        .library
+        .create_robot("Consistency", 2026, None, &c())
+        .unwrap();
+    let mut fixture =
+        query_consistency_fixture::Fixture::new(&app.library, directory.path(), &robot);
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    let names = app.catalog.names.as_ref().unwrap().clone();
+    let sql = names
+        .analytical
+        .iter()
+        .find(|b| b.signal_id.is_some())
+        .unwrap()
+        .session_example
+        .clone();
+    app.use_sql(sql.clone());
+    let context = egui::Context::default();
+    let gate = Gate::install(&app.library.root);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    let snapshot = gate.pinned();
+    app.library
+        .update_practice(&robot, &fixture.session, "New label", &[], &c())
+        .unwrap();
+    fixture.publish(&app.library);
+    gate.release();
+    poll_until(&mut app, |a| a.query.job.is_none());
+    let old = app.query.result.as_ref().unwrap().clone();
+    assert_eq!(old.snapshot_id, snapshot);
+    assert_eq!(
+        json!(
+            old.rows
+                .iter()
+                .map(|r| r.last().unwrap())
+                .collect::<Vec<_>>()
+        ),
+        json!(["1", "1", "3", "3"])
+    );
+    assert_eq!(
+        serde_json::to_value(app.catalog.names.as_ref().unwrap()).unwrap(),
+        serde_json::to_value(&names).unwrap()
+    );
+    let catalog_context = egui::Context::default();
+    let output = frame(&catalog_context, vec![], |ui| app.catalog_view(ui));
+    click(
+        &catalog_context,
+        text_rect(&output, "Refresh").center(),
+        |ui| app.catalog_view(ui),
+    );
+    poll_until(&mut app, |a| a.catalog_job.is_none());
+    assert_eq!(
+        app.catalog.names.as_ref().unwrap().sessions[0].label,
+        "New label"
+    );
+    assert_eq!(app.query.result.as_ref().unwrap().run_id, old.run_id);
+    assert_eq!(app.query.sql, sql);
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    let new = app.query.result.as_ref().unwrap();
+    assert_ne!(new.snapshot_id, old.snapshot_id);
+    // source keys order extra, reference, target; unknown alignment remains null.
+    assert_eq!(
+        json!(
+            new.rows
+                .iter()
+                .map(|r| r.last().unwrap())
+                .collect::<Vec<_>>()
+        ),
+        json!([null, "10", null, "2", null, "4"])
+    );
+}
+
+#[test]
+fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
+    let (directory, mut app) = app();
+    let names = readable_consumer_fixture::setup(&app.library, directory.path());
+    let c = interpretation_fixture::control;
+    let robot = &names.robots[0].entity_id;
+    let path = directory.path().join("last.wpilog");
+    interpretation_fixture::write(
+        &path,
+        &[("last speed", "int64")],
+        &[(1, 10, 90i64.to_le_bytes().to_vec())],
+    );
+    let source = interpretation_fixture::import(
+        &app.library,
+        &path,
+        robot,
+        ImportDestination::CreateSession {
+            label: "Z last".into(),
+        },
+    );
+    let last_field =
+        interpretation_fixture::field(&app.library, &source, "last speed")[2..].to_owned();
+    let binding = names
+        .analytical
+        .iter()
+        .find(|b| b.signal_id.is_some())
+        .unwrap();
+    let mut fields = binding.field_ids.clone();
+    fields.push(last_field.clone());
+    app.library
+        .update_signal(
+            robot,
+            binding.signal_id.as_ref().unwrap(),
+            1,
+            &crate::core::mappings::SignalInput {
+                name: "speed \"quoted\"".into(),
+                aliases: vec![],
+                field_ids: fields,
+                assert_equivalent: true,
+            },
+            &c(),
+        )
+        .unwrap();
+    app.catalog = Catalog::load(&app.library, &c()).unwrap();
+    let field = app
+        .catalog
+        .fields
+        .iter()
+        .find(|f| f.id == last_field)
+        .unwrap()
+        .clone();
+    let selected_session = app
+        .catalog
+        .sources
+        .iter()
+        .find(|s| s.id == source)
+        .unwrap()
+        .session
+        .clone();
+    app.select_session(selected_session);
+    app.selected_field = Some(field.key());
+    let context = egui::Context::default();
+    let output = frame(&context, vec![], |ui| app.signal_actions(ui, &field));
+    click(
+        &context,
+        text_rect(&output, "Compare sessions").center(),
+        |ui| app.signal_actions(ui, &field),
+    );
+    assert_eq!(
+        app.query.sql,
+        "SELECT robot_key, session_key, avg(\"speed \"\"quoted\"\"\") AS sample_row_aggregate FROM signals.\"readable_robot\" WHERE session_key IN ('new_speed','z_last') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
+    );
+    let output = frame(&context, vec![], |ui| app.query_view(ui));
+    click(&context, text_rect(&output, "Run").center(), |ui| {
+        app.query_view(ui)
+    });
+    poll_until(&mut app, |a| a.query.job.is_none());
+    assert_eq!(
+        json!(app.query.result.as_ref().unwrap().rows),
+        json!([
+            ["readable_robot", "new_speed", 30.0],
+            ["readable_robot", "z_last", 90.0]
+        ])
+    );
 }

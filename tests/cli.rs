@@ -1709,3 +1709,157 @@ fn cli_help_omits_removed_preparation_and_upgrade_commands() {
     assert!(help.status.success());
     assert!(!String::from_utf8_lossy(&help.stdout).contains("prepare"));
 }
+
+#[test]
+fn readable_consumer_cli_examples_history_and_native_recipe() {
+    use common::{interpretation_fixture as base, readable_consumer_fixture as fixture};
+    use hawk_scope::core::{Library, names::Discovery};
+    use serde_json::{Value, json};
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path().join("library")).unwrap();
+    let names = fixture::setup(&library, dir.path());
+    let run = |args: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
+            .arg("--library")
+            .arg(&library.root)
+            .args(args)
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{args:?}: {value}");
+        value
+    };
+    let discovered = run(&["names", "discover", "--robot", &names.robots[0].entity_id]);
+    let discovered: Discovery = serde_json::from_value(discovered["data"].clone()).unwrap();
+    fixture::inspect(&discovered);
+    assert_eq!(fixture::examples(&names), fixture::examples(&discovered));
+    let mut executions = Vec::new();
+    for (sql, expected) in fixture::examples(&discovered)
+        .iter()
+        .zip(fixture::expected())
+    {
+        let result = run(&["query", "--sql", sql]);
+        assert_eq!(result["data"]["rows"], expected, "{sql}");
+        executions.push((
+            sql.clone(),
+            result["data"]["run_id"].as_str().unwrap().to_owned(),
+        ));
+    }
+    let raw = names
+        .fields
+        .iter()
+        .find(|f| f.preferred == "old_speed")
+        .unwrap();
+    let old = format!(
+        "SELECT _hs_source_time_us, f_{} FROM raw.robot_{} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
+        raw.entity_id,
+        names.robots[0].entity_id,
+        raw.source_id.as_ref().unwrap()
+    );
+    let result = run(&["query", "--sql", &old]);
+    assert_eq!(result["data"]["rows"], json!([["10", "10"], ["20", null]]));
+    executions.push((old, result["data"]["run_id"].as_str().unwrap().to_owned()));
+    // A current input change cannot rewrite old SQL or silently rerun it.
+    library
+        .update_practice(
+            &names.robots[0].entity_id,
+            &names.sessions[0].entity_id,
+            "Renamed label",
+            &[],
+            &base::control(),
+        )
+        .unwrap();
+    for (index, (sql, id)) in executions.iter().enumerate() {
+        let before = run(&["history", "get", "--id", id]);
+        assert_eq!(before["data"]["sql"], *sql);
+        let export = dir.path().join(format!("query-{index}.sql"));
+        run(&[
+            "history",
+            "export-sql",
+            "--id",
+            id,
+            "--output",
+            export.to_str().unwrap(),
+        ]);
+        assert_eq!(std::fs::read_to_string(&export).unwrap(), *sql);
+        let rerun = run(&["history", "rerun", "--id", id]);
+        let new_id = rerun["data"]["run_id"].as_str().unwrap();
+        assert_ne!(new_id, id);
+        assert_eq!(
+            run(&["history", "get", "--id", new_id])["data"]["source_history_id"],
+            *id
+        );
+        assert_eq!(run(&["history", "get", "--id", id]), before);
+        assert_ne!(rerun["data"]["snapshot_id"], before["data"]["snapshot_id"]);
+    }
+    // A new ordinary process executes the packaged companion; no Hawk Scope process/connection is held.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let native_script = dir.path().join("packaged-read-native.py");
+    std::fs::copy(
+        root.join("skills/hawk-scope/scripts/read_native.py"),
+        &native_script,
+    )
+    .unwrap();
+    for (index, (sql, expected)) in fixture::examples(&names)
+        .iter()
+        .zip(fixture::expected())
+        .enumerate()
+    {
+        let path = dir.path().join(format!("native-{index}.sql"));
+        std::fs::write(&path, sql).unwrap();
+        let output = Command::new("python")
+            .arg(&native_script)
+            .arg("--library")
+            .arg(&library.root)
+            .arg("--runtime")
+            .arg(root.join("runtime/windows_amd64"))
+            .arg("--file")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let native: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(native["result"]["rows"], expected);
+        let identities = native["discovery"]["identities"]["rows"]
+            .as_array()
+            .unwrap();
+        let expected_identities = names
+            .robots
+            .iter()
+            .chain(&names.sessions)
+            .chain(&names.sources)
+            .chain(&names.fields)
+            .flat_map(|binding| {
+                binding.aliases.iter().map(|alias| {
+                    json!([
+                        binding.kind,
+                        binding.scope,
+                        binding.entity_id,
+                        binding.key,
+                        binding.preferred,
+                        alias
+                    ])
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(identities.len(), expected_identities.len());
+        for identity in expected_identities {
+            assert!(identities.contains(&identity), "{identity}");
+        }
+        let columns = native["discovery"]["columns"]["rows"].as_array().unwrap();
+        for field in &names.fields {
+            assert!(
+                columns.iter().any(|row| row[2] == field.preferred
+                    && row[7] == field.entity_id
+                    && row[9] == *field.source_id.as_ref().unwrap()),
+                "{}",
+                field.preferred
+            );
+        }
+    }
+}

@@ -189,3 +189,12 @@ Epic 5 by user decision on 2026-11-15. It remains required before that release
 handoff completes. Prepare new disposable libraries against the final packages;
 retain earlier automated and agent-operated evidence without treating it as a
 human acceptance pass.
+
+
+Readable workflows use `scripts/run_query.py names discover --robot ID` and the
+published raw/session/comparison/rename examples. Both install layouts contain the
+same helper and [query contract](../skills/hawk-scope/query-contract.md). Duplicate
+labels require inspecting candidates and exact keys. Deterministic helper fixtures
+are development evidence, not model conversations or installed human acceptance.
+The package also includes [native read-only instructions](../skills/hawk-scope/direct-client.md)
+for explicitly requested direct clients, with separate runtime and execution duties.

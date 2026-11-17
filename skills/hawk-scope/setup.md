@@ -48,3 +48,8 @@ For SQL use `query --file C:\work\trial\question.sql --max-rows 1000
 Evidence receives a new UUID file per attempt; retain its path with the answer.
 The CLI remains the authority for SQL validation. The helpers never launch the desktop, retry automatically, or modify configuration. Requested imports use run_import.py with explicit placement. History inspection and explicit reruns use run_history.py. Runtime overrides inherited
 from `HAWK_SCOPE_RUNTIME` are removed so the selected package supplies the runtime.
+
+Readable discovery: append `names discover --robot ID` to the bounded helper.
+Use its exact four-task examples as described in query-contract.md. For explicitly
+requested native read-only analysis, [direct-client.md](direct-client.md) gives
+the separate offline runtime recipe; native execution has its own limits/history.

@@ -421,6 +421,111 @@ pub struct Discovery {
     pub analytical_relations: Vec<AnalyticalRelation>,
     pub analytical_semantics: String,
 }
+impl Discovery {
+    pub(crate) fn comparison_for_field(
+        &self,
+        field_id: &str,
+        binding: &AnalyticalBinding,
+    ) -> Option<String> {
+        if !binding.field_ids.iter().any(|id| id == field_id) {
+            return None;
+        }
+        let field = self.fields.iter().find(|f| f.entity_id == field_id)?;
+        let selected = self
+            .sessions
+            .iter()
+            .find(|s| Some(&s.entity_id) == field.session_id.as_ref())?;
+        let other = self
+            .fields
+            .iter()
+            .filter(|f| binding.field_ids.contains(&f.entity_id))
+            .filter_map(|f| {
+                self.sessions
+                    .iter()
+                    .find(|s| Some(&s.entity_id) == f.session_id.as_ref())
+            })
+            .filter(|s| s.entity_id != selected.entity_id)
+            .map(|s| s.key.as_str())
+            .min();
+        let mut keys = vec![selected.key.as_str()];
+        keys.extend(other);
+        keys.sort_unstable();
+        Some(comparison_sql(
+            &binding.relation,
+            &binding.column,
+            &binding.logical_type,
+            &keys,
+        ))
+    }
+    pub fn analytical_sample_sql(
+        &self,
+        field_id: &str,
+        binding: &AnalyticalBinding,
+    ) -> Option<String> {
+        if !binding.field_ids.iter().any(|id| id == field_id) {
+            return None;
+        }
+        let field = self.fields.iter().find(|f| f.entity_id == field_id)?;
+        let session = self
+            .sessions
+            .iter()
+            .find(|s| Some(&s.entity_id) == field.session_id.as_ref())?;
+        let source = self
+            .sources
+            .iter()
+            .find(|s| Some(&s.entity_id) == field.source_id.as_ref())?;
+        Some(format!(
+            "SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY source_sequence LIMIT 1000",
+            quote_identifier(&binding.column),
+            binding.relation,
+            literal(&session.key),
+            literal(&source.key)
+        ))
+    }
+    /// Prepare an exact session from this discovery snapshot, never from a label.
+    pub fn session_sql(&self, session_id: &str, analytical: bool) -> Option<String> {
+        let session = self.sessions.iter().find(|s| s.entity_id == session_id)?;
+        let robot = self
+            .robots
+            .iter()
+            .find(|r| r.entity_id == session.robot_id)?;
+        let mut columns = vec![
+            "robot_key".to_owned(),
+            "session_key".into(),
+            "source_key".into(),
+        ];
+        if analytical {
+            columns.push("session_time_us".into());
+        }
+        columns.extend(["source_time_us".into(), "source_sequence".into()]);
+        if analytical {
+            columns.extend(
+                self.analytical
+                    .iter()
+                    .filter(|b| b.robot_id == robot.entity_id)
+                    .map(|b| quote_identifier(&b.column)),
+            );
+        } else {
+            columns.extend(
+                self.fields
+                    .iter()
+                    .filter(|b| b.robot_id == robot.entity_id)
+                    .map(|b| quote_identifier(&b.preferred)),
+            );
+        }
+        Some(format!(
+            "SELECT {} FROM {}.{} WHERE session_key={} ORDER BY source_key, source_sequence LIMIT 1000",
+            columns.join(", "),
+            if analytical {
+                "signals"
+            } else {
+                "observations"
+            },
+            quote_identifier(&robot.preferred),
+            literal(&session.key)
+        ))
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalyticalRelation {
     pub robot_id: String,
@@ -462,6 +567,28 @@ pub struct AnalyticalBinding {
     pub rename_example: String,
 }
 
+fn comparison_sql(relation: &str, column: &str, logical_type: &str, sessions: &[&str]) -> String {
+    let keys = sessions
+        .iter()
+        .map(|key| literal(key))
+        .collect::<Vec<_>>()
+        .join(",");
+    let predicate = if keys.is_empty() {
+        "false".into()
+    } else {
+        format!("session_key IN ({keys})")
+    };
+    let aggregate = if matches!(logical_type, "BIGINT" | "DOUBLE" | "FLOAT" | "INTEGER") {
+        "avg"
+    } else {
+        "count"
+    };
+    let quoted = quote_identifier(column);
+    format!(
+        "SELECT robot_key, session_key, {aggregate}({quoted}) AS sample_row_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
+    )
+}
+
 /// Used by both native registration and discovery; names always bind directly.
 pub(crate) fn analytical_bindings(
     conn: &Connection,
@@ -491,17 +618,6 @@ pub(crate) fn analytical_bindings(
         let names: Vec<_> = names.iter().map(|n| analytical_name(n, mapped)).collect();
         let column = names[0].clone();
         let quoted = quote_identifier(&column);
-        let keys = sessions
-            .iter()
-            .take(2)
-            .map(|s| literal(s))
-            .collect::<Vec<_>>()
-            .join(",");
-        let predicate = if keys.is_empty() {
-            "false".into()
-        } else {
-            format!("session_key IN ({keys})")
-        };
         let session_predicate = sessions
             .first()
             .map(|s| format!("session_key={}", literal(s)))
@@ -517,24 +633,25 @@ pub(crate) fn analytical_bindings(
             format!("session_key IN ({all_keys})")
         };
         let logical_type = import::sql_type(&declared).to_owned();
-        // AVG is defined only for numeric scalar payloads.
-        let aggregate = if matches!(
-            logical_type.as_str(),
-            "BIGINT" | "DOUBLE" | "FLOAT" | "INTEGER"
-        ) {
-            "avg"
-        } else {
-            "count"
-        };
+        let comparison_example = comparison_sql(
+            &relation,
+            &column,
+            &logical_type,
+            &sessions
+                .iter()
+                .take(2)
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>(),
+        );
         result.push(AnalyticalBinding {
             robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(), source_column,
             alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),SUFFIXES[1..].iter().map(|s|format!("{n}{s}")).collect())).collect(),
             aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
             origin_columns: SUFFIXES[1..].iter().map(|s|format!("{column}{s}")).collect(),
             relation: relation.clone(),
-            session_example: format!("SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_sequence"),
-            rename_example: format!("SELECT robot_key, session_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_sequence"),
-            comparison_example: format!("SELECT robot_key, session_key, {aggregate}({quoted}) AS sample_row_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key"),
+            session_example: format!("SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_sequence LIMIT 1000"),
+            rename_example: format!("SELECT robot_key, session_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_sequence LIMIT 1000"),
+            comparison_example,
         });
     };
     for row in conn.prepare("SELECT f.id,f.column_name,f.declared_type,b.preferred FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_bindings b ON b.kind='field' AND b.entity_id=f.id WHERE f.robot_id=? ORDER BY o.ordinal")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))? {
@@ -761,10 +878,11 @@ impl query::Snapshot {
                     literal(&source.key)
                 );
                 field.raw_example = Some(format!(
-                    "{prefix} AND {} IS NOT NULL ORDER BY source_sequence",
+                    "{prefix} AND {} IS NOT NULL ORDER BY source_sequence LIMIT 1000",
                     quote_identifier(&field.preferred)
                 ));
-                field.full_history_example = Some(format!("{prefix} ORDER BY source_sequence"));
+                field.full_history_example =
+                    Some(format!("{prefix} ORDER BY source_sequence LIMIT 1000"));
             }
             for rb in &result.robots {
                 result.analytical_relations.push(AnalyticalRelation {

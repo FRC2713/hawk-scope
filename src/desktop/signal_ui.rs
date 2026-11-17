@@ -7,6 +7,55 @@ impl Desktop {
             .iter()
             .find(|s| s.field_ids.contains(&field.id))
             .cloned();
+        let examples = self
+            .catalog
+            .names
+            .as_ref()
+            .map(|names| {
+                names
+                    .analytical
+                    .iter()
+                    .filter(|b| {
+                        b.field_ids.contains(&field.id)
+                            && b.signal_id.as_deref() == signal.as_ref().map(|s| s.id.as_str())
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for binding in examples {
+            let Some(samples) = self
+                .catalog
+                .names
+                .as_ref()
+                .and_then(|n| n.analytical_sample_sql(&field.id, &binding))
+            else {
+                continue;
+            };
+            let Some(comparison) = self
+                .catalog
+                .names
+                .as_ref()
+                .and_then(|n| n.comparison_for_field(&field.id, &binding))
+            else {
+                continue;
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(&binding.column);
+                for (label, sql) in [
+                    ("Analytical samples", &samples),
+                    ("Compare sessions", &comparison),
+                    ("Query field renames", &binding.rename_example),
+                ] {
+                    let response =
+                        ui.add_enabled(self.query.job.is_none(), egui::Button::new(label));
+                    if response.clicked() {
+                        self.dialog_return_focus = Some(response.id);
+                        self.use_sql(sql.clone());
+                    }
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             if let Some(signal) = &signal {
                 ui.label(format!(

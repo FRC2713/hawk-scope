@@ -165,6 +165,9 @@ fn query_toolbar(ui: &mut egui::Ui, query: &mut Query, library: &Library, allow_
                 }));
             }
         }
+        if ui.button("Copy SQL").clicked() {
+            ui.ctx().copy_text(query.sql.clone());
+        }
         if ui.button("History").clicked() {
             query.history_visible = true;
         }

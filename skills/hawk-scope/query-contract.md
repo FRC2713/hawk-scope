@@ -2,50 +2,50 @@
 
 ## Relations and scoped recovery
 
-`schema` returns each field's raw `relation`, `analytical_relation`, `column_name`
-and exact origin-column names. The relations do not expose identical metadata:
+Use `names discover --robot ID` through `scripts/run_query.py`. One response
+publishes exact raw `relation`, `preferred` column, immutable session/source keys,
+original paths, types, aliases, and analytical bindings for one snapshot. Never
+construct query names from display labels. List every matching candidate with
+robot/season/session/source context before selecting an exact binding; duplicate
+labels are not identities. A label predicate matches all equal labels.
 
-| Columns | Raw | Analytical |
-| --- | --- | --- |
-| `_hs_robot_id`, `_hs_session_id`, `_hs_recording_id`, `_hs_source_id`, `_hs_source_sequence`, `_hs_source_time_us` | Yes | Yes |
-| Field value columns | New observations; otherwise null | Interpreted values, including carry |
-| `_hs_segment_id`, `_hs_session_time_us`, `_hs_offset_us`, `_hs_alignment_method`, `_hs_uncertainty_us`, `_hs_residual_us` | No | Yes |
-| Per-field origin columns returned by schema | No | Yes |
+Use the response's executable examples for these four tasks:
 
-For raw versus interpreted values at the same observation, join on the shared
-robot/session/recording/source/sequence keys. Source sequence remains unique within
-its source across clock resets; do not join raw on segment or timestamp alone.
-Take segment, alignment and value origins from the analytical side.
+| Task | Published SQL |
+| --- | --- |
+| Inspect one field's non-null raw samples | `fields[].raw_example` |
+| Inspect the full raw observation history, including nulls | `fields[].full_history_example` |
+| Select one session's analytical samples | `analytical[].session_example` |
+| Compare two sessions | `analytical[].comparison_example` |
+| Query across a field rename | mapped `analytical[].rename_example` |
 
-Example template: replace the angle-bracket tokens using discovery, quote each
-relation/field identifier, and escape identity literals. `<value_column>` and
-`<origin_sequence_column>` are the exact names from schema, not display labels.
-Extend the projection with the other discovered origin columns needed by the answer.
+Examples include LIMIT 1000. They show at most 1,000 rows; do not describe a bounded
+raw-history example as the entire source history.
 
-```sql
-SELECT a._hs_robot_id, a._hs_session_id, a._hs_recording_id, a._hs_source_id,
-       a._hs_source_sequence, a._hs_source_time_us, a._hs_segment_id,
-       r."<value_column>" AS raw_value, a."<value_column>" AS interpreted_value,
-       a."<origin_sequence_column>" AS origin_sequence
-FROM "memory"."raw"."robot_<robot_id>" AS r
-JOIN "memory"."analytical"."robot_<robot_id>" AS a
-  ON r._hs_robot_id = a._hs_robot_id
- AND r._hs_session_id = a._hs_session_id
- AND r._hs_recording_id = a._hs_recording_id
- AND r._hs_source_id = a._hs_source_id
- AND r._hs_source_sequence = a._hs_source_sequence
-WHERE a._hs_robot_id = '<robot_id>'
-  AND a._hs_session_id = '<session_id>'
-  AND a._hs_source_id = '<source_id>'
-ORDER BY a._hs_source_sequence;
-```
+Inspect the keys in each example before execution: examples choose published
+sessions, not necessarily the sessions the user requested. Select exact keys from
+discovery when adapting scope. Comparisons use sample-row averages for numeric
+values, not time-weighted means; nonnumeric examples count non-null samples.
+Only an explicit mapping establishes equivalence across field names.
 
-On an unknown-column error, first recheck schema and this relation distinction.
-If a column probe is still needed, use `SELECT *` on the discovered relation with
-the same robot/session/source predicates and `AND 1=0` to obtain column descriptors
-without observations. Never use an unscoped `SELECT * ... LIMIT 1` as a schema probe.
-Keep the failed attempt and describe the correction; do not claim every attempt
-was scoped unless its executed SQL proves that.
+Ordinary SQL uses `observations.<published relation>` or `signals.<published relation>`
+and explicit readable columns, `session_key` and (for exact raw fields) `source_key`.
+Preserve the emitted projection, order and LIMIT. Quote identifiers by doubling
+embedded double quotes and literals by doubling apostrophes. Never use IDs,
+`robot_<hex>`, `f_<id>`, catalog joins or `SELECT *` as ordinary templates.
+
+Raw metadata includes `robot_key`, `robot_name`, `session_key`, `session_name`,
+`source_key`, `source_time_us` and `source_sequence`. Analytical metadata also
+includes `session_time_us`. Raw values are sparse observations; analytical values
+may carry. For per-value attribution use the exact `origin_columns` from discovery.
+Advanced continuity/alignment details remain in the discovered durable analytical
+relation; `schema` supplies its exact names. Join raw and analytical rows on the
+robot/session/source/sequence identity, never timestamp alone.
+
+On an unknown relation or column error refresh `names discover` and inspect the
+exact candidate again. Do not silently substitute a different field, broaden the
+scope or rerun. Retain the failed attempt. Discovery and execution may be separate
+snapshots; a changed mapping can intentionally retire a binding.
 
 ## Values and outcomes
 

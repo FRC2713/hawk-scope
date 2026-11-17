@@ -29,7 +29,7 @@ Choose the requested action before following the analysis steps below:
 1. Verify a working Python 3.11+ interpreter as described in setup.md, then confirm
    the supplied executable and existing library. If either is missing,
    stop with the setup action needed. Never guess a library location. Import only when explicitly requested, following [import-contract.md](import-contract.md).
-2. Use the helper for `runtime`, `catalog robots`, then robot-scoped `catalog
+2. Use the helper for `runtime`, `catalog robots`, `names discover --robot ID`, then robot-scoped `catalog
    sessions`, `recordings`, `sources`, `fields`, `signal_names`, `alignments`,
    `source_provenance` and `schema`. Retain the responses. Resolve the requested
    names to unique identities and exact fields/types/relations. Missing or ambiguous
@@ -42,7 +42,7 @@ Choose the requested action before following the analysis steps below:
    Select attribution, time, continuity, alignment/uncertainty and actual per-field
    origins alongside values. For aggregates, retain the contributing context in
    accompanying evidence. Execute bounded queries through the helper only.
-   Use the raw/analytical column distinction and join example in query-contract.md.
+   Use the four published readable examples and raw/analytical distinction in query-contract.md.
    Keep the same scope during error recovery and schema probes; a row LIMIT does
    not replace robot/session/source predicates.
 5. Check the actual outcome before using rows. Explain with readable names first,
@@ -63,6 +63,5 @@ Choose the requested action before following the analysis steps below:
 Match questions require `search TEXT --robot ID` and discovered event/match metadata, then explicit session/source predicates. Labels are not identities or shared clocks. For robot comparisons discover available sessions/signals and state unsupported timing or incompatible signals. Changed labels/values must come from discovery, never a fixed answer template.
 
 Use only explicit headless discovery/query commands and the requested import,
-history and knowledge operations in their contracts. No direct SQLite, DuckDB or
-Parquet access, other catalog writes, extension loading, mapping/alignment edits or maintenance. Evidence files may be written outside the library. Do not alter global
+history and knowledge operations in their contracts. For an explicitly requested native read-only client, follow [direct-client.md](direct-client.md). Ordinary agent analysis uses the bounded CLI helper. No other catalog writes, mapping/alignment edits or maintenance. Evidence files may be written outside the library. Do not alter global
 agent configuration. Do not retry cancellation automatically or bypass limits.

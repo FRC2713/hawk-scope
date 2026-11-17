@@ -40,6 +40,17 @@ class AgentSkills(unittest.TestCase):
         return runner.parser().parse_args(['--cli', str(self.cli), '--library', str(self.library),
             '--evidence', str(self.root / 'evidence'), *(extra or ['query', '--sql', 'SELECT 1'])])
 
+    def test_readable_consumer_discovery_routes_without_guessing(self):
+        response = {'api_version': 1, 'ok': True, 'data': {'sessions': [
+            {'label': 'Duplicate', 'key': 'first'}, {'label': 'Duplicate', 'key': 'second'}]}}
+        with patch.object(runner.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(response), '')) as launch:
+            record, path = runner.run(self.options(['names', 'discover', '--robot', 'exact-id']))
+        self.assertEqual(launch.call_args.args[0][-4:], ['names', 'discover', '--robot', 'exact-id'])
+        self.assertEqual(record['response'], response)
+        self.assertEqual(record['outcome'], 'complete')
+        self.assertIsNone(record['sql'])
+        self.assertEqual(json.loads(path.read_text())['response'], response)
+
     def test_missing_setup_does_not_launch_or_create_library(self):
         for missing in ('cli', 'library'):
             args = self.options()
@@ -113,7 +124,8 @@ class AgentSkills(unittest.TestCase):
             'hawk-scope/report-contract.md', 'hawk-scope/scripts/write_report.py',
             'hawk-scope/knowledge-contract.md', 'hawk-scope/scripts/run_knowledge.py',
             'hawk-scope/import-contract.md', 'hawk-scope/scripts/run_import.py',
-            'hawk-scope/history-contract.md', 'hawk-scope/scripts/run_history.py'})
+            'hawk-scope/history-contract.md', 'hawk-scope/scripts/run_history.py',
+            'hawk-scope/direct-client.md', 'hawk-scope/scripts/read_native.py'})
         for name, digest in manifest['files'].items():
             self.assertEqual(packager.digest(output / name), digest)
             if Path(name).suffix in ('.md', '.py'):

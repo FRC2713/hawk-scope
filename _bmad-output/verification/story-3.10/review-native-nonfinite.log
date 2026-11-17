@@ -1,0 +1,6 @@
+test_readable_consumer_native_nonfinite_scalar_nested_and_packaged_execution (tests.test_readable_consumers.ReadableConsumers.test_readable_consumer_native_nonfinite_scalar_nested_and_packaged_execution) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 5.132s
+
+OK

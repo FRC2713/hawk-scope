@@ -1,0 +1,6 @@
+test_readable_consumer_both_installed_helpers_execute_published_tasks (tests.test_readable_consumers.ReadableConsumers.test_readable_consumer_both_installed_helpers_execute_published_tasks) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 79.063s
+
+OK

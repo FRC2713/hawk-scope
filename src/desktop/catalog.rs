@@ -150,13 +150,20 @@ impl Desktop {
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(session.title());
-                        let response = ui.add_enabled(
-                            self.query.job.is_none(),
-                            egui::Button::new("Use session in SQL"),
-                        );
-                        if response.clicked() {
-                            self.dialog_return_focus = Some(response.id);
-                            self.use_sql(model::session_sql(&session));
+                        for (label, analytical) in
+                            [("Raw samples", false), ("Analytical samples", true)]
+                        {
+                            let response = ui.add_enabled(
+                                self.query.job.is_none() && self.catalog.names.is_some(),
+                                egui::Button::new(label),
+                            );
+                            if response.clicked()
+                                && let Some(sql) =
+                                    model::session_sql(&self.catalog, &session, analytical)
+                            {
+                                self.dialog_return_focus = Some(response.id);
+                                self.use_sql(sql);
+                            }
                         }
                     });
                     ui.label(format!(
@@ -476,7 +483,7 @@ impl Desktop {
             });
     }
 
-    fn fields(&mut self, ui: &mut egui::Ui, session: &model::Session) {
+    pub(super) fn fields(&mut self, ui: &mut egui::Ui, session: &model::Session) {
         ui.horizontal_wrapped(|ui| {
             ui.strong("Fields");
             let old_scope = self.all_robot_fields;
@@ -608,11 +615,14 @@ impl Desktop {
                 if let Some(unit) = field.unit() {
                     ui.label(format!("Unit: {unit}"));
                 }
-                let response =
-                    ui.add_enabled(self.query.job.is_none(), egui::Button::new("Use in SQL"));
+                let sql = model::field_sql(&self.catalog, field);
+                let response = ui.add_enabled(
+                    self.query.job.is_none() && sql.is_some(),
+                    egui::Button::new("Raw samples"),
+                );
                 if response.clicked() {
                     self.dialog_return_focus = Some(response.id);
-                    self.use_sql(model::field_sql(field));
+                    self.use_sql(sql.unwrap());
                 }
             });
             if let Some(source) = self
@@ -633,6 +643,33 @@ impl Desktop {
             egui::CollapsingHeader::new("Technical details")
                 .id_salt(field.key())
                 .show(ui, |ui| {
+                    if let Some(binding) = self
+                        .catalog
+                        .names
+                        .as_ref()
+                        .and_then(|n| n.fields.iter().find(|b| b.entity_id == field.id))
+                    {
+                        copy_value(
+                            ui,
+                            "Readable relation",
+                            binding.relation.as_deref().unwrap_or("Unavailable"),
+                        );
+                        copy_value(ui, "Readable column", &binding.preferred);
+                    }
+                    if let Some(names) = &self.catalog.names {
+                        if let Some(source) =
+                            names.sources.iter().find(|s| s.entity_id == field.source)
+                        {
+                            copy_value(ui, "Source key", &source.key);
+                            if let Some(session) = names
+                                .sessions
+                                .iter()
+                                .find(|s| Some(&s.entity_id) == source.session_id.as_ref())
+                            {
+                                copy_value(ui, "Session key", &session.key);
+                            }
+                        }
+                    }
                     copy_value(ui, "Raw relation", &field.raw_relation);
                     copy_value(ui, "Analytical relation", &field.analytical_relation);
                     copy_value(ui, "SQL column", &field.column);

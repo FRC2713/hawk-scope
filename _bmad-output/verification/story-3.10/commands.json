@@ -1,0 +1,145 @@
+{
+  "baseline_revision": "34f9933d9ecd983629affebc98b7b138ccaa6c73",
+  "source_manifest": "source-final.json",
+  "inputs_sha256": "bfb07b4be7ce9e27c0723fa80b2a56e4233abd78e7b2976b3de535748678bdf7",
+  "environment": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.14.2 (tags/v3.14.2:df79316, Dec  5 2025, 17:18:21) [MSC v.1944 64 bit (AMD64)]",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: x86_64-pc-windows-msvc\nrelease: 1.96.0\nLLVM version: 22.1.2\n"
+  },
+  "cargo_coordination": "One implementation coordinator; Cargo invocations sequential, no executable rebuilt while in use by helpers. All tests use disposable libraries.",
+  "commands": [
+    {
+      "command": "cargo test --locked --lib readable_consumer -- --test-threads=1 --nocapture",
+      "executed_tests": 2,
+      "result": "passed",
+      "log": "desktop-final.log",
+      "notes": "default features; rendered draft/copy and held query acceptance"
+    },
+    {
+      "command": "cargo test --locked --lib failed_and_cancelled_reruns_keep_previous_result_provenance -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "previous-result.log",
+      "notes": "default features; isolated result-state regression"
+    },
+    {
+      "command": "cargo test --locked --lib states_do_not_render_failure_as_empty_success -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "result-states.log",
+      "notes": "default features; error/empty/previous result rendering"
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test readable_consumers readable_consumer -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "concurrent-first.log",
+      "notes": "no default features; independent CLI writer processes; source-final test/core inputs unchanged"
+    },
+    {
+      "command": "python -m unittest tests.test_agent_skills tests.test_reports.Reports.test_exact_embedding_positions_and_offline_assets tests.test_reports.Reports.test_collision_concurrency_and_old_hash tests.test_agent_journeys -v",
+      "executed_tests": 25,
+      "result": "passed",
+      "log": "python-unit-final.log",
+      "notes": "Python 3.14.2; helper/package/outcome and exact report/no-overwrite fixtures"
+    },
+    {
+      "command": "python -m unittest tests.test_readable_consumers -v",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "python-installed.log",
+      "notes": "Python 3.14.2; target/debug/hawk-scope.exe built by prior no-default-features CLI test; .agents and .claude installs in disposable directory. Reused after documentation-only LIMIT clarification; helper, fixture, core and runtime unchanged."
+    },
+    {
+      "command": "cargo test --locked --no-default-features --test cli readable_consumer -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "cli-final.log",
+      "notes": "No default features; native test launches the copied packaged companion in four fresh Python processes with no app connection held; exact history/current rerun and complete native discovery identity parity."
+    },
+    {
+      "command": "cargo test --locked --lib readable_consumer_rendered_drafts_copy_and_oracle -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "desktop-click-final.log",
+      "source_manifest": "source-click-final.json",
+      "inputs_sha256": "1139e87251b49997d7cddc6ca147a0f2d84f86d13569d9d02246da8b86675569",
+      "notes": "Focused rerun after deferring session projection allocation until explicit click. Other checks reuse unchanged relevant source inputs."
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed",
+      "exit_code": 0,
+      "log": "fmt-check.log",
+      "source_manifest": "source-click-final.json"
+    },
+    {
+      "command": "git diff HEAD --check",
+      "result": "passed",
+      "exit_code": 0,
+      "log": "diff-check.log",
+      "source_manifest": "source-click-final.json"
+    },
+    {
+      "command": "cargo test --locked --lib readable_consumer_rendered_comparison_keeps_third_selected_session -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "review-comparison.log",
+      "source_manifest": "source-review-fixes.json",
+      "inputs_sha256": "9a24a9c5bfbb3b181ae4c9136fcef336a9f5c8a51cbd4262d3c21600a0dec540",
+      "notes": "Default features; actual rendered Compare sessions and Run actions, three sessions, exact pair and quoted mapped signal, independent expected averages."
+    },
+    {
+      "command": "cargo test --locked --lib readable_consumer_rendered_drafts_copy_and_oracle -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "review-two-session.log",
+      "source_manifest": "source-review-fixes.json",
+      "inputs_sha256": "9a24a9c5bfbb3b181ae4c9136fcef336a9f5c8a51cbd4262d3c21600a0dec540",
+      "notes": "Default features; unchanged two-session comparison SQL assertions and all four generated-example oracles plus rendered draft/copy checks."
+    },
+    {
+      "command": "cargo test --locked --lib session_fields_keep_exact_source_bindings_and_sql_is_explicit -- --test-threads=1 --nocapture",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "review-exact-source.log",
+      "source_manifest": "source-review-fixes.json",
+      "inputs_sha256": "9a24a9c5bfbb3b181ae4c9136fcef336a9f5c8a51cbd4262d3c21600a0dec540",
+      "notes": "Default features; previously omitted modified test, exact field-source selection and refusal without discovery."
+    },
+    {
+      "command": "python -m unittest tests.test_readable_consumers.ReadableConsumers.test_readable_consumer_native_nonfinite_scalar_nested_and_packaged_execution -v",
+      "executed_tests": 1,
+      "result": "passed",
+      "log": "review-native-nonfinite.log",
+      "source_manifest": "source-review-fixes.json",
+      "inputs_sha256": "9a24a9c5bfbb3b181ae4c9136fcef336a9f5c8a51cbd4262d3c21600a0dec540",
+      "notes": "Python 3.14.2; recursive scalar/list/tuple/dict encoding and fresh packaged native caller; strict JSON parser rejects bare nonfinite tokens. Existing debug CLI only initializes an empty disposable library; its binary hash is recorded in source-review-fixes.json."
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed",
+      "exit_code": 0,
+      "source_manifest": "source-review-fixes.json",
+      "notes": "Review-fix run returned no stdout/stderr and exit 0; parent performs final staged-log normalization and fmt/diff gate."
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed",
+      "exit_code": 0,
+      "log": "fmt-check.log",
+      "source_manifest": "source-review-fixes.json",
+      "notes": "Final parent gate after review patches."
+    },
+    {
+      "command": "git diff HEAD --check",
+      "result": "passed",
+      "exit_code": 0,
+      "log": "final-diff-check.log",
+      "source_manifest": "source-review-fixes.json",
+      "notes": "Final parent gate after trailing blank log EOF normalization."
+    }
+  ],
+  "deferred": "No full regression or full crate suite. Installed human/actual both-model and Linux/macOS release acceptance deferred to epic-end Story 3.12."
+}

@@ -1,7 +1,7 @@
 # Direct raw and analytical SQL development contract
 
-This is a development-only interface for disposable new libraries. External support
-remains gated on Stories 3.15 and 3.16 (reader-safe maintenance, repair and archives).
+This is a development-only interface for disposable new libraries. Installed external-support acceptance remains gated on Story 3.12. Reader-safe
+maintenance, repair and archives are implemented under the limits below.
 Do not use this recipe with a user's existing library, run destructive maintenance,
 or replace a directory while external readers are attached. Raw and analytical definitions are published together by the writer.
 
@@ -57,7 +57,11 @@ BEGIN;
 SELECT schema_version FROM analysis.catalog.library; -- require exactly one row: 11
 SELECT * FROM analysis.discovery.contract;           -- require contract/generator 2
 SELECT * FROM analysis.discovery.columns;
-SELECT * FROM analysis.observations.robot_key;
+-- Replace these quoted names/keys with exact discovery bindings before execution.
+SELECT source_time_us, "published_field"
+FROM analysis.observations."published_robot"
+WHERE session_key='published_session_key' AND source_key='published_source_key'
+ORDER BY source_sequence LIMIT 1000;
 COMMIT;
 ```
 
@@ -144,8 +148,8 @@ Library reset is refused with `external_reader_safety` before creating a reset
 marker or deleting files, including incompatible and interrupted libraries. Use a
 new library directory and import original logs. Destructive offline maintenance
 requires all external clients to be closed and a supported offline procedure;
-there is no force flag or operator assertion that bypasses this guard. Upgrade,
-archive and repair procedures remain Story 3.16 work. Never delete library files
+there is no force flag or operator assertion that bypasses this guard. There is no upgrade command: unsupported versions are rejected. Supported repair
+and staged archive restore are described above. Never delete library files
 manually while clients may be using them.
 
 Native clients should use BEGIN/COMMIT for a consistent multi-query snapshot.
@@ -156,3 +160,12 @@ not an external-support rollout.
 Focused Windows verification commands, executed counts, source fingerprints and
 supporting logs are recorded in
 [`story-3.15` evidence](../_bmad-output/verification/story-3.15/commands.json).
+
+## Packaged executable companion
+
+The shared agent package includes [direct-client.md](../skills/hawk-scope/direct-client.md)
+and `scripts/read_native.py`. The companion validates the pinned Windows client,
+existing paths and supported versions, discovers durable SQL metadata, and executes
+an explicit read-only SQL file in the same transaction. It imports no Hawk Scope
+code and disables automatic extension installation/loading. Native execution does
+not create Hawk Scope history or inherit application limits/cancellation.

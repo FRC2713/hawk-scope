@@ -345,7 +345,7 @@ impl Snapshot {
             let bind_started = Instant::now();
             let prepared = self.conn.prepare(sql);
             crate::diagnostics::log("DEBUG", json!({"event":"query_bind", "elapsed_seconds":bind_started.elapsed().as_secs_f64(), "success":prepared.is_ok()}).to_string());
-            let mut stmt = prepared.map_err(|e| Error::new("invalid_sql", e))?;
+            let mut stmt = prepared.map_err(|e| Error::new("invalid_sql", format!("{e}\nIf a published relation or column changed, refresh discovery (names discover) and select the exact binding again.")))?;
             // duckdb-rs 1.20000.1: stream_arrow executes the statement with
             // duckdb_execute_prepared_streaming. Dropping its unconsumed handle
             // leaves the result on Statement; raw_query only creates Rows over

@@ -69,7 +69,7 @@ def check_package(path):
             'setup.md', 'import-contract.md', 'history-contract.md', 'knowledge-contract.md',
             'report-contract.md', 'scripts/run_query.py',
             'scripts/run_import.py', 'scripts/run_history.py', 'scripts/run_knowledge.py',
-            'scripts/write_report.py')}
+            'scripts/write_report.py', 'direct-client.md', 'scripts/read_native.py')}
     if not required <= set(files):
         raise ValueError(f'Package missing essential resources: {sorted(required - set(files))}')
     for name, expected in files.items():
@@ -175,20 +175,13 @@ def main():
         result = run(['query', '--sql', sql])
         assert result['rows'] == [r for r in oracle[row_key] if r[0] == 'A'], name
         assert [c['name'] for c in result['columns']] == oracle[column_key], name
-    # Execute the shipped guidance example, not a second hand-written equivalent.
-    contract = (skills / 'hawk-scope/query-contract.md').read_text(encoding='utf-8')
-    example = contract.split('```sql\n', 1)[1].split('```', 1)[0]
-    for key, value in {'robot_id': robot, 'session_id': recording['session_id'],
-                       'source_id': source_a, 'value_column': x['column_name'],
-                       'origin_sequence_column': x['origin_sequence_column']}.items():
-        example = example.replace('<' + key + '>', value)
-    joined = run(['query', '--sql', example])
-    raw_expected = [dict(zip(oracle['raw_columns'], row)) for row in oracle['raw_rows'] if row[0] == 'A']
-    interpreted_expected = [dict(zip(oracle['columns'], row)) for row in oracle['before_rows'] if row[0] == 'A']
-    assert joined['rows'] == [
-        [r['robot'], r['session'], r['recording'], r['source'], r['sequence'], r['time'],
-         a['segment'], r['speed'], a['speed'], a['origin_sequence']]
-        for r, a in zip(raw_expected, interpreted_expected)]
+    # Execute the published example consumed by the shipped guidance.
+    discovery = run(['names', 'discover', '--robot', robot])
+    binding = next(f for f in discovery['fields'] if f['entity_id'] == x['id'])
+    samples = run(['query', '--sql', binding['raw_example']])
+    assert samples['rows'] == [['10', '9007199254740993'], ['10', '42']]
+    history = run(['query', '--sql', binding['full_history_example']])
+    assert history['rows'] == [['10', '9007199254740993'], ['10', '42'], ['20', None]]
     for relation, analytical_side in [(x['relation'], False), (x['analytical_relation'], True)]:
         probe = run(['query', '--sql', 'SELECT * FROM ' + relation + where + ' AND 1=0'], 'empty')
         names = {c['name'] for c in probe['columns']}

@@ -1,0 +1,4 @@
+warning: in the working copy of 'src/core/names.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/desktop/catalog.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/desktop/model.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/cli.rs', LF will be replaced by CRLF the next time Git touches it
