@@ -82,6 +82,8 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 ## Notes
 
+- Decision: 2026-11-16 - Strengthen planned 3.14 to route desktop, CLI and external queries through the same durable raw/analytical definitions, remove redundant per-query semantic generation/registration and retain only thin legacy aliases/projections. Require shared-binding evidence, exact parity and starting-snapshot behavior across all three paths. This belongs to 3.14 rather than cleanup or later consumer templates; preserve publisher-side generation, existing semantics, lifecycle gates and all other story scopes/statuses. See external-ducklake-contract.md, Story 3.14: one durable view implementation.
+
 - Source conflict: 2026-11-16 - Existing readable SQL delivery registers views in memory per query; existing lifecycle locks cover cooperative application readers only. Neither meets new R8.
 - Decision: 2026-11-16 - Resolve R8 additively through external-ducklake-contract.md. Preserve 3.8 built/review and 3.9 in-progress scopes and plans. Schedule 3.13 raw fresh-client tracer/runtime gate, 3.14 analytical publication/update parity, 3.15 unregistered-reader safety and 3.16 upgrade/archive/repair, then 3.10 consumers, 3.11 cleanup and 3.12 installed acceptance. One shared-code lane; no new epic because this is one query/publication outcome. Architecture AD-6 and LC-9 still require safe retention; adopted companions remain intact for later architecture reconciliation. No external rollout precedes 3.15/3.16.
 
