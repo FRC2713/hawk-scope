@@ -1,0 +1,9 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 16.49s
+     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
+
+running 2 tests
+test core::recovery::tests::repair_owned_damage_conflicts_and_unsupported_versions ... ok
+test core::recovery::tests::supported_sources_rollback_retry_idempotence_and_archive4 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 253.26s

@@ -44,6 +44,10 @@ enum NamesCommand {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Upgrade an existing library and publish durable query views.
+    Upgrade,
+    /// Rebuild owned durable query views from authoritative metadata.
+    Repair,
     /// Prepare, discover or edit durable readable query names.
     Names {
         #[command(subcommand)]
@@ -606,6 +610,8 @@ fn dispatch(
         }
         let library = Library::open(library_path)?;
         match command {
+            Command::Upgrade => value(library.upgrade_publication(&control)?),
+            Command::Repair => value(library.repair_publication(&control)?),
             Command::Names { command } => match command {
                 NamesCommand::Prepare => {
                     library.prepare_names(&control)?;

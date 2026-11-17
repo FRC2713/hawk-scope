@@ -18,6 +18,7 @@ pub mod mappings;
 pub mod names;
 mod publication;
 pub mod query;
+pub mod recovery;
 pub mod storage;
 pub use storage::Library;
 pub type Result<T> = std::result::Result<T, Error>;

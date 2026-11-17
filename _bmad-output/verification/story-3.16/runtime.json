@@ -1,0 +1,49 @@
+{
+  "duckdb": [
+    [
+      "v2.0.0",
+      "d54cbbe3df",
+      "Cyanoptera"
+    ]
+  ],
+  "extensions": [
+    [
+      "core_functions",
+      "v2.0.0"
+    ],
+    [
+      "ducklake",
+      "417a9117f5"
+    ],
+    [
+      "icu",
+      "v2.0.0"
+    ],
+    [
+      "json",
+      "v2.0.0"
+    ],
+    [
+      "parquet",
+      "v2.0.0"
+    ],
+    [
+      "sqlite_scanner",
+      "e223dc0149"
+    ]
+  ],
+  "python_engine_path": "C:\\Users\\wtoth\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\_duckdb.pyd",
+  "python_engine_sha256": "d76f91a658596313787fc4e6cdfb8b6d1889f9ecc695f3e6d456db1b98f6ff15",
+  "package_manifest": {
+    "duckdb_version": "v2.0.0",
+    "duckdb_commit": "d54cbbe3df17e8e5ce68312f483b4155836112aa",
+    "sqlite_extension_commit": "e223dc01493414cef6d5960744f1e048d59fc592",
+    "sqlite_version": "3.54.1",
+    "sqlite_archive_sha256": "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9",
+    "platform": "windows_amd64",
+    "extensions": {
+      "ducklake.duckdb_extension": "7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf",
+      "sqlite_scanner.duckdb_extension": "21767701412cf4be828ddc8c2ae6c07f122024b4c31616d8ee79c19852748be9"
+    }
+  }
+}

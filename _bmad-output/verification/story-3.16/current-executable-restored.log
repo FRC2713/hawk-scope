@@ -1,0 +1,9 @@
+
+Algorithm : SHA256
+Hash      : B56F99924A8F3D94000BF436F4B258486DF521CE2B10EBA60D5BD2891381C570
+Path      : C:\Users\wtoth\Src\hawk-scope\target\debug\hawk-scope.exe
+
+
+
+  upgrade            Upgrade an existing library and publish durable query views
+  repair             Rebuild owned durable query views from authoritative metadata

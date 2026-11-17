@@ -1,0 +1,12 @@
+{
+  "revision": "515ce347ebad5f9193e95aeabb31b03ab8fd80ff",
+  "tracked_status": "",
+  "build_command": "cargo build --locked --no-default-features --bin hawk-scope --manifest-path C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f\\Cargo.toml --target-dir C:\\Users\\wtoth\\Src\\hawk-scope\\target",
+  "test_command": "python _bmad-output/verification/story-3.16/check-baseline-writer.py C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f/baseline-writer.exe C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f/current-writer.exe",
+  "inputs": {
+    "_bmad-output\\verification\\story-3.16\\check-baseline-writer.py": "157a7bf3e15d7989ee067710aa64233d85299a5001cc821ef58055893797f6c6",
+    "tests\\fixtures\\synthetic-two-double.hoot": "c7e19f5e2f27e152ef2fa113ff50522096d67ea4dc4f9e99ddc40f893794b2a9",
+    "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f\\baseline-writer.exe": "c0338796d476861d5126f43cc664d0373b9fde15c3406c1923852aef18c8c83b",
+    "C:\\Users\\wtoth\\AppData\\Local\\Temp\\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f\\current-writer.exe": "b56f99924a8f3d94000bf436f4b258486df521ce2b10eba60d5bd2891381c570"
+  }
+}

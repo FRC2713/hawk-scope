@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
 };
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +31,8 @@ struct Table {
 struct Manifest {
     format_version: u32,
     schema_version: i64,
+    #[serde(default)]
+    public_versions: Option<(u32, u32, u32)>,
     runtime: String,
     library_id: String,
     modified_sequence: i64,
@@ -169,10 +171,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if ![5, 6, 7, 8].contains(&result.1) {
+    if ![5, 6, 7, 8, 10, 11].contains(&result.1) {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schemas 5, 6, 7 and 8 are supported",
+            "Only library schemas 5-8, 10 and 11 are supported",
         ));
     }
     Ok(result)
@@ -490,6 +492,9 @@ impl Library {
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
         let (library_id, schema_version, modified_sequence) = identity(&conn)?;
+        if schema_version >= 10 {
+            super::recovery::check_public_versions(&conn)?;
+        }
         validate_telemetry(&conn, c)?;
         let stage = Stage::new(&destination)?;
         fs::create_dir(stage.0.join("tables"))?;
@@ -497,6 +502,7 @@ impl Library {
         let mut manifest = Manifest {
             format_version: FORMAT,
             schema_version,
+            public_versions: Some((1, 2, 2)),
             runtime: runtime(&conn)?,
             library_id,
             modified_sequence,
@@ -666,7 +672,15 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if manifest.format_version != FORMAT || ![5, 6, 7, 8].contains(&manifest.schema_version) {
+    let supported = match manifest.format_version {
+        4 => [5, 6, 7, 8].contains(&manifest.schema_version) && manifest.public_versions.is_none(),
+        5 => {
+            [5, 6, 7, 8, 10, 11].contains(&manifest.schema_version)
+                && manifest.public_versions == Some((1, 2, 2))
+        }
+        _ => false,
+    };
+    if !supported {
         return Err(Error::new(
             "incompatible_backup",
             "Unsupported archive or library schema version",
@@ -737,6 +751,17 @@ fn restore_inner(
         }
         let required = tables(&conn)?;
         for (schema, name) in &required {
+            if manifest.schema_version < 10
+                && schema == "catalog"
+                && [
+                    "raw_publications",
+                    "published_columns",
+                    "discovery_publication",
+                ]
+                .contains(&name.as_str())
+            {
+                continue;
+            }
             if manifest.schema_version < 8
                 && schema == "catalog"
                 && ["name_bindings", "name_aliases", "signal_name_reservations"]
@@ -780,6 +805,17 @@ fn restore_inner(
             }
         }
         conn.execute_batch("BEGIN")?;
+        for name in [
+            "contract",
+            "identities",
+            "columns",
+            "signal_fields",
+            "publications",
+            "sessions",
+            "sources",
+        ] {
+            conn.execute_batch(&format!("DROP VIEW discovery.{name}"))?;
+        }
         for (schema, name) in required {
             conn.execute_batch(&format!("DROP TABLE {}", relation(&schema, &name)))?;
         }
@@ -825,9 +861,21 @@ fn restore_inner(
             ));
         }
         validate_telemetry(&conn, c)?;
+        // Derived fingerprints and manifests are never proof of restored definitions.
+        if manifest.schema_version >= 10 {
+            let bad: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM 2 OR generator_version IS DISTINCT FROM 2", [], |r| r.get(0))?;
+            if bad != 0 {
+                return Err(invalid("Unsupported archived publication version"));
+            }
+            conn.execute_batch("DROP TABLE catalog.raw_publications; DROP TABLE catalog.published_columns; DROP TABLE catalog.discovery_publication")?;
+            super::publication::initialize_schema(&conn)?;
+            super::publication::rebuild_discovery(&conn)?;
+        }
+        super::recovery::reconstruct(&conn, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
     }
+    super::recovery::validate(&library.connect(true, c)?, c)?;
     // Upgrade only after validating the original archive in private staging.
     {
         let conn = library.connect(false, c)?;

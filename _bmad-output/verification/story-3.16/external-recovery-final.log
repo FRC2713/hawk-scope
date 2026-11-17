@@ -1,0 +1,25 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Refuse before touching locks, markers or library files: native readers are unregistered.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 26.43s
+     Running tests\external_recovery.rs (target\debug\deps\external_recovery-6e1ae4adf81780c3.exe)
+
+running 2 tests
+test all_supported_sources_recover_native_values_and_origins ... Native upgrade source metadata 5: exact raw, analytical and origins under two aliases
+Native upgrade source metadata 6: exact raw, analytical and origins under two aliases
+Native upgrade source metadata 7: exact raw, analytical and origins under two aliases
+Native upgrade source metadata 10: exact raw, analytical and origins under two aliases
+ok
+test native_upgrade_repair_archive_and_managed_regeneration ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 271.41s

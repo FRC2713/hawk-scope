@@ -5,13 +5,18 @@ remains gated on Stories 3.15 and 3.16 (reader-safe maintenance, upgrades and ar
 Do not use this recipe with a user's existing library, run destructive maintenance,
 or replace a directory while external readers are attached. Raw and analytical definitions are published together by the writer.
 
-New libraries use metadata schema **10**, public contract **2**, generator **2**.
-Raw-only Hawk Scope writers accept at most schema 9 and therefore reject these libraries.
-Existing schemas 5-9 are never silently upgraded. SQL queries and discovery require
-the complete schema-10 publication and fail with upgrade guidance on older libraries.
-Schema-9 libraries are rejected by this writer to prevent stale raw-only publications.
-Regeneration supports schema 10 and validates the full publication on uncertain commit.
-Archive and explicit upgrade integration remain deferred to Story 3.16.
+New libraries use metadata schema **11**, typed-payload layout **1**, public contract **2** and generator **2**. Prior writers accepting at most metadata 10 reject the target. Existing metadata 5-8 and 10 are accepted by the explicit `upgrade` command; metadata 9 and unknown versions are rejected. Queries and discovery never upgrade or repair definitions implicitly. Schema 10 remains readable with contract/generator 2/2; upgrade publishes the metadata-11 barrier without changing interpretation.
+
+```text
+hawk-scope --library PATH upgrade
+hawk-scope --library PATH repair
+```
+
+Upgrade prepares legacy names only when absent, preserving existing keys, aliases, reservations, mappings and alignment. Repair requires recorded ownership and supported versions. Missing or corrupt owned robot/discovery definitions are rebuilt atomically; occupied names without ownership produce `publication_conflict`. Move an unowned conflicting object before retrying. Unsupported metadata, payload or SQL versions require a compatible application. Missing ownership requires a verified backup, not inferred ownership.
+
+Both commands serialize writers, retain historical snapshots/files and validate the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. These additive operations do not establish external-reader quiescence; the Story 3.15 reset and destructive-maintenance refusals remain in force.
+
+Archive format **5** includes `public_versions` in payload-layout/SQL-contract/generator order, currently `[1,2,2]`. It supports metadata 5-8, 10 and 11. Format **4** remains supported only for metadata 5-8. Restore checks source-version-specific authoritative tables, hashes, paths and runtime, regenerates all durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Originals retained in the archive support regeneration after the source library and external logs are gone. Failure before destination publication leaves no usable partial destination. Runtime mismatch or invalid archives require a compatible archive/runtime, not bypassing validation.
 
 ## Compatible offline client
 
@@ -50,7 +55,7 @@ LOAD '/preinstalled/ducklake.duckdb_extension';
 ATTACH 'ducklake:sqlite:/existing/library/catalog.sqlite' AS analysis
     (DATA_PATH '/existing/library/data', AUTOMATIC_MIGRATION false, READ_ONLY);
 BEGIN;
-SELECT schema_version FROM analysis.catalog.library; -- require exactly 10
+SELECT schema_version FROM analysis.catalog.library; -- require exactly one row: 10 or 11
 SELECT * FROM analysis.discovery.contract;           -- require contract/generator 2
 SELECT * FROM analysis.discovery.columns;
 SELECT * FROM analysis.observations.robot_key;

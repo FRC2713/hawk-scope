@@ -218,14 +218,14 @@ impl Library {
             );
             return Err(error);
         }
-        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8] || v.as_slice()==[10])
+        if !matches!(&versions,Ok(v) if v.as_slice()==[5] || v.as_slice()==[6] || v.as_slice()==[7] || v.as_slice()==[8] || v.as_slice()==[10] || v.as_slice()==[11])
         {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Open it with a compatible application.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8,10]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[5,6,7,8,10,11]}),
             );
             return Err(error);
         }
@@ -317,7 +317,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,10,?)",
+                "INSERT INTO catalog.library VALUES (?,11,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch(super::names::SCHEMA)?;

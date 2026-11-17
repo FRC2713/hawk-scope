@@ -309,7 +309,7 @@ mod runtime_tests {
                 assert_eq!(error.code, "unsupported_schema", "{error}");
                 assert_eq!(
                     error.details.as_ref().unwrap()["supported"],
-                    serde_json::json!([5, 6, 7, 8, 10])
+                    serde_json::json!([5, 6, 7, 8, 10, 11])
                 );
             }
             assert_eq!(

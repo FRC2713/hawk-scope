@@ -1,0 +1,15 @@
+   Compiling hoot-reader v0.1.0 (C:\Users\wtoth\AppData\Local\Temp\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f\vendor\hoot-reader)
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\AppData\Local\Temp\hawk-scope-baseline-c49374f2608348ed94120b32dd2d4c0f)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Refuse before touching locks, markers or library files: native readers are unregistered.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized] target(s) in 32.77s

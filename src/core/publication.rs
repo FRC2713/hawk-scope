@@ -6,22 +6,32 @@ pub(crate) fn enabled(conn: &Connection) -> Result<bool> {
     Ok(
         conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
             r.get::<_, i64>(0)
-        })? == 10,
+        })? >= 10,
     )
 }
 
 pub(crate) fn initialize(conn: &Connection) -> Result<()> {
-    conn.execute_batch("CREATE SCHEMA analytical; CREATE SCHEMA signals; CREATE SCHEMA raw; CREATE SCHEMA observations; CREATE SCHEMA discovery;
+    initialize_schema(conn)?;
+    rebuild_discovery(conn)
+}
+
+pub(crate) fn initialize_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS discovery;
         CREATE TABLE catalog.discovery_publication(stored_hash VARCHAR);
         CREATE TABLE catalog.raw_publications(robot_id VARCHAR, contract_version INTEGER, generator_version INTEGER, definition_hash VARCHAR, stored_hash VARCHAR);
-        CREATE TABLE catalog.published_columns(robot_id VARCHAR, relation_name VARCHAR, column_name VARCHAR, column_type VARCHAR, ordinal BIGINT);
-        CREATE VIEW discovery.contract AS SELECT 2 AS contract_version,2 AS generator_version,10 AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Signals carry values within established continuity and alignment; ambiguous origins remain null. Cross-source carry is strictly earlier and bounded. Each value exposes field, source, sequence, source-time and session-time origins.' AS semantics;
-        CREATE VIEW discovery.identities AS SELECT b.kind,b.scope,b.entity_id,b.stable_key,b.preferred,a.name AS alias FROM catalog.name_bindings b JOIN catalog.name_aliases a ON a.kind=b.kind AND a.scope=b.scope AND a.entity_id=b.entity_id;
-        CREATE VIEW discovery.columns AS SELECT p.*,r.name AS robot_name,b.stable_key AS robot_key,f.id AS field_id,f.name AS field_name,f.source_id,f.declared_type,f.metadata FROM catalog.published_columns p JOIN catalog.robots r ON r.id=p.robot_id JOIN catalog.name_bindings b ON b.kind='robot' AND b.entity_id=r.id LEFT JOIN catalog.name_aliases a ON a.kind='field' AND a.scope=p.robot_id AND a.name=p.column_name LEFT JOIN catalog.fields f ON f.id=a.entity_id;
-        CREATE VIEW discovery.signal_fields AS SELECT s.robot_id,s.id AS signal_id,s.name AS signal_name,s.revision,a.name AS alias,f.field_id FROM catalog.signals s JOIN catalog.signal_fields f ON f.signal_id=s.id LEFT JOIN catalog.signal_aliases a ON a.signal_id=s.id;
-        CREATE VIEW discovery.publications AS SELECT * FROM catalog.raw_publications;")?;
+        CREATE TABLE catalog.published_columns(robot_id VARCHAR, relation_name VARCHAR, column_name VARCHAR, column_type VARCHAR, ordinal BIGINT);")?;
+    Ok(())
+}
+
+pub(crate) fn rebuild_discovery(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DELETE FROM catalog.discovery_publication;
+        CREATE OR REPLACE VIEW discovery.contract AS SELECT 2 AS contract_version,2 AS generator_version,11 AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Signals carry values within established continuity and alignment; ambiguous origins remain null. Cross-source carry is strictly earlier and bounded. Each value exposes field, source, sequence, source-time and session-time origins.' AS semantics;
+        CREATE OR REPLACE VIEW discovery.identities AS SELECT b.kind,b.scope,b.entity_id,b.stable_key,b.preferred,a.name AS alias FROM catalog.name_bindings b JOIN catalog.name_aliases a ON a.kind=b.kind AND a.scope=b.scope AND a.entity_id=b.entity_id;
+        CREATE OR REPLACE VIEW discovery.columns AS SELECT p.*,r.name AS robot_name,b.stable_key AS robot_key,f.id AS field_id,f.name AS field_name,f.source_id,f.declared_type,f.metadata FROM catalog.published_columns p JOIN catalog.robots r ON r.id=p.robot_id JOIN catalog.name_bindings b ON b.kind='robot' AND b.entity_id=r.id LEFT JOIN catalog.name_aliases a ON a.kind='field' AND a.scope=p.robot_id AND a.name=p.column_name LEFT JOIN catalog.fields f ON f.id=a.entity_id;
+        CREATE OR REPLACE VIEW discovery.signal_fields AS SELECT s.robot_id,s.id AS signal_id,s.name AS signal_name,s.revision,a.name AS alias,f.field_id FROM catalog.signals s JOIN catalog.signal_fields f ON f.signal_id=s.id LEFT JOIN catalog.signal_aliases a ON a.signal_id=s.id;
+        CREATE OR REPLACE VIEW discovery.publications AS SELECT * FROM catalog.raw_publications;")?;
     let title = names::session_title_sql_for(conn, "")?;
-    conn.execute_batch(&format!("CREATE VIEW discovery.sessions AS SELECT b.stable_key AS session_key,s.robot_id,s.id AS session_id,{title} AS session_name FROM catalog.sessions s JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=s.id; CREATE VIEW discovery.sources AS SELECT b.stable_key AS source_key,s.*,p.format,p.bus,p.header_json,p.diagnostics_json FROM catalog.sources s JOIN catalog.name_bindings b ON b.kind='source' AND b.entity_id=s.id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id;"))?;
+    conn.execute_batch(&format!("CREATE OR REPLACE VIEW discovery.sessions AS SELECT b.stable_key AS session_key,s.robot_id,s.id AS session_id,{title} AS session_name FROM catalog.sessions s JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=s.id; CREATE OR REPLACE VIEW discovery.sources AS SELECT b.stable_key AS source_key,s.*,p.format,p.bus,p.header_json,p.diagnostics_json FROM catalog.sources s JOIN catalog.name_bindings b ON b.kind='source' AND b.entity_id=s.id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id;"))?;
     conn.execute(
         "INSERT INTO catalog.discovery_publication VALUES (?)",
         [discovery_fingerprint(conn)?],
@@ -498,7 +508,7 @@ pub(crate) fn require(conn: &Connection) -> Result<()> {
     if !enabled(conn)? {
         return Err(Error::new(
             "publication_incompatible",
-            "This library needs a compatible publication upgrade before querying. Create a new library or use the explicit upgrade workflow when available.",
+            "This library needs a compatible publication upgrade before querying. Run hawk-scope --library PATH upgrade.",
         ));
     }
     let discovery_valid = (|| -> Result<bool> {
@@ -515,7 +525,10 @@ pub(crate) fn require(conn: &Connection) -> Result<()> {
         ));
     }
     let contract = conn.query_row("SELECT contract_version,generator_version,metadata_version FROM lake.discovery.contract", [], |r| Ok((r.get::<_,i32>(0)?, r.get::<_,i32>(1)?, r.get::<_,i32>(2)?))).map_err(|_| Error::new("publication_incompatible", "The SQL publication contract is missing. Repair it with a compatible application."))?;
-    if contract != (2, 2, 10) {
+    let metadata: i32 = conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
+        r.get(0)
+    })?;
+    if contract != (2, 2, metadata) {
         return Err(Error::new(
             "publication_incompatible",
             "The SQL publication contract is incompatible. Upgrade or repair it with a compatible application.",
