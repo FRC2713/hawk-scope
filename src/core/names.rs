@@ -453,7 +453,154 @@ pub struct Discovery {
     pub sources: Vec<Binding>,
     pub fields: Vec<Binding>,
     pub semantics: String,
+    pub analytical: Vec<AnalyticalBinding>,
+    pub analytical_relations: Vec<AnalyticalRelation>,
+    pub analytical_semantics: String,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalyticalRelation {
+    pub robot_id: String,
+    pub robot_key: String,
+    pub relation: String,
+    pub aliases: Vec<String>,
+    pub metadata_columns: Vec<(String, String)>,
+}
+
+/// Public projections are injective even when reserved prefixes are nested.
+pub(crate) fn analytical_name(name: &str, mapped: bool) -> String {
+    let folded = name.to_ascii_lowercase();
+    if folded.starts_with("signal:")
+        || folded.starts_with("field:")
+        || (mapped && METADATA.contains(&folded.as_str()))
+    {
+        format!("{}:{name}", if mapped { "signal" } else { "field" })
+    } else {
+        name.to_owned()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalyticalBinding {
+    pub robot_id: String,
+    pub signal_id: Option<String>,
+    pub field_ids: Vec<String>,
+    pub column: String,
+    pub legacy_column: String,
+    pub aliases: Vec<String>,
+    pub logical_type: String,
+    pub origin_columns: Vec<String>,
+    pub alias_origin_columns: std::collections::BTreeMap<String, Vec<String>>,
+    pub declared_type: String,
+    pub relation: String,
+    pub legacy_relation: String,
+    pub session_example: String,
+    pub comparison_example: String,
+    pub rename_example: String,
+}
+
+/// Used by both native registration and discovery; names always bind directly.
+pub(crate) fn analytical_bindings(
+    conn: &Connection,
+    robot: &str,
+    c: &Control,
+) -> Result<Vec<AnalyticalBinding>> {
+    let preferred: String = conn.query_row(
+        "SELECT preferred FROM catalog.name_bindings WHERE kind='robot' AND entity_id=?",
+        [robot],
+        |r| r.get(0),
+    )?;
+    let relation = format!("signals.{}", quote_identifier(&preferred));
+    let field_sessions: HashMap<String, String> = conn.prepare("SELECT f.id,b.stable_key FROM catalog.fields f JOIN catalog.sources src ON src.id=f.source_id JOIN catalog.recordings rec ON rec.id=src.recording_id JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=rec.session_id AND b.scope=f.robot_id WHERE f.robot_id=?")?.query_map([robot],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<std::result::Result<_,_>>()?;
+    let mut result = Vec::new();
+    let mut add = |signal_id: Option<String>,
+                   field_ids: Vec<String>,
+                   legacy: String,
+                   names: Vec<String>,
+                   declared: String| {
+        let mut sessions = field_ids
+            .iter()
+            .filter_map(|field| field_sessions.get(field))
+            .collect::<Vec<_>>();
+        sessions.sort_unstable();
+        sessions.dedup();
+        let mapped = signal_id.is_some();
+        let names: Vec<_> = names.iter().map(|n| analytical_name(n, mapped)).collect();
+        let column = names[0].clone();
+        let quoted = quote_identifier(&column);
+        let keys = sessions
+            .iter()
+            .take(2)
+            .map(|s| literal(s))
+            .collect::<Vec<_>>()
+            .join(",");
+        let predicate = if keys.is_empty() {
+            "false".into()
+        } else {
+            format!("session_key IN ({keys})")
+        };
+        let session_predicate = sessions
+            .first()
+            .map(|s| format!("session_key={}", literal(s)))
+            .unwrap_or_else(|| "false".into());
+        let all_keys = sessions
+            .iter()
+            .map(|s| literal(s))
+            .collect::<Vec<_>>()
+            .join(",");
+        let rename_predicate = if all_keys.is_empty() {
+            "false".into()
+        } else {
+            format!("session_key IN ({all_keys})")
+        };
+        let logical_type = import::sql_type(&declared).to_owned();
+        // AVG is defined only for numeric scalar payloads.
+        let aggregate = if matches!(
+            logical_type.as_str(),
+            "BIGINT" | "DOUBLE" | "FLOAT" | "INTEGER"
+        ) {
+            "avg"
+        } else {
+            "count"
+        };
+        result.push(AnalyticalBinding {
+            robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(), legacy_column: legacy,
+            alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),SUFFIXES[1..].iter().map(|s|format!("{n}{s}")).collect())).collect(),
+            aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
+            origin_columns: SUFFIXES[1..].iter().map(|s|format!("{column}{s}")).collect(),
+            relation: relation.clone(), legacy_relation: format!("memory.analytical.robot_{robot}"),
+            session_example: format!("SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_sequence"),
+            rename_example: format!("SELECT robot_key, session_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_sequence"),
+            comparison_example: format!("SELECT robot_key, session_key, {aggregate}({quoted}) AS sample_row_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key"),
+        });
+    };
+    for row in conn.prepare("SELECT f.id,f.column_name,f.declared_type,b.preferred FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_bindings b ON b.kind='field' AND b.entity_id=f.id WHERE f.robot_id=? ORDER BY o.ordinal")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))? {
+        c.check()?;
+        let (id, legacy, declared, preferred) = row?;
+        let mut names = vec![preferred.clone()];
+        names.extend(conn.prepare("SELECT name FROM catalog.name_aliases WHERE kind='field' AND entity_id=? AND name<>? ORDER BY name")?.query_map(params![id,preferred],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?);
+        add(None,vec![id],legacy,names,declared);
+    }
+    for signal in super::mappings::read_signals(conn, Some(robot))? {
+        c.check()?;
+        let declared = conn.query_row(
+            "SELECT declared_type FROM catalog.fields WHERE id=?",
+            [&signal.field_ids[0]],
+            |r| r.get(0),
+        )?;
+        let names = std::iter::once(signal.name.clone())
+            .chain(signal.aliases)
+            .collect();
+        add(
+            Some(signal.id),
+            signal.field_ids,
+            signal.name,
+            names,
+            declared,
+        );
+    }
+    Ok(result)
+}
+
 impl Library {
     pub fn prepare_names(&self, c: &Control) -> Result<()> {
         let _life = self.lifecycle(c)?;
@@ -588,7 +735,7 @@ impl query::Snapshot {
             c.check()?;
             validate(conn)?;
             c.check()?;
-            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the legacy analytical relation. Field bindings retain individual identities; only explicit signal mappings combine fields.".into(),semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
             let title = session_title_sql(conn)?;
             let sql = format!(
                 "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
@@ -698,6 +845,38 @@ impl query::Snapshot {
                     quote_identifier(&field.preferred)
                 ));
                 field.full_history_example = Some(format!("{prefix} ORDER BY source_sequence"));
+            }
+            for rb in &result.robots {
+                result.analytical_relations.push(AnalyticalRelation {
+                    robot_id: rb.entity_id.clone(),
+                    robot_key: rb.key.clone(),
+                    relation: format!("signals.{}", quote_identifier(&rb.preferred)),
+                    aliases: rb
+                        .aliases
+                        .iter()
+                        .map(|a| format!("signals.{}", quote_identifier(a)))
+                        .collect(),
+                    metadata_columns: METADATA
+                        .iter()
+                        .map(|n| {
+                            (
+                                n.to_string(),
+                                if matches!(
+                                    *n,
+                                    "source_time_us" | "source_sequence" | "session_time_us"
+                                ) {
+                                    "BIGINT"
+                                } else {
+                                    "VARCHAR"
+                                }
+                                .to_owned(),
+                            )
+                        })
+                        .collect(),
+                });
+                result
+                    .analytical
+                    .extend(analytical_bindings(conn, &rb.entity_id, c)?);
             }
             Ok(result)
         })();

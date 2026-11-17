@@ -1,0 +1,21 @@
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 13.52s
+     Running tests\cli.rs (target\debug\deps\cli-42d40cd71a775c76.exe)
+
+running 2 tests
+test cli_readable_competing_writers_allocate_unique_names ... ok
+test cli_readable_discovery_executes_emitted_sql_and_retains_aliases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 82.88s

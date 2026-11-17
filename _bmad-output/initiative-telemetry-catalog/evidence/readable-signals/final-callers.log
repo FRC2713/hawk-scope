@@ -1,0 +1,67 @@
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+    Finished `test` profile [unoptimized] target(s) in 50.02s
+     Running tests\alignment.rs (target\debug\deps\alignment-8d348a1b03b6d6be.exe)
+
+running 4 tests
+test anchors_exact_rejected_and_reference_snapshot ... ok
+test overlap_reset_equal_times_and_competing_mapped_origins ... ok
+test supported_hoot_reference_has_only_relative_identity ... ok
+test transitions_require_real_edges_and_unique_offset ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 138.90s
+
+     Running tests\concurrency.rs (target\debug\deps\concurrency-dab2ba121bceed0a.exe)
+
+running 6 tests
+test combined_publication_preserves_eager_and_lazy_interpretation ... ok
+test simultaneous_distinct_and_additional_robot_publications_preserve_snapshot ... ok
+test simultaneous_identical_imports_publish_once ... ok
+test snapshot_survives_other_process_publication ... ok
+test termination_during_publication_does_not_publish_partial_source ... ok
+test writer_wait_is_bounded_across_processes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 145.48s
+
+     Running tests\interpretation.rs (target\debug\deps\interpretation-32247cffc4a69ab8.exe)
+
+running 4 tests
+test carried_arrays_opaque_values_and_field_lifecycles_remain_exact ... ok
+test interpretation_oracle_snapshot_and_recovery ... ok
+test newer_wpilog_remains_raw_without_publishing_an_invalid_reference ... ok
+test unknown_sources_robot_isolation_multiplicity_and_failures ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 113.83s
+
+     Running tests\mappings.rs (target\debug\deps\mappings-51af049966a418c9.exe)
+
+running 3 tests
+test aliases_follow_latest_binding_reset_and_pinned_mapping ... ok
+test evidence_namespace_ownership_and_atomic_validation ... ok
+test mappings_survive_reopen_regeneration_and_backup ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 105.34s
+
+     Running tests\readable_sql.rs (target\debug\deps\readable_sql-b6d143e97c9cf13e.exe)
+
+running 7 tests
+test readable_aliases_labels_and_held_snapshot_are_stable ... ok
+test readable_backup_regeneration_and_bounded_hoot_preserve_bindings ... ok
+test readable_concurrent_allocation_and_retired_relation_reservations ... ok
+test readable_explicit_upgrade_old_versions_and_rollback ... ok
+test readable_import_rollback_limits_and_cancellation ... ok
+test readable_raw_manifest_and_legacy_parity ... ok
+test readable_scopes_collisions_isolation_and_mapping_reservations ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 229.24s

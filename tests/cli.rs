@@ -1572,6 +1572,22 @@ fn cli_readable_discovery_executes_emitted_sql_and_retains_aliases() {
     let prepared = run(&["names", "prepare"]);
     assert_eq!(prepared["data"]["status"], "prepared");
     let discovery = run(&["names", "discover", "--robot", &robot]);
+    for binding in discovery["data"]["analytical"].as_array().unwrap() {
+        for key in ["session_example", "comparison_example", "rename_example"] {
+            let sql = binding[key].as_str().unwrap();
+            for forbidden in [
+                &robot,
+                "SELECT *",
+                "_hs_",
+                "raw.robot_",
+                "analytical.robot_",
+            ] {
+                assert!(!sql.contains(forbidden), "{sql}");
+            }
+            let result = run(&["query", "--sql", sql]);
+            assert!(!result["data"]["rows"].as_array().unwrap().is_empty());
+        }
+    }
     let fields = discovery["data"]["fields"].as_array().unwrap();
     let field = fields.iter().find(|f| f["original_path"] == "x").unwrap();
     let sql = field["raw_example"].as_str().unwrap();

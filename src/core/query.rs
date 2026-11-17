@@ -184,6 +184,7 @@ pub struct Snapshot {
     raw_views: RefCell<HashSet<String>>,
     analytical_views: RefCell<HashSet<String>>,
     readable_views: RefCell<HashSet<String>>,
+    signal_views: RefCell<HashSet<String>>,
 }
 
 /// Direct observation scans avoid constructing the wide compatibility view.
@@ -196,7 +197,12 @@ pub struct ObservationFilter<'a> {
 }
 
 #[derive(Default)]
-struct RawRelations(HashSet<String>, HashSet<String>, HashSet<String>);
+struct RawRelations(
+    HashSet<String>,
+    HashSet<String>,
+    HashSet<String>,
+    HashSet<String>,
+);
 impl Visitor for RawRelations {
     type Break = ();
     fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
@@ -217,6 +223,7 @@ impl Visitor for RawRelations {
                     [schema, relation]
                         if schema == "raw"
                             || schema == "analytical"
+                            || schema == "signals"
                             || schema == "observations" =>
                     {
                         Some((schema, relation))
@@ -225,6 +232,7 @@ impl Visitor for RawRelations {
                         if catalog == "memory"
                             && (schema == "raw"
                                 || schema == "analytical"
+                                || schema == "signals"
                                 || schema == "observations") =>
                     {
                         Some((schema, relation))
@@ -232,6 +240,10 @@ impl Visitor for RawRelations {
                     _ => None,
                 };
                 if let Some((schema, relation)) = relation {
+                    if schema == "signals" {
+                        self.3.insert(relation.clone());
+                        return ControlFlow::Continue(());
+                    }
                     if schema == "observations" {
                         self.2.insert(relation.clone());
                         return ControlFlow::Continue(());
@@ -276,7 +288,7 @@ impl Library {
                 |r| r.get(0),
             )?;
             c.check()?;
-            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical; CREATE SCHEMA memory.observations; SET search_path='lake.main,memory.observations,memory.raw,memory.analytical'")?;
+            conn.execute_batch("CREATE SCHEMA memory.raw; CREATE SCHEMA memory.analytical; CREATE SCHEMA memory.observations; CREATE SCHEMA memory.signals; SET search_path='lake.main,memory.observations,memory.signals,memory.raw,memory.analytical'")?;
             c.check()?;
             conn.execute_batch(&format!("SET allowed_directories=[{}]; SET enable_external_access=false; SET lock_configuration=true;",path_sql(&self.root.join("data"))))?;
             Ok(snapshot_id)
@@ -287,6 +299,7 @@ impl Library {
             raw_views: RefCell::new(HashSet::new()),
             analytical_views: RefCell::new(HashSet::new()),
             readable_views: RefCell::new(HashSet::new()),
+            signal_views: RefCell::new(HashSet::new()),
             conn,
             _spill: spill,
             _lifecycle: lifecycle,
@@ -367,6 +380,17 @@ impl Snapshot {
             }
             requested.0.insert(bindings[0].clone());
             readable.insert(bindings[0].clone());
+        }
+        for name in requested.3 {
+            super::names::require(&self.conn)?;
+            let bindings=self.conn.prepare("SELECT a.entity_id FROM catalog.name_aliases a JOIN catalog.robots r ON r.id=a.entity_id WHERE a.kind='robot' AND a.scope='' AND a.folded=?")?.query_map([&name],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            if bindings.len() != 1 {
+                return Err(Error::new(
+                    "missing_entity",
+                    "Readable relation no longer exists; refresh name discovery",
+                ));
+            }
+            self.prepare_signal_view(&bindings[0], c)?;
         }
         for robot in requested.1 {
             self.prepare_analytical_view(&robot, c)?;
@@ -454,6 +478,47 @@ impl Snapshot {
             ))?;
         }
         self.readable_views.borrow_mut().insert(robot.to_owned());
+        Ok(())
+    }
+
+    fn prepare_signal_view(&self, robot: &str, c: &Control) -> Result<()> {
+        if self.signal_views.borrow().contains(robot) {
+            return Ok(());
+        }
+        super::names::validate(&self.conn)?;
+        self.prepare_analytical_view(robot, c)?;
+        let title = super::names::session_title_sql(&self.conn)?;
+        let mut columns = String::new();
+        for binding in super::names::analytical_bindings(&self.conn, robot, c)? {
+            for name in std::iter::once(&binding.column).chain(binding.aliases.iter()) {
+                for suffix in super::names::SUFFIXES {
+                    columns.push_str(&format!(
+                        ",raw.{} AS {}",
+                        super::names::quote_identifier(&format!(
+                            "{}{suffix}",
+                            binding.legacy_column
+                        )),
+                        super::names::quote_identifier(&format!("{name}{suffix}"))
+                    ));
+                }
+            }
+        }
+        let projection = format!(
+            "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence,raw._hs_session_time_us AS session_time_us{columns} FROM memory.analytical.robot_{robot} raw JOIN lake.catalog.robots r ON r.id=raw._hs_robot_id JOIN lake.catalog.sessions s ON s.id=raw._hs_session_id JOIN lake.catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN lake.catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN lake.catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
+        );
+        let aliases = self
+            .conn
+            .prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=?")?
+            .query_map([robot], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for alias in aliases {
+            c.check()?;
+            self.conn.execute_batch(&format!(
+                "CREATE VIEW memory.signals.{} AS {projection}",
+                super::names::quote_identifier(&alias)
+            ))?;
+        }
+        self.signal_views.borrow_mut().insert(robot.to_owned());
         Ok(())
     }
 
@@ -728,8 +793,221 @@ fn logical_name(t: &duckdb::core::LogicalTypeHandle) -> String {
 }
 
 #[cfg(test)]
+use crate::core as interpretation_core;
+#[cfg(test)]
+#[path = "../../tests/common/interpretation_fixture.rs"]
+mod registration_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readable_signal_registration_measurements() {
+        // Bounded metadata/telemetry fixtures: enough to compare registration growth,
+        // not a throughput benchmark or a production latency assertion.
+        for (shape, sessions, width, robots) in [
+            ("one", 1, 2, 1),
+            ("several", 3, 2, 1),
+            ("wide", 1, 12, 1),
+            ("many_robots", 1, 2, 8),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let library = Library::open(temp.path()).unwrap();
+            let c = Control::new(Duration::from_secs(30));
+            let mut ids = Vec::new();
+            for index in 0..robots {
+                ids.push(
+                    library
+                        .create_robot(&format!("Robot {index}"), 2026, None, &c)
+                        .unwrap(),
+                );
+            }
+            let robot = &ids[0];
+            for (index, unrelated) in ids.iter().enumerate().skip(1) {
+                let path = temp.path().join(format!("unrelated{index}.wpilog"));
+                registration_fixture::integers(
+                    &path,
+                    &[(1, 10, index as i64), (2, 20, index as i64 + 1)],
+                );
+                registration_fixture::import(
+                    &library,
+                    &path,
+                    unrelated,
+                    super::super::import::ImportDestination::CreateSession {
+                        label: "Unrelated".into(),
+                    },
+                );
+            }
+            let mut first = String::new();
+            for session in 0..sessions {
+                let path = temp.path().join(format!("sample{session}.wpilog"));
+                let names = (0..width).map(|i| format!("Value {i}")).collect::<Vec<_>>();
+                let fields = names
+                    .iter()
+                    .map(|n| (n.as_str(), "int64"))
+                    .collect::<Vec<_>>();
+                let observations = (0..width)
+                    .map(|i| {
+                        (
+                            (i + 1) as u32,
+                            (i + session * 100) as u64,
+                            (i as i64).to_le_bytes().to_vec(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                registration_fixture::write(&path, &fields, &observations);
+                let source = registration_fixture::import(
+                    &library,
+                    &path,
+                    robot,
+                    super::super::import::ImportDestination::CreateSession {
+                        label: format!("Session {session}"),
+                    },
+                );
+                if first.is_empty() {
+                    first = registration_fixture::field(&library, &source, "Value 0")[2..].into();
+                }
+            }
+            {
+                let c = Control::new(Duration::from_secs(30));
+                let conn = library.connect(false, &c).unwrap();
+                conn.execute_batch("BEGIN").unwrap();
+                // A metadata-conflicting mapping from an older library must retain
+                // its legacy spelling while exposing the qualified public spelling.
+                conn.execute_batch(&format!("INSERT INTO catalog.signals VALUES ('00000000000000000000000000000001','{robot}','session_key',1,true); INSERT INTO catalog.signal_fields VALUES ('00000000000000000000000000000001','{first}');")).unwrap();
+                super::super::names::publish(&conn, &c).unwrap();
+                conn.execute_batch("COMMIT").unwrap();
+            }
+            let mut expected = None;
+            for readable in [false, true] {
+                let c = Control::new(Duration::from_secs(30));
+                let snapshot = library.snapshot(&c).unwrap();
+                let sql = if readable {
+                    "SELECT source_sequence, \"signal:session_key\" FROM signals.robot_0 ORDER BY source_sequence, \"signal:session_key\" NULLS LAST".to_owned()
+                } else {
+                    format!(
+                        "SELECT _hs_source_sequence,session_key FROM analytical.robot_{robot} ORDER BY _hs_source_sequence,session_key NULLS LAST"
+                    )
+                };
+                let preparation_control = Control::new(Duration::from_secs(30));
+                let preparation_interrupt =
+                    InterruptGuard::start(&snapshot.conn, &preparation_control).unwrap();
+                let start = Instant::now();
+                snapshot
+                    .prepare_raw_views(&validated_statements(&sql).unwrap(), &preparation_control)
+                    .unwrap();
+                let preparation = start.elapsed();
+                drop(preparation_interrupt);
+                preparation_control.check().unwrap();
+                assert_eq!(snapshot.analytical_views.borrow().len(), 1);
+                assert_eq!(snapshot.signal_views.borrow().len(), usize::from(readable));
+                assert!(snapshot.raw_views.borrow().is_empty());
+                assert!(snapshot.readable_views.borrow().is_empty());
+                for unrelated in ids.iter().skip(1) {
+                    assert!(!snapshot.analytical_views.borrow().contains(unrelated));
+                    assert!(!snapshot.signal_views.borrow().contains(unrelated));
+                }
+                let planning_control = Control::new(Duration::from_secs(30));
+                let planning_interrupt =
+                    InterruptGuard::start(&snapshot.conn, &planning_control).unwrap();
+                let start = Instant::now();
+                let statement = snapshot.conn.prepare(&sql).unwrap();
+                let planning = start.elapsed();
+                drop(statement);
+                drop(planning_interrupt);
+                planning_control.check().unwrap();
+                let before: i64 = snapshot
+                    .conn
+                    .query_row(
+                        "SELECT coalesce(sum(memory_usage_bytes),0)::BIGINT FROM duckdb_memory()",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let start = Instant::now();
+                let rows = snapshot
+                    .execute(
+                        &sql,
+                        Limits::default(),
+                        &Control::new(Duration::from_secs(30)),
+                    )
+                    .unwrap()
+                    .rows;
+                let execution = start.elapsed();
+                let after: i64 = snapshot
+                    .conn
+                    .query_row(
+                        "SELECT coalesce(sum(memory_usage_bytes),0)::BIGINT FROM duckdb_memory()",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(rows.len(), (sessions * width) as usize);
+                if let Some(expected) = &expected {
+                    assert_eq!(&rows, expected);
+                } else {
+                    expected = Some(rows);
+                }
+                let profile_control = Control::new(Duration::from_secs(30));
+                let profile_interrupt =
+                    InterruptGuard::start(&snapshot.conn, &profile_control).unwrap();
+                let explain = snapshot
+                    .conn
+                    .prepare(&format!("EXPLAIN (ANALYZE, FORMAT JSON) {sql}"))
+                    .unwrap()
+                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    .unwrap()
+                    .collect::<std::result::Result<Vec<_>, _>>()
+                    .unwrap();
+                drop(profile_interrupt);
+                profile_control.check().unwrap();
+                println!(
+                    "MEASUREMENT shape={shape} sessions={sessions} fields={} robots={robots} observations={} readable={readable} preparation_us={} planning_us={} execution_us={} retained_memory_before={before} retained_memory_after={after} peak_memory=see_profile_if_reported scan_volume=profile_operator_rows_scanned",
+                    sessions * width,
+                    sessions * width,
+                    preparation.as_micros(),
+                    planning.as_micros(),
+                    execution.as_micros()
+                );
+                println!(
+                    "EXPLAIN_ANALYZE {shape} readable={readable} {}",
+                    explain[0].1
+                );
+            }
+            if shape == "one" {
+                let conn = library
+                    .connect(false, &Control::new(Duration::from_secs(30)))
+                    .unwrap();
+                conn.execute_batch("BEGIN; UPDATE catalog.sources SET decoder='unsupported'; DELETE FROM catalog.session_references; DELETE FROM catalog.alignment_settings; DELETE FROM catalog.alignments; DELETE FROM catalog.source_segments; COMMIT")
+                    .unwrap();
+                drop(conn);
+                let c = Control::new(Duration::from_secs(30));
+                assert_eq!(
+                    library
+                        .query(
+                            "SELECT count(*) FROM signals.robot_0",
+                            Limits::default(),
+                            &c
+                        )
+                        .unwrap()
+                        .rows,
+                    vec![vec![json!("0")]]
+                );
+                assert_eq!(
+                    library
+                        .query(
+                            "SELECT count(*) FROM observations.robot_0",
+                            Limits::default(),
+                            &c
+                        )
+                        .unwrap()
+                        .rows,
+                    vec![vec![json!("2")]]
+                );
+            }
+        }
+    }
 
     #[test]
     fn query_spill_is_bounded_isolated_and_cleaned() {

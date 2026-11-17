@@ -1,0 +1,21 @@
+{
+  "baseline": "9f4f6bbb543eb812f4f50bb10bec7eee83b86609",
+  "sha256": "e2b76dea52a84b14af499e0f44fc46595eb8b5644c543e4f6f921c487f50105b",
+  "input_count": 71,
+  "platform": "Windows-11-10.0.26200-SP0",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+  "features": "--no-default-features",
+  "profile": "test unoptimized",
+  "test_threads": 1,
+  "host": "x86_64-pc-windows-msvc",
+  "llvm": "22.1.2",
+  "controls": "30 seconds per operation; serial tests",
+  "dependencies": {
+    "duckdb": "1.20000.1",
+    "libduckdb-sys": "1.20000.1",
+    "sqlparser": "0.62.0"
+  },
+  "runtime_sha256": "f5740104e10dc00a408e228ef7c2d7624c6a65c27f2940ec6e56e48b77a4c674",
+  "runtime_manifest": "runtime\\windows_amd64\\manifest.json"
+}

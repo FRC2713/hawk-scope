@@ -1,0 +1,38 @@
+   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
+warning: method `reset_library` is never used
+  --> src\core\storage.rs:64:19
+   |
+62 | impl Library {
+   | ------------ method in this implementation
+63 |     /// Development reset: callers must obtain explicit confirmation first.
+64 |     pub(crate) fn reset_library(&self, c: &Control) -> Result<()> {
+   |                   ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `hawk-scope` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 24.85s
+     Running tests\readable_signals.rs (target\debug\deps\readable_signals-316c84556b1490c4.exe)
+
+running 5 tests
+test readable_signals_alignment_and_mapping_commits_preserve_held_snapshots ... ok
+test readable_signals_competing_origins_remain_null ... ok
+test readable_signals_explicit_rename_mapping_and_session_comparison ... ok
+test readable_signals_manifest_mapping_origins_and_snapshot ... FAILED
+test readable_signals_reserved_prefixes_quotes_isolation_and_hoot ... ok
+
+failures:
+
+---- readable_signals_manifest_mapping_origins_and_snapshot stdout ----
+
+thread 'readable_signals_manifest_mapping_origins_and_snapshot' (36312) panicked at tests\readable_signals.rs:283:14:
+called `Result::unwrap()` on an `Err` value: Error { code: "database", message: "TransactionContext Error: Current transaction is aborted (please ROLLBACK)", details: Some(Object {"run_id": String("fb9a5bd89dda467190610cb5193c9919"), "snapshot_id": String("3")}) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    readable_signals_manifest_mapping_origins_and_snapshot
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 200.45s
+
+error: test failed, to rerun pass `--test readable_signals`
