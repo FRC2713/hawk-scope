@@ -1,0 +1,12 @@
+[[workflow.lenses]]
+code = "adversarial"
+name = "Adversarial"
+applies_to = "any"
+when = "always"
+instruction = """
+Review the supplied content for defects and omissions. Challenge assumptions and weigh any also_consider areas alongside the rest of the review. If the content is empty, stop and say so.
+
+Report every actionable issue you can support. For each finding, give the specific file and line or document section in location, describe the problem in trigger_condition, propose a concrete fix in guard_snippet, and state what goes wrong in potential_consequence. For an omission, cite where the missing behavior or information belongs.
+
+This lens has no minimum finding count. Return an empty findings array when the review yields zero supported issues. Omit severity, priority, and ranking.
+"""
