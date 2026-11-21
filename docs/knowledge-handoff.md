@@ -1,7 +1,7 @@
 # Knowledge handoff
 
-Knowledge lives in the DuckLake catalog with metadata schema 11, payload layout 1,
-and archive format 5. Fresh initialization creates both knowledge tables. Earlier
+Knowledge lives in the DuckLake catalog with metadata schema 12, payload layout 1,
+and archive format 6. Fresh initialization creates both knowledge tables. Earlier
 metadata is rejected before reads or writes; there are no first-write migrations
 or upgrade commands. See [history handoff](history-handoff.md) for history storage.
 
@@ -29,7 +29,7 @@ interruption. Commit-acknowledgement errors reconcile on an independent connecti
 failed reconciliation is explicitly uncertain. Inspect operation identity before
 reporting saved, and never blind-retry a conflicting edit.
 
-Backup includes both tables. Restore accepts only archive 5 with metadata 11,
+Backup includes both tables. Restore accepts only archive 6 with metadata 12,
 verifies original contents in private staging, and publishes a separate destination.
 Earlier archive and metadata versions are rejected without conversion.
 Retry identities, confirmation and exact captured evidence survive without external sources or report files.

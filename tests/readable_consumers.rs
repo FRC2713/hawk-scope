@@ -56,7 +56,6 @@ fn readable_consumer_held_discovery_names_mapping_import_and_stale_errors() {
         "1",
         "--name",
         "changed_speed",
-        "--assert-equivalent",
     ];
     for field in &signal.field_ids {
         args.extend(["--field", field]);

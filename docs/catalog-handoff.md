@@ -1,6 +1,6 @@
 # Offline catalog delivery and epic 3 handoff
 
-For the current metadata 11/layout 1/archive 5 development contract, use the
+For the current metadata 12/layout 1/archive 6 development contract, use the
 [direct SQL guide](external-raw-development.md) and Story 3.16 section below.
 The [interpretation handoff](interpretation-handoff.md) covers Epic 4 delivery.
 The sections below are chronological evidence; older compatibility versions and the removed one-time rebuild example are historical. Use the current contract above for operations.
@@ -239,9 +239,7 @@ rejected; recover their original logs with a compatible application.
 Desktop field details and `robot signal --robot ID create|edit|list|remove` share
 transactional operations. Edits replace all associations and require the expected
 revision; removal additionally requires the identified signal ID as confirmation.
-Missing explicit unit/meaning evidence requires asserted equivalence for multiple
-bindings; declared types and known `unit`/`units`/`meaning` strings must agree.
-No name matching, unit conversion, alias chains or cross-robot associations occur.
+Exact recorded paths reuse signal identities across files for each robot. Hoot identity includes the bus and device. Explicit mappings across paths require matching SQL types. Each source retains the original units, metadata, type, and declaration.
 
 `schema` and `catalog signal_names` expose all analytical names and exact
 `_origin_field_id`, `_origin_sequence`, `_origin_time_us` columns. All names share
@@ -377,8 +375,8 @@ supporting logs are recorded in
 
 ## Durable publication recovery (story 3.16)
 
-The current development target is metadata 11 / typed-payload layout 1 / SQL contract 2 / generator 2 / archive 5. Only these versions are supported. Earlier metadata and archives are rejected without mutation or conversion. The upgrade command and temporary memory SQL wrappers have been removed; maintained callers use durable relations directly. Discovery exposes no legacy compatibility fields.
+The current development target is metadata 12 / typed-payload layout 1 / SQL contract 2 / generator 2 / archive 6. Only these versions are supported. Earlier metadata and archives are rejected without mutation or conversion. The upgrade command and temporary memory SQL wrappers have been removed; maintained callers use durable relations directly. Discovery exposes no legacy compatibility fields.
 
-`repair` rebuilds missing or corrupt owned definitions and validates a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly. Archive 5 requires metadata 11 and reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, then atomically publishes only to an absent destination. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
+`repair` rebuilds missing or corrupt owned definitions and validates a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly. Archive 6 requires metadata 12 and reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, then atomically publishes only to an absent destination. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
 
 Routine maintenance retains historical snapshots and files. This is Windows development evidence only; installed release-platform acceptance and full epic regression remain deferred. See [the direct SQL guide](external-raw-development.md) for native-client preflight, exact runtime compatibility and recovery diagnostics.

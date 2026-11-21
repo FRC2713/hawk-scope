@@ -774,7 +774,10 @@ fn phase_label(phase: ImportPhase) -> &'static str {
         ImportPhase::Prepared => "Checking destination",
         ImportPhase::CreatingFields { .. } => "Preparing fields",
         ImportPhase::Writing | ImportPhase::WritingRows { .. } => "Writing telemetry",
-        ImportPhase::Flushing | ImportPhase::BeforeCommit => "Saving",
+        ImportPhase::Flushing => "Saving records",
+        ImportPhase::Aligning => "Aligning logs",
+        ImportPhase::UpdatingColumns { .. } => "Updating views",
+        ImportPhase::BeforeCommit => "Committing",
         ImportPhase::Completed => "Imported or already present",
         ImportPhase::Failed => "Failed",
         ImportPhase::NotAttempted => "Not attempted",
@@ -784,6 +787,8 @@ fn phase_label(phase: ImportPhase) -> &'static str {
 fn show_phase(ui: &mut egui::Ui, phase: ImportPhase) {
     let counts = match phase {
         ImportPhase::Copying { bytes, total } => Some((bytes, total, "bytes")),
+        // The label already names the unit.
+        ImportPhase::UpdatingColumns { completed, total } => Some((completed, total, "")),
         ImportPhase::CreatingFields { completed, total } => Some((completed, total, "fields")),
         ImportPhase::WritingRows { completed, total } => Some((completed, total, "records")),
         ImportPhase::Buffering {
@@ -794,10 +799,11 @@ fn show_phase(ui: &mut egui::Ui, phase: ImportPhase) {
     };
     if let Some((completed, total, unit)) = counts.filter(|(_, total, _)| *total > 0) {
         ui.add(
-            egui::ProgressBar::new((completed as f64 / total as f64) as f32).text(format!(
-                "{} · {completed}/{total} {unit}",
-                phase_label(phase)
-            )),
+            egui::ProgressBar::new((completed as f64 / total as f64) as f32).text(
+                format!("{} · {completed}/{total} {unit}", phase_label(phase))
+                    .trim_end()
+                    .to_owned(),
+            ),
         );
     } else {
         if !matches!(

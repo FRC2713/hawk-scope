@@ -51,10 +51,10 @@ def run(args):
         conn.execute('ATTACH ' + literal('ducklake:sqlite:' + (library / 'catalog.sqlite').as_posix()) +
                      ' AS analysis (DATA_PATH ' + literal((library / 'data').as_posix()) + ', AUTOMATIC_MIGRATION false, READ_ONLY)')
         conn.execute('USE analysis; BEGIN')
-        if conn.execute('SELECT schema_version FROM analysis.catalog.library').fetchall() != [(11,)]:
-            raise ValueError('Unsupported metadata schema; require 11')
-        if conn.execute('SELECT contract_version,generator_version,metadata_version FROM analysis.discovery.contract').fetchall() != [(2, 2, 11)]:
-            raise ValueError('Unsupported public contract; require contract/generator 2 and metadata 11')
+        if conn.execute('SELECT schema_version FROM analysis.catalog.library').fetchall() != [(12,)]:
+            raise ValueError('Unsupported metadata schema; require 12')
+        if conn.execute('SELECT contract_version,generator_version,metadata_version FROM analysis.discovery.contract').fetchall() != [(2, 2, 12)]:
+            raise ValueError('Unsupported public contract; require contract/generator 2 and metadata 12')
         if conn.execute('SELECT version FROM analysis.catalog.storage_layout').fetchall() != [(1,)]:
             raise ValueError('Unsupported typed payload layout; require 1')
         def table(sql):
@@ -62,7 +62,7 @@ def run(args):
             columns = [{'name': c[0], 'type': str(c[1])} for c in result.description]
             rows = result.fetchmany(args.max_rows + 1)
             return {'columns': columns, 'rows': exact(rows[:args.max_rows]), 'complete': len(rows) <= args.max_rows}
-        result = {'runtime_hashes': hashes, 'discovery': {name: table('SELECT * FROM analysis.discovery.' + name) for name in ('contract', 'identities', 'columns', 'sessions', 'sources', 'signal_fields')}}
+        result = {'runtime_hashes': hashes, 'discovery': {name: table('SELECT * FROM analysis.discovery.' + name) for name in ('contract', 'identities', 'columns', 'sessions', 'sources', 'signal_fields', 'signal_declarations')}}
         if args.file:
             sql = args.file.read_text(encoding='utf-8')
             statements = conn.extract_statements(sql)

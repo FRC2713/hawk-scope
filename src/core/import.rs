@@ -9,6 +9,7 @@ use std::{
 use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
 mod observations;
 pub(crate) mod regenerate;
+pub(super) mod signal_registry;
 pub use regenerate::RegenerationOutcome;
 pub mod review;
 pub const HOOT_DECODER: &str = "hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984/raw-vendored";
@@ -431,6 +432,7 @@ impl Library {
             }
             ImportDestination::AttachSession { session_id } => (session_id.clone(), None),
         };
+        check_destination(conn, robot, c)?;
         // Check ownership before any per-file publication, even for duplicates.
         if label.is_none() {
             let count: i64 = conn.query_row(
@@ -720,6 +722,10 @@ impl Library {
             None
         };
         let conn = connection.or(owned.as_ref()).unwrap();
+        // A batch checks its destination once during preflight.
+        if owned.is_some() {
+            check_destination(conn, robot, c)?;
+        }
         let source = id();
         let staging = self
             .root
@@ -881,16 +887,14 @@ impl Library {
                 total: fields.len() as u64,
             })?;
             // Registry publication is batched; physical schema is independent of field count.
-            let first_ordinal: i64 = conn.query_row(
-                "SELECT coalesce(max(ordinal),-1)+1 FROM catalog.raw_columns WHERE robot_id=?",
-                [robot],
-                |r| r.get(0),
-            )?;
-            let mut ordering = conn.appender_to_catalog_and_db("raw_columns", "lake", "catalog")?;
+            let columns = signal_registry::resolve(conn, robot, &fields, prepared_hoot, c)?;
+            if columns.added.is_empty() {
+                super::publication::validate_recorded(conn, robot, c)?;
+            }
             let mut registry = conn.appender_to_catalog_and_db("fields", "lake", "catalog")?;
             for (index, f) in fields.iter().enumerate() {
                 c.check()?;
-                ordering.append_row(params![f.id, robot, first_ordinal + index as i64])?;
+
                 registry.append_row(params![
                     f.id,
                     robot,
@@ -899,7 +903,7 @@ impl Library {
                     f.lifecycle,
                     f.name,
                     f.declared,
-                    format!("f_{}", f.id),
+                    columns.names[index],
                     f.metadata
                 ])?;
                 if (index + 1) % 8192 == 0 {
@@ -909,15 +913,13 @@ impl Library {
                     })?;
                 }
             }
-            ordering.flush()?;
-            drop(ordering);
             registry.flush()?;
             drop(registry);
             progress(ImportPhase::CreatingFields {
                 completed: fields.len() as u64,
                 total: fields.len() as u64,
             })?;
-            super::names::publish(conn, c)?;
+            super::names::publish_import(conn, robot, &session, &source, &columns.added, c)?;
             #[cfg(test)]
             tests::run_publication_probe(conn, c)?;
             write_telemetry(
@@ -932,9 +934,13 @@ impl Library {
                 &mut progress,
             )?;
             c.check()?;
-            storage::validate_robot_raw_columns(&conn, robot)?;
+            progress(ImportPhase::Aligning)?;
             super::alignment_candidates::recompute_preserving(&conn, &session, c)?;
-            super::publication::publish(conn, robot, c)?;
+            if !columns.added.is_empty() {
+                super::publication::publish_with_progress(conn, robot, c, |completed, total| {
+                    progress(ImportPhase::UpdatingColumns { completed, total })
+                })?;
+            }
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -968,22 +974,14 @@ impl Library {
     fn reconcile_commit(&self, source: &str, cause: &Error, control: &Control) -> Result<()> {
         let recovered = self.connect(true, control).and_then(|conn| {
             conn.execute_batch("BEGIN")?;
-            let robot: Option<String> = conn
-                .query_row(
-                    "SELECT robot_id FROM catalog.sources WHERE id=?",
-                    [source],
-                    |row| row.get(0),
-                )
-                .ok();
-            if let Some(robot) = robot {
-                super::publication::validate_robot(&conn, &robot, control)?;
+            let robots = conn
+                .prepare("SELECT robot_id FROM catalog.sources WHERE id=?")?
+                .query_map([source], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if let [robot] = robots.as_slice() {
+                super::publication::validate_robot(&conn, robot, control)?;
             }
-            conn.query_row(
-                "SELECT count(*) FROM catalog.sources WHERE id=?",
-                [source],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(Error::from)
+            Ok(robots.len() as i64)
         });
         match recovered {
             Ok(1) => Ok(()),
@@ -1014,10 +1012,34 @@ pub enum ImportPhase {
     Buffering { observations: u64, total: u64 },
     WritingRows { completed: u64, total: u64 },
     Flushing,
+    Aligning,
+    UpdatingColumns { completed: u64, total: u64 },
     BeforeCommit,
     Completed,
     Failed,
     NotAttempted,
+}
+
+/// A damaged publication would otherwise fail only after decoding and writing
+/// the log. The writer transaction checks it again before publishing.
+fn check_destination(conn: &duckdb::Connection, robot: &str, c: &Control) -> Result<()> {
+    require_robot(conn, robot)?;
+    super::publication::validate_recorded(conn, robot, c)
+}
+
+fn require_robot(conn: &duckdb::Connection, robot: &str) -> Result<()> {
+    let exists: i64 = conn.query_row(
+        "SELECT count(*) FROM catalog.robots WHERE id=?",
+        [robot],
+        |r| r.get(0),
+    )?;
+    if exists != 1 {
+        return Err(Error::new(
+            "missing_entity",
+            "Destination robot does not exist; list catalog robots",
+        ));
+    }
+    Ok(())
 }
 
 fn duplicate_import(
@@ -1041,17 +1063,7 @@ fn duplicate_import(
             ));
         }
     }
-    let exists: i64 = conn.query_row(
-        "SELECT count(*) FROM catalog.robots WHERE id=?",
-        [robot],
-        |r| r.get(0),
-    )?;
-    if exists != 1 {
-        return Err(Error::new(
-            "missing_entity",
-            "Destination robot does not exist; list catalog robots",
-        ));
-    }
+    require_robot(conn, robot)?;
     let prior = conn.query_row(
             "SELECT id,robot_id,observations FROM catalog.sources WHERE robot_id=? AND sha256=? AND byte_length=?",
             params![robot, digest, length],
@@ -1329,6 +1341,81 @@ mod tests {
         assert_eq!(library.discover("sources", None, &c).unwrap().rows.len(), 1);
     }
     #[test]
+    fn same_schema_import_rejects_a_missing_view_and_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Test", 2026, None, &c).unwrap();
+        let path = dir.path().join("first.wpilog");
+        test_fixture::metadata_fixture(&path, &[("speed", "int64", 1i64.to_le_bytes().to_vec())]);
+        library.import(&path, &robot, &c).unwrap();
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch("DROP VIEW observations.test")
+            .unwrap();
+        let next = dir.path().join("second.wpilog");
+        test_fixture::metadata_fixture(&next, &[("speed", "int64", 2i64.to_le_bytes().to_vec())]);
+        assert_eq!(
+            library.import(&next, &robot, &c).unwrap_err().code,
+            "publication_incompatible"
+        );
+        let conn = library.connect(false, &c).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM catalog.sources", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+    #[test]
+    fn new_column_import_rejects_a_missing_view_before_reading_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Test", 2026, None, &c).unwrap();
+        let path = dir.path().join("first.wpilog");
+        test_fixture::metadata_fixture(&path, &[("speed", "int64", 1i64.to_le_bytes().to_vec())]);
+        library.import(&path, &robot, &c).unwrap();
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch("DROP VIEW observations.test")
+            .unwrap();
+        let next = dir.path().join("second.wpilog");
+        test_fixture::metadata_fixture(&next, &[("heading", "double", 2f64.to_le_bytes().to_vec())]);
+        let error = library
+            .import_with_progress(&next, &robot, &c, |phase| {
+                assert!(
+                    !matches!(phase, ImportPhase::Copying { .. } | ImportPhase::Decoding { .. }),
+                    "{phase:?}"
+                );
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "publication_incompatible");
+        assert_eq!(std::fs::read_dir(dir.path().join("staging")).unwrap().count(), 0);
+    }
+    #[test]
+    fn import_rejects_an_invalid_reference_in_an_unrelated_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let c = Control::default();
+        let robot = library.create_robot("Test", 2026, None, &c).unwrap();
+        library.create_robot("Other", 2026, None, &c).unwrap();
+        library
+            .connect(false, &c)
+            .unwrap()
+            .execute_batch("INSERT INTO catalog.session_references VALUES ('missing','missing','source_reference',1)")
+            .unwrap();
+        let path = dir.path().join("first.wpilog");
+        test_fixture::metadata_fixture(&path, &[("speed", "int64", 1i64.to_le_bytes().to_vec())]);
+        assert_eq!(
+            library.import(&path, &robot, &c).unwrap_err().code,
+            "invalid_catalog"
+        );
+    }
+    #[test]
     fn publication_rechecks_competing_commit_on_same_attachment() {
         let dir = tempfile::tempdir().unwrap();
         let library = Library::open(dir.path()).unwrap();
@@ -1555,7 +1642,7 @@ mod tests {
         ] {
             let conn = library.connect(false, &c).unwrap();
             conn.execute_batch("BEGIN").unwrap();
-            super::super::publication::publish(&conn, &robot, &c).unwrap();
+            super::super::publication::rebuild_robot(&conn, &robot, &c).unwrap();
             conn.execute_batch("COMMIT").unwrap();
             conn.execute_batch(&damage).unwrap();
             drop(conn);

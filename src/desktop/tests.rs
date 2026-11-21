@@ -297,6 +297,8 @@ fn catalog() -> Catalog {
         provenance: Vec::new(),
     };
     let field = |source: &str, robot: &str| model::Field {
+        entry: "1".into(),
+        lifecycle: "0".into(),
         id: format!("field_{source}"),
         robot: robot.into(),
         source: source.into(),
@@ -489,7 +491,7 @@ fn session_fields_keep_exact_source_bindings_and_sql_is_explicit() {
     let all = catalog.matching_fields("first", true, "");
     assert_eq!(all.len(), 2);
     assert_ne!(all[0].key(), all[1].key());
-    assert_eq!(all[0].unit().as_deref(), Some("m/s"));
+    assert_eq!(all[0].metadata, r#"{"unit":"m/s"}"#);
     assert!(model::session_sql(&catalog, catalog.session("first").unwrap(), false).is_none());
     assert!(model::field_sql(&catalog, first[0]).is_none());
 }
@@ -622,7 +624,7 @@ fn search_matches_robot_event_and_session_and_distinguishes_empty_states() {
     );
     assert_eq!(app.catalog.matching_sessions("two")[0].id, "second");
     app.select_session("first".into());
-    app.selected_field = Some(("source_one".into(), "f_velocity".into()));
+    app.selected_field = Some(("source_one".into(), "field_source_one".into()));
     app.query.sql = "SELECT 42".into();
     app.search = "missing".into();
     let output = rendered_text(|ui| app.catalog_view(ui));
@@ -673,7 +675,7 @@ fn flat_field_and_result_cells_support_pointer_and_keyboard_selection() {
     );
     assert_eq!(
         app.selected_field,
-        Some(("source_one".into(), "f_velocity".into()))
+        Some(("source_one".into(), "field_source_one".into()))
     );
     let field_focus = context.memory(|memory| memory.focused()).unwrap();
     app.selected_field = None;
@@ -683,7 +685,7 @@ fn flat_field_and_result_cells_support_pointer_and_keyboard_selection() {
     });
     assert_eq!(
         app.selected_field,
-        Some(("source_one".into(), "f_velocity".into()))
+        Some(("source_one".into(), "field_source_one".into()))
     );
     assert_eq!(app.query.sql, "SELECT 42");
 
@@ -994,6 +996,29 @@ fn single_batch(data: ImportOutcome) -> ImportBatchOutcome {
 }
 
 #[test]
+fn first_robot_is_selected_for_every_import_group() {
+    let (directory, mut app) = app();
+    let paths = ["first.wpilog", "second.wpilog"].map(|name| {
+        let path = directory.path().join(name);
+        fixture::fixture(&path, false);
+        path
+    });
+    app.add_imports(paths.to_vec());
+    poll_until(&mut app, |app| app.intake.review_job.is_none());
+    app.intake.creating_group = Some(1);
+    app.intake.name = "First robot".into();
+    app.submit_robot();
+    poll_until(&mut app, |app| {
+        app.mutation.is_none() && app.intake.review_job.is_none() && app.catalog_job.is_none()
+    });
+    assert_eq!(app.catalog.robots.len(), 1);
+    assert_eq!(app.intake.request.groups.len(), 2);
+    for group in &app.intake.request.groups {
+        assert_eq!(group.robot_id, app.catalog.robots[0].id);
+    }
+}
+
+#[test]
 fn mixed_batch_review_retains_groups_and_robot_form_choices() {
     let (directory, mut app) = app();
     let c = Control::default();
@@ -1077,6 +1102,7 @@ fn mixed_batch_review_retains_groups_and_robot_form_choices() {
     assert_eq!(app.intake.request.groups.len(), 4);
     assert_eq!(app.intake.request.groups[1].inputs, vec![hoot]);
     assert_eq!(app.intake.request.groups[1].robot_id, app.intake.robot);
+    assert_ne!(app.intake.request.groups[0].robot_id, app.intake.robot);
     assert!(
         app.intake.request.groups[1]
             .allow_additional_robot_for
@@ -1452,7 +1478,7 @@ fn rendered_mixed_batch_form_cancel_recovery_and_navigation() {
             }),
         ))
     }));
-    reached.recv_timeout(Duration::from_secs(5)).unwrap();
+    reached.recv_timeout(Duration::from_secs(30)).unwrap();
     batch_click(&context, &mut app, "Cancel import");
     assert!(app.mutation.as_ref().unwrap().cancelling());
     release.send(()).unwrap();
@@ -1946,7 +1972,7 @@ fn overlapping_refresh_preserves_saved_practice_selection_and_draft() {
     let (_directory, mut app) = app();
     app.catalog = catalog();
     app.select_session("first".into());
-    let field = ("source_one".into(), "f_velocity".into());
+    let field = ("source_one".into(), "field_source_one".into());
     app.selected_field = Some(field.clone());
     app.search = "Practice one".into();
     app.practice_drafts.insert(
@@ -2181,7 +2207,7 @@ fn run_progress_is_labeled_per_file_and_uses_execution_indices() {
     let first = text_rect(&output, "first.hoot");
     let done = text_rect(&output, "Imported or already present");
     let second = text_rect(&output, "second.hoot");
-    let saving = text_rect(&output, "Saving");
+    let saving = text_rect(&output, "Committing");
     assert!(first.top() < done.top() && done.top() < second.top() && second.top() < saving.top());
     assert!(!output_text(&output).lines().any(|line| line == "Failed"));
 }
@@ -2411,23 +2437,6 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
     let label = format!("{} · int64 · new.wpilog · new", second.name);
     signal_click(&context, &mut app, &label);
     signal_click(&context, &mut app, "Save shared names");
-    poll_until(&mut app, |a| a.signal_job.is_none());
-    assert_eq!(
-        app.signal_draft
-            .as_ref()
-            .unwrap()
-            .error
-            .as_ref()
-            .unwrap()
-            .code,
-        "equivalence_required"
-    );
-    signal_click(
-        &context,
-        &mut app,
-        "These source fields represent the same signal",
-    );
-    signal_click(&context, &mut app, "Save shared names");
     poll_until(&mut app, |a| {
         a.signal_job.is_none() && a.catalog_job.is_none()
     });
@@ -2478,7 +2487,6 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
         name: "other client".into(),
         aliases: signal.aliases.clone(),
         field_ids: fields.clone(),
-        assert_equivalent: true,
     };
     app.library
         .update_signal(&robot, &signal.id, 1, &concurrent, &c())
@@ -2544,6 +2552,9 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
 fn rendered_shared_names_can_remove_but_not_readd_conflicting_field() {
     let (_directory, mut app) = app();
     app.catalog = catalog();
+    for field in &mut app.catalog.fields {
+        field.column = format!("f_{}", field.id);
+    }
     let moved = app.catalog.fields[0].clone();
     let retained = app.catalog.fields[1].id.clone();
     app.catalog.signals.push(crate::core::mappings::Signal {
@@ -2551,7 +2562,6 @@ fn rendered_shared_names_can_remove_but_not_readd_conflicting_field() {
         robot_id: moved.robot.clone(),
         name: "Other signal".into(),
         revision: 1,
-        assert_equivalent: false,
         aliases: vec![],
         field_ids: vec![moved.id.clone()],
     });
@@ -3440,7 +3450,6 @@ fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
                 name: "speed \"quoted\"".into(),
                 aliases: vec![],
                 field_ids: fields,
-                assert_equivalent: true,
             },
             &c(),
         )

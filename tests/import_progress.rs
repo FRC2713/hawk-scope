@@ -125,3 +125,57 @@ fn terminal_updates_report_each_file_without_reversing_a_commit() {
         1
     );
 }
+
+#[test]
+fn repeated_wide_schema_reuses_columns_and_exposes_both_sources() {
+    let (dir, library, robot) = common::setup();
+    let names: Vec<_> = (0..600).map(|index| format!("signal_{index}")).collect();
+    let fields: Vec<_> = names.iter().map(|name| (name.as_str(), "int64")).collect();
+    let catalog = rusqlite::Connection::open_with_flags(
+        dir.path().join("catalog.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut first_schema = None;
+    for pass in 0..2 {
+        let path = dir.path().join(format!("match-{pass}.wpilog"));
+        common::interpretation_fixture::write(
+            &path,
+            &fields,
+            &[(1, 10, i64::from(pass).to_le_bytes().to_vec())],
+        );
+        let mut updates = Vec::new();
+        library
+            .import_with_progress(&path, &robot, &Control::default(), |phase| {
+                if let ImportPhase::UpdatingColumns { completed, total } = phase {
+                    updates.push((completed, total));
+                }
+                Ok(())
+            })
+            .unwrap();
+        let schema: (i64,i64) = catalog.query_row("SELECT max(schema_version),(SELECT count(*) FROM ducklake_view) FROM ducklake_snapshot",[],|row| Ok((row.get(0)?,row.get(1)?))).unwrap();
+        if pass == 0 {
+            first_schema = Some(schema);
+            assert_eq!(updates.last(), Some(&(4, 4)));
+        } else {
+            assert!(updates.is_empty());
+            assert_eq!(first_schema, Some(schema));
+        }
+    }
+    let query = |sql: &str| {
+        library
+            .query(sql, Default::default(), &Control::default())
+            .unwrap()
+            .rows
+    };
+    assert_eq!(
+        query("SELECT count(*) FROM catalog.recorded_signals")[0][0],
+        "600"
+    );
+    assert_eq!(
+        query("SELECT count(*) FROM catalog.raw_columns")[0][0],
+        "600"
+    );
+    let values = query("SELECT signal_0 FROM signals.test ORDER BY signal_0");
+    assert_eq!(serde_json::json!(values), serde_json::json!([["0"], ["1"]]));
+}

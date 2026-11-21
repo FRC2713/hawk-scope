@@ -1,6 +1,6 @@
 //! Durable readable names. All writes run inside the catalog writer transaction.
 use super::*;
-use duckdb::{Connection, params};
+use duckdb::{Connection, OptionalExt, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -116,7 +116,7 @@ pub(crate) fn column_reservations(
         }
     }
     for column in conn
-        .prepare("SELECT column_name FROM catalog.fields WHERE robot_id=?")?
+        .prepare("SELECT DISTINCT column_name FROM catalog.fields WHERE robot_id=?")?
         .query_map([robot], |r| r.get::<_, String>(0))?
     {
         for suffix in SUFFIXES {
@@ -133,6 +133,7 @@ pub(crate) fn column_reservations(
 }
 #[derive(Default)]
 struct Allocation {
+    pending: Vec<(String, String, String, String)>,
     bound: HashSet<(String, String)>,
     reserved: HashMap<(String, String), HashSet<String>>,
 }
@@ -184,14 +185,12 @@ fn allocate(
         }
     }
     let name = chosen.unwrap();
-    conn.execute(
-        "INSERT INTO catalog.name_bindings VALUES (?,?,?,?,?,1)",
-        params![kind, scope, entity, name, name],
-    )?;
-    conn.execute(
-        "INSERT INTO catalog.name_aliases VALUES (?,?,?,?,?)",
-        params![kind, scope, entity, name, name],
-    )?;
+    allocations.pending.push((
+        kind.to_owned(),
+        scope.to_owned(),
+        entity.to_owned(),
+        name.clone(),
+    ));
     if kind == "field" {
         for suffix in SUFFIXES {
             used.insert(format!("{name}{suffix}"));
@@ -202,6 +201,68 @@ fn allocate(
     allocations.bound.insert(identity);
     Ok(())
 }
+impl Allocation {
+    fn flush(self, conn: &Connection) -> Result<()> {
+        let mut bindings = conn.appender_to_catalog_and_db("name_bindings", "lake", "catalog")?;
+        let mut aliases = conn.appender_to_catalog_and_db("name_aliases", "lake", "catalog")?;
+        for (kind, scope, entity, name) in self.pending {
+            bindings.append_row(params![kind, scope, entity, name, name, 1])?;
+            aliases.append_row(params![kind, scope, entity, name, name])?;
+        }
+        bindings.flush()?;
+        aliases.flush()?;
+        Ok(())
+    }
+}
+
+pub(crate) fn publish_import(
+    conn: &Connection,
+    robot: &str,
+    session: &str,
+    source: &str,
+    fields: &[(String, Vec<String>)],
+    c: &Control,
+) -> Result<()> {
+    let mut allocations = Allocation::default();
+    let bound: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM catalog.name_bindings WHERE kind='session' AND entity_id=?)",
+        [session],
+        |r| r.get(0),
+    )?;
+    if !bound {
+        let title_sql = session_title_sql("lake.");
+        let (title, event): (String, String) = conn.query_row(
+            &format!("SELECT {title_sql},coalesce(s.event,'') FROM catalog.sessions s WHERE id=?"),
+            [session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        allocate(
+            conn,
+            &mut allocations,
+            "session",
+            robot,
+            session,
+            &[title.clone(), format!("{event}_{title}")],
+        )?;
+    }
+    let (path,decoder,bus): (String,String,String) = conn.query_row("SELECT s.original_path,s.decoder,coalesce(p.bus,'') FROM catalog.sources s LEFT JOIN catalog.source_provenance p ON p.source_id=s.id WHERE s.id=?", [source], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let filename = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+    let stem = filename.rsplit_once('.').map_or(filename, |s| s.0);
+    allocate(
+        conn,
+        &mut allocations,
+        "source",
+        session,
+        source,
+        &[stem.to_owned(), format!("{stem}_{decoder}_{bus}")],
+    )?;
+    for (id, candidates) in fields {
+        c.check()?;
+        allocate(conn, &mut allocations, "field", robot, id, candidates)?;
+    }
+    allocations.flush(conn)
+}
+
 /// Record canonical names as reservations, even if a later mapping edit removes them.
 pub(crate) fn reserve_signals(conn: &Connection) -> Result<()> {
     let mut reserved: HashSet<(String, String, String)> = conn
@@ -223,17 +284,35 @@ pub(crate) fn reserve_signals(conn: &Connection) -> Result<()> {
 }
 
 /// Allocate newly published identities in deterministic catalog order.
+pub(crate) fn publish_robot(
+    conn: &Connection,
+    robot: &str,
+    name: &str,
+    season: i32,
+    team: Option<i32>,
+) -> Result<()> {
+    let mut candidates = vec![name.to_owned(), format!("{name}_{season}")];
+    if let Some(team) = team {
+        candidates.push(format!("{name}_{season}_{team}"));
+    }
+    let mut allocations = Allocation::default();
+    allocate(conn, &mut allocations, "robot", "", robot, &candidates)?;
+    allocations.flush(conn)
+}
+
+/// Name hand-built fixture entities with the same rules robot creation and import use.
+#[cfg(test)]
 pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
     storage::validate_raw_columns(conn)?;
     reserve_signals(conn)?;
-    let mut allocations = Allocation {
-        bound: conn
-            .prepare("SELECT kind,entity_id FROM catalog.name_bindings")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<std::result::Result<_, _>>()?,
-        ..Default::default()
+    let bound = |kind: &str| -> Result<HashSet<String>> {
+        Ok(conn
+            .prepare("SELECT entity_id FROM catalog.name_bindings WHERE kind=?")?
+            .query_map([kind], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?)
     };
-    let robots = conn
+    let robots = bound("robot")?;
+    let unbound = conn
         .prepare("SELECT id,name,season,team FROM catalog.robots ORDER BY created_sequence,id")?
         .query_map([], |r| {
             Ok((
@@ -244,56 +323,24 @@ pub(crate) fn publish(conn: &Connection, c: &Control) -> Result<()> {
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    for (id, name, season, team) in robots {
-        c.check()?;
-        let mut candidates = vec![name.clone(), format!("{name}_{season}")];
-        if let Some(team) = team {
-            candidates.push(format!("{name}_{season}_{team}"));
-        }
-        allocate(conn, &mut allocations, "robot", "", &id, &candidates)?;
+    for (id, name, season, team) in unbound.into_iter().filter(|r| !robots.contains(&r.0)) {
+        publish_robot(conn, &id, &name, season, team)?;
     }
-    let title = session_title_sql("lake.");
-    let sessions=conn.prepare(&format!("SELECT s.id,s.robot_id,{title},coalesce(s.event,'') FROM catalog.sessions s ORDER BY s.robot_id,s.modified_sequence,s.id"))?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
-    for (id, robot, title, event) in sessions {
+    let (sources, fields) = (bound("source")?, bound("field")?);
+    let unbound = conn
+        .prepare("SELECT s.id,s.robot_id,r.session_id FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id ORDER BY s.robot_id,r.session_id,s.modified_sequence,s.id")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for (source, robot, session) in unbound.into_iter().filter(|s| !sources.contains(&s.0)) {
         c.check()?;
-        allocate(
-            conn,
-            &mut allocations,
-            "session",
-            &robot,
-            &id,
-            &[title.clone(), format!("{event}_{title}")],
-        )?;
-    }
-    let sources=conn.prepare("SELECT s.id,r.session_id,s.original_path,s.decoder,coalesce(p.bus,'') FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id ORDER BY s.robot_id,r.session_id,s.modified_sequence,s.id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
-    for (id, session, path, decoder, bus) in sources {
-        c.check()?;
-        let filename = path.rsplit(['/', '\\']).next().unwrap_or(&path);
-        let stem = filename.rsplit_once('.').map(|s| s.0).unwrap_or(filename);
-        allocate(
-            conn,
-            &mut allocations,
-            "source",
-            &session,
-            &id,
-            &[stem.to_owned(), format!("{stem}_{decoder}_{bus}")],
-        )?;
-    }
-    let fields=conn.prepare("SELECT f.id,f.robot_id,f.name,n.stable_key,f.declared_type,f.entry_id FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_bindings n ON n.kind='source' AND n.entity_id=f.source_id ORDER BY f.robot_id,o.ordinal,f.id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,i64>(5)?)))?.collect::<std::result::Result<Vec<_>,_>>()?;
-    for (id, robot, path, source, declared, entry) in fields {
-        c.check()?;
-        allocate(
-            conn,
-            &mut allocations,
-            "field",
-            &robot,
-            &id,
-            &[
-                path.clone(),
-                format!("{source}_{path}"),
-                format!("{source}_{path}_{declared}_{entry}"),
-            ],
-        )?;
+        let added = conn
+            .prepare("SELECT f.id,f.name FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.source_id=? ORDER BY o.ordinal,f.id")?
+            .query_map([&source], |r| Ok((r.get::<_, String>(0)?, vec![r.get::<_, String>(1)?])))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|(id, _)| !fields.contains(id))
+            .collect::<Vec<_>>();
+        publish_import(conn, &robot, &session, &source, &added, c)?;
     }
     Ok(())
 }
@@ -313,7 +360,7 @@ pub(crate) fn validate(conn: &Connection) -> Result<()> {
         UNION ALL SELECT 'identity','robot','',id,NULL,NULL,NULL FROM catalog.robots
         UNION ALL SELECT 'identity','session',robot_id,id,NULL,NULL,NULL FROM catalog.sessions
         UNION ALL SELECT 'identity','source',r.session_id,s.id,NULL,NULL,NULL FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id
-        UNION ALL SELECT 'identity','field',robot_id,id,NULL,NULL,NULL FROM catalog.fields")?;
+        UNION ALL SELECT 'identity','field',robot_id,id,NULL,NULL,NULL FROM catalog.fields WHERE column_name='f_' || id")?;
     // (kind, identity) -> (scope, stable key, preferred name).
     let mut bindings = HashMap::new();
     // (kind, scope, folded name) -> (identity, exact spelling).
@@ -388,7 +435,20 @@ pub(crate) fn validate(conn: &Connection) -> Result<()> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceDeclaration {
+    pub id: String,
+    pub source_id: String,
+    pub session_id: String,
+    pub entry_id: i64,
+    pub lifecycle: i64,
+    pub declared_type: String,
+    pub metadata: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Binding {
+    pub recorded_signal_id: Option<String>,
+    pub declarations: Vec<SourceDeclaration>,
     pub kind: String,
     pub entity_id: String,
     pub scope: String,
@@ -422,6 +482,35 @@ pub struct Discovery {
     pub analytical_semantics: String,
 }
 impl Discovery {
+    fn declaration(&self, field_id: &str) -> Option<&SourceDeclaration> {
+        self.fields
+            .iter()
+            .flat_map(|f| &f.declarations)
+            .find(|d| d.id == field_id)
+    }
+    pub fn raw_sample_sql(&self, field_id: &str) -> Option<String> {
+        let field = self
+            .fields
+            .iter()
+            .find(|f| f.declarations.iter().any(|d| d.id == field_id))?;
+        let decl = self.declaration(field_id)?;
+        let session = self
+            .sessions
+            .iter()
+            .find(|s| s.entity_id == decl.session_id)?;
+        let source = self
+            .sources
+            .iter()
+            .find(|s| s.entity_id == decl.source_id)?;
+        let column = quote_identifier(&field.preferred);
+        Some(format!(
+            "SELECT source_time_us, {column} FROM {} WHERE session_key={} AND source_key={} AND {column} IS NOT NULL ORDER BY source_sequence LIMIT 1000",
+            field.relation.as_deref()?,
+            literal(&session.key),
+            literal(&source.key)
+        ))
+    }
+
     pub(crate) fn comparison_for_field(
         &self,
         field_id: &str,
@@ -430,20 +519,17 @@ impl Discovery {
         if !binding.field_ids.iter().any(|id| id == field_id) {
             return None;
         }
-        let field = self.fields.iter().find(|f| f.entity_id == field_id)?;
+        let decl = self.declaration(field_id)?;
         let selected = self
             .sessions
             .iter()
-            .find(|s| Some(&s.entity_id) == field.session_id.as_ref())?;
+            .find(|s| s.entity_id == decl.session_id)?;
         let other = self
             .fields
             .iter()
-            .filter(|f| binding.field_ids.contains(&f.entity_id))
-            .filter_map(|f| {
-                self.sessions
-                    .iter()
-                    .find(|s| Some(&s.entity_id) == f.session_id.as_ref())
-            })
+            .flat_map(|f| &f.declarations)
+            .filter(|f| binding.field_ids.contains(&f.id))
+            .filter_map(|f| self.sessions.iter().find(|s| s.entity_id == f.session_id))
             .filter(|s| s.entity_id != selected.entity_id)
             .map(|s| s.key.as_str())
             .min();
@@ -465,15 +551,15 @@ impl Discovery {
         if !binding.field_ids.iter().any(|id| id == field_id) {
             return None;
         }
-        let field = self.fields.iter().find(|f| f.entity_id == field_id)?;
+        let decl = self.declaration(field_id)?;
         let session = self
             .sessions
             .iter()
-            .find(|s| Some(&s.entity_id) == field.session_id.as_ref())?;
+            .find(|s| s.entity_id == decl.session_id)?;
         let source = self
             .sources
             .iter()
-            .find(|s| Some(&s.entity_id) == field.source_id.as_ref())?;
+            .find(|s| s.entity_id == decl.source_id)?;
         Some(format!(
             "SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY source_sequence LIMIT 1000",
             quote_identifier(&binding.column),
@@ -554,8 +640,6 @@ pub struct AnalyticalBinding {
     pub signal_id: Option<String>,
     pub field_ids: Vec<String>,
     pub column: String,
-    #[serde(skip)]
-    pub(crate) source_column: String,
     pub aliases: Vec<String>,
     pub logical_type: String,
     pub origin_columns: Vec<String>,
@@ -601,11 +685,28 @@ pub(crate) fn analytical_bindings(
         |r| r.get(0),
     )?;
     let relation = format!("signals.{}", quote_identifier(&preferred));
-    let field_sessions: HashMap<String, String> = conn.prepare("SELECT f.id,b.stable_key FROM catalog.fields f JOIN catalog.sources src ON src.id=f.source_id JOIN catalog.recordings rec ON rec.id=src.recording_id JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=rec.session_id AND b.scope=f.robot_id WHERE f.robot_id=?")?.query_map([robot],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<std::result::Result<_,_>>()?;
+    let mut declarations: HashMap<String, Vec<String>> = HashMap::new();
+    let mut field_sessions = HashMap::new();
+    let mut rows = conn.prepare("SELECT f.column_name,f.id,b.stable_key FROM catalog.fields f JOIN catalog.sources src ON src.id=f.source_id JOIN catalog.recordings rec ON rec.id=src.recording_id JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=rec.session_id AND b.scope=f.robot_id WHERE f.robot_id=? ORDER BY f.source_id,f.lifecycle")?;
+    for row in rows.query_map([robot], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })? {
+        let (column, id, session) = row?;
+        declarations.entry(column).or_default().push(id.clone());
+        field_sessions.insert(id, session);
+    }
+    let mut aliases: HashMap<String, Vec<String>> = HashMap::new();
+    for row in conn.prepare("SELECT entity_id,name FROM catalog.name_aliases WHERE kind='field' AND scope=? ORDER BY entity_id,name")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
+        let (id,name)=row?;
+        aliases.entry(id).or_default().push(name);
+    }
     let mut result = Vec::new();
     let mut add = |signal_id: Option<String>,
                    field_ids: Vec<String>,
-                   source_column: String,
                    names: Vec<String>,
                    declared: String| {
         let mut sessions = field_ids
@@ -644,7 +745,7 @@ pub(crate) fn analytical_bindings(
                 .collect::<Vec<_>>(),
         );
         result.push(AnalyticalBinding {
-            robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(), source_column,
+            robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(),
             alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),SUFFIXES[1..].iter().map(|s|format!("{n}{s}")).collect())).collect(),
             aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
             origin_columns: SUFFIXES[1..].iter().map(|s|format!("{column}{s}")).collect(),
@@ -658,8 +759,8 @@ pub(crate) fn analytical_bindings(
         c.check()?;
         let (id, source_column, declared, preferred) = row?;
         let mut names = vec![preferred.clone()];
-        names.extend(conn.prepare("SELECT name FROM catalog.name_aliases WHERE kind='field' AND entity_id=? AND name<>? ORDER BY name")?.query_map(params![id,preferred],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?);
-        add(None,vec![id],source_column,names,declared);
+        names.extend(aliases.remove(&id).unwrap_or_default().into_iter().filter(|s| *s!=preferred));
+        add(None,declarations.get(&source_column).cloned().unwrap_or_default(),names,declared);
     }
     for signal in super::mappings::read_signals(conn, Some(robot))? {
         c.check()?;
@@ -673,8 +774,17 @@ pub(crate) fn analytical_bindings(
             .collect();
         add(
             Some(signal.id),
-            signal.field_ids,
-            signal.name,
+            signal
+                .field_ids
+                .iter()
+                .flat_map(|id| {
+                    declarations
+                        .get(&format!("f_{id}"))
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                })
+                .collect(),
             names,
             declared,
         );
@@ -707,6 +817,20 @@ impl Library {
         let conn = self.connect(false, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
+        let canonical;
+        let entity = if kind == "field" {
+            canonical = conn
+                .query_row(
+                    "SELECT substr(column_name,3) FROM catalog.fields WHERE id=?",
+                    [entity],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+                .ok_or_else(|| Error::new("missing_entity", "Field no longer exists"))?;
+            canonical.as_str()
+        } else {
+            entity
+        };
         let table = if kind == "robot" { "robots" } else { "fields" };
         let found: i64 = conn.query_row(
             &format!("SELECT count(*) FROM catalog.{table} WHERE id=?"),
@@ -780,16 +904,18 @@ impl query::Snapshot {
             c.check()?;
             validate(conn)?;
             c.check()?;
-            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the durable analytical relation. Field bindings retain individual identities; only explicit signal mappings combine fields.".into(),semantics:"Raw observations; no carry or field equivalence. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the durable analytical relation. Signal identities span sources with the same recorded path. Each observation retains its source declaration.".into(),semantics:"Raw observations grouped by recorded signal and SQL type. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
             let title = session_title_sql("lake.");
             let sql = format!(
-                "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
+                "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type,sc.signal_id FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.signal_columns sc ON sc.field_id=f.id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
             );
             c.check()?;
             let bindings = conn
                 .prepare(&sql)?
                 .query_map([], |r| {
                     Ok(Binding {
+                        recorded_signal_id: r.get(12)?,
+                        declarations: Vec::new(),
                         kind: r.get(0)?,
                         entity_id: r.get(1)?,
                         scope: r.get(2)?,
@@ -846,7 +972,27 @@ impl query::Snapshot {
                     "Robot no longer exists; refresh discovery",
                 ));
             }
+            let mut declarations: HashMap<String, Vec<SourceDeclaration>> = HashMap::new();
+            let mut query = conn.prepare("SELECT substr(f.column_name,3),f.id,f.source_id,rec.session_id,f.entry_id,f.lifecycle,f.declared_type,f.metadata FROM catalog.fields f JOIN catalog.sources src ON src.id=f.source_id JOIN catalog.recordings rec ON rec.id=src.recording_id WHERE (? IS NULL OR f.robot_id=?) ORDER BY src.modified_sequence, f.lifecycle")?;
+            for row in query.query_map(params![robot, robot], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    SourceDeclaration {
+                        id: r.get(1)?,
+                        source_id: r.get(2)?,
+                        session_id: r.get(3)?,
+                        entry_id: r.get(4)?,
+                        lifecycle: r.get(5)?,
+                        declared_type: r.get(6)?,
+                        metadata: r.get(7)?,
+                    },
+                ))
+            })? {
+                let (column, decl) = row?;
+                declarations.entry(column).or_default().push(decl);
+            }
             for field in &mut result.fields {
+                field.declarations = declarations.remove(&field.entity_id).unwrap_or_default();
                 c.check()?;
                 let rb = result
                     .robots
@@ -1040,13 +1186,13 @@ mod tests {
     #[test]
     fn registry_validation_preserves_relationship_and_reservation_checks() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(11);
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(12);
             CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.sessions(id VARCHAR,robot_id VARCHAR);
             CREATE TABLE catalog.recordings(id VARCHAR,session_id VARCHAR); CREATE TABLE catalog.sources(id VARCHAR,recording_id VARCHAR);
-            CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR);
+            CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR,column_name VARCHAR);
             INSERT INTO catalog.robots VALUES('r'); INSERT INTO catalog.sessions VALUES('session','r');
             INSERT INTO catalog.recordings VALUES('recording','session'); INSERT INTO catalog.sources VALUES('source','recording');
-            INSERT INTO catalog.fields VALUES('field','r');").unwrap();
+            INSERT INTO catalog.fields VALUES('field','r','f_field');").unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         for (kind, scope, entity, key) in [
             ("robot", "", "r", "robot"),

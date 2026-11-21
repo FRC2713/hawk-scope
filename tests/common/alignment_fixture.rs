@@ -60,7 +60,7 @@ pub fn adapter_cases(
     };
     let rows = |value: Value| serde_json::from_value::<Vec<Vec<Value>>>(value).unwrap();
     let x = b::field(library, target, "x");
-    let field_id = &x[2..];
+    let field_id = b::declaration(library, target, "x");
     let mut cases = vec![AdapterCase {
         session: session.into(),
         sql: project(target, &x),
@@ -111,12 +111,12 @@ pub fn adapter_cases(
                 "-100",
                 "clock_anchor",
                 "0",
-                "42",
-                field_id,
-                target,
-                "2",
-                "115",
-                "15"
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
             ],
             [
                 "4",
@@ -144,7 +144,7 @@ pub fn adapter_cases(
         },
     );
     let x = b::field(library, &rejected, "x");
-    let field_id = &x[2..];
+    let field_id = b::declaration(library, &rejected, "x");
     cases.push(AdapterCase {
         session: session.into(),
         sql: project(&rejected, &x),
@@ -193,7 +193,7 @@ pub fn adapter_cases(
         },
     );
     let x = b::field(library, &overlap, "value");
-    let field_id = &x[2..];
+    let field_id = b::declaration(library, &overlap, "value");
     cases.push(AdapterCase {
         session: session.into(),
         sql: project(reference, &x),
@@ -288,7 +288,7 @@ pub fn adapter_cases(
         },
     );
     let x = b::field(library, &edge, "/DriverStation/Enabled");
-    let field_id = &x[2..];
+    let field_id = b::declaration(library, &edge, "/DriverStation/Enabled");
     cases.push(AdapterCase {
         session: edge_session,
         sql: project(&edge, &x),
@@ -388,7 +388,7 @@ pub fn candidate_requests(
         },
     );
     let session=library.query(&format!("SELECT r.session_id FROM catalog.recordings r JOIN catalog.sources s ON s.recording_id=r.id WHERE s.id='{reference}'"),Default::default(),&b::control()).unwrap().rows[0][0].as_str().unwrap().to_owned();
-    let reference_field = b::field(library, &reference, "speed")[2..].to_owned();
+    let reference_field = b::declaration(library, &reference, "speed");
     let mut requests = Vec::new();
     for (index, proposal) in [
         Proposal::ManualOffset { offset_us: -100 },
@@ -415,7 +415,7 @@ pub fn candidate_requests(
                 session_id: session.clone(),
             },
         );
-        let field = b::field(library, &source, "speed")[2..].to_owned();
+        let field = b::declaration(library, &source, "speed");
         requests.push(CandidateRequest {
             session: session.clone(),
             source,
@@ -435,7 +435,6 @@ pub fn candidate_requests(
                 field_ids: std::iter::once(reference_field)
                     .chain(requests.iter().map(|r| r.field.clone()))
                     .collect(),
-                assert_equivalent: true,
                 ..Default::default()
             },
             &b::control(),

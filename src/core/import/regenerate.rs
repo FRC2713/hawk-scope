@@ -33,12 +33,12 @@ fn compatible(conn: &duckdb::Connection, state: &Source) -> Result<bool> {
         r.get(0)
     })?;
     let hoot = state.decoder == HOOT_DECODER;
-    if schema != 11
+    if schema != 12
         || !(hoot && state.format == 19 || state.decoder == DECODER && state.format == 256)
     {
         return Err(Error::new(
             "incompatible_source",
-            "Regeneration requires catalog schema 11 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
+            "Regeneration requires catalog schema 12 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
         ));
     }
     if state.robot.len() != 32 || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -54,8 +54,9 @@ fn bind_fields(
     source: &str,
     robot: &str,
     fields: &mut [Field],
+    hoot: PreparedHoot<'_, '_>,
 ) -> Result<()> {
-    let mut statement = conn.prepare("SELECT id,robot_id,entry_id,lifecycle,name,declared_type,column_name,metadata FROM catalog.fields WHERE source_id=? ORDER BY lifecycle")?;
+    let mut statement = conn.prepare("SELECT f.id,f.robot_id,f.entry_id,f.lifecycle,f.name,f.declared_type,c.signal_id,f.metadata,c.sql_type FROM catalog.fields f JOIN catalog.signal_columns c ON f.column_name='f_' || c.field_id WHERE f.source_id=? ORDER BY f.lifecycle")?;
     let rows = statement
         .query_map([source], |r| {
             Ok((
@@ -67,6 +68,7 @@ fn bind_fields(
                 r.get::<_, String>(5)?,
                 r.get::<_, String>(6)?,
                 r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -80,6 +82,14 @@ fn bind_fields(
         return Err(invalid());
     }
     for (row, field) in rows.into_iter().zip(fields) {
+        let recorded = hoot.and_then(|(_, report)| report.schema.get(field.entry));
+        let expected = signal_registry::identity(
+            robot,
+            if hoot.is_some() { "hoot" } else { "wpilog" },
+            recorded.map_or("", |s| s.bus.as_str()),
+            recorded.and_then(|s| s.device.as_deref()).unwrap_or(""),
+            &field.name,
+        );
         if row.0.len() != 32
             || !row.0.bytes().all(|b| b.is_ascii_hexdigit())
             || row.1 != robot
@@ -87,7 +97,8 @@ fn bind_fields(
             || row.3 != field.lifecycle
             || row.4 != field.name
             || row.5 != field.declared
-            || row.6 != format!("f_{}", row.0)
+            || row.6 != expected
+            || row.8 != field.sql_type
             || row.7 != field.metadata
         {
             return Err(invalid());
@@ -208,7 +219,7 @@ impl Library {
         let prepared_hoot = hoot_reader.as_ref().zip(hoot_report.as_ref());
         let (mut fields, observations, _) =
             prepare_fields(&bytes, prepared_hoot, c, &mut progress)?;
-        bind_fields(&conn, source, &state.robot, &mut fields)?;
+        bind_fields(&conn, source, &state.robot, &mut fields, prepared_hoot)?;
         let bindings: Vec<_> = fields.iter().map(|field| field.id.clone()).collect();
         progress(ImportPhase::Prepared)?;
         let _writer = self.writer(c)?;
@@ -219,7 +230,7 @@ impl Library {
             ));
         }
         compatible(&conn, &state)?;
-        bind_fields(&conn, source, &state.robot, &mut fields)?;
+        bind_fields(&conn, source, &state.robot, &mut fields, prepared_hoot)?;
         if fields.iter().map(|field| &field.id).ne(bindings.iter()) {
             return Err(Error::new(
                 "conflict",
@@ -256,8 +267,8 @@ impl Library {
             )?;
             conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
             conn.execute("UPDATE catalog.sources SET revision=?,publication_token=?,observations=?,modified_sequence=(SELECT modified_sequence FROM catalog.library) WHERE id=?",params![revision,token,observations,source])?;
-            storage::validate_robot_raw_columns(&conn, &state.robot)?;
-            super::super::publication::publish(&conn, &state.robot, c)?;
+            super::super::publication::validate_recorded(&conn, &state.robot, c)?;
+
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -432,7 +443,7 @@ mod tests {
         for (change, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=99".to_string(),
-                "UPDATE catalog.library SET schema_version=11".to_string(),
+                "UPDATE catalog.library SET schema_version=12".to_string(),
             ),
             (
                 "UPDATE catalog.sources SET decoder='unsupported'".to_string(),

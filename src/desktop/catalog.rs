@@ -526,7 +526,16 @@ impl Desktop {
         {
             self.selected_field = None;
         }
-        ui.weak(format!("{} fields", fields.len()));
+        let mut by_column = std::collections::HashMap::new();
+        let mut groups: Vec<Vec<&model::Field>> = Vec::new();
+        for field in &fields {
+            let index = *by_column.entry(field.column.as_str()).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[index].push(field);
+        }
+        ui.weak(format!("{} fields", groups.len()));
         if fields.is_empty() {
             ui.label(if self.field_search.trim().is_empty() {
                 "No recorded fields."
@@ -568,9 +577,12 @@ impl Desktop {
                 }
             })
             .body(|body| {
-                body.rows(24.0, fields.len(), |mut row| {
-                    let field = &fields[row.index()];
-                    let selected = self.selected_field.as_ref() == Some(&field.key());
+                body.rows(24.0, groups.len(), |mut row| {
+                    let group = &groups[row.index()];
+                    let field = group[0];
+                    let selected = group
+                        .iter()
+                        .any(|f| self.selected_field.as_ref() == Some(&f.key()));
                     row.set_selected(selected);
                     row.col(|ui| {
                         table_value(ui, RichText::new(&field.name).monospace())
@@ -581,6 +593,15 @@ impl Desktop {
                     });
                     if multiple_sources {
                         row.col(|ui| {
+                            let source_count = group
+                                .iter()
+                                .map(|f| &f.source)
+                                .collect::<std::collections::HashSet<_>>()
+                                .len();
+                            if source_count > 1 {
+                                table_value(ui, format!("{source_count} sources"));
+                                return;
+                            }
                             let source = self
                                 .catalog
                                 .sources
@@ -604,6 +625,32 @@ impl Desktop {
             .find(|field| self.selected_field.as_ref() == Some(&field.key()))
         {
             ui.separator();
+            let group = &groups[by_column[field.column.as_str()]];
+            if group.len() > 1 {
+                let label = |f: &model::Field| {
+                    let source = self.catalog.sources.iter().find(|s| s.id == f.source);
+                    let filename = source.map_or("Unavailable", |s| s.filename());
+                    let session = source
+                        .and_then(|s| self.catalog.session(&s.session))
+                        .map(|s| s.title())
+                        .unwrap_or_default();
+                    format!(
+                        "{filename} · {session} · entry {} · declaration {}",
+                        f.entry, f.lifecycle
+                    )
+                };
+                egui::ComboBox::from_id_salt(("field_recording", &field.column))
+                    .selected_text(label(field))
+                    .show_ui(ui, |ui| {
+                        for declaration in group {
+                            ui.selectable_value(
+                                &mut self.selected_field,
+                                Some(declaration.key()),
+                                label(declaration),
+                            );
+                        }
+                    });
+            }
             self.signal_actions(ui, field);
             ui.add(
                 egui::Label::new(RichText::new(&field.name).monospace().strong())
@@ -612,9 +659,6 @@ impl Desktop {
             );
             ui.horizontal_wrapped(|ui| {
                 ui.label(&field.declared);
-                if let Some(unit) = field.unit() {
-                    ui.label(format!("Unit: {unit}"));
-                }
                 let sql = model::field_sql(&self.catalog, field);
                 let response = ui.add_enabled(
                     self.query.job.is_none() && sql.is_some(),
@@ -643,12 +687,11 @@ impl Desktop {
             egui::CollapsingHeader::new("Technical details")
                 .id_salt(field.key())
                 .show(ui, |ui| {
-                    if let Some(binding) = self
-                        .catalog
-                        .names
-                        .as_ref()
-                        .and_then(|n| n.fields.iter().find(|b| b.entity_id == field.id))
-                    {
+                    if let Some(binding) = self.catalog.names.as_ref().and_then(|n| {
+                        n.fields
+                            .iter()
+                            .find(|b| field.column.strip_prefix("f_") == Some(b.entity_id.as_str()))
+                    }) {
                         copy_value(
                             ui,
                             "Readable relation",

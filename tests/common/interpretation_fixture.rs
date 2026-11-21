@@ -83,6 +83,23 @@ pub fn import(
 pub fn field(library: &super::interpretation_core::Library, source: &str, name: &str) -> String {
     library.query(&format!("SELECT column_name FROM catalog.fields WHERE source_id='{source}' AND name='{name}'"), Default::default(), &control()).unwrap().rows[0][0].as_str().unwrap().to_owned()
 }
+pub fn declaration(
+    library: &super::interpretation_core::Library,
+    source: &str,
+    name: &str,
+) -> String {
+    library
+        .query(
+            &format!("SELECT id FROM catalog.fields WHERE source_id='{source}' AND name='{name}'"),
+            Default::default(),
+            &control(),
+        )
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
 pub fn comparison(
     library: &super::interpretation_core::Library,
     robot: &str,

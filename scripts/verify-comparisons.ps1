@@ -173,7 +173,7 @@ try {
         }
         Assert-Check ($tokens.SESSION_A -ne $tokens.SESSION_B -and $tokens.SESSION_B -eq $tokens.SESSION_C) 'Fixture sessions are not distinct A / shared B-C'
         Assert-Check (@($sourceIds | Select-Object -Unique).Count -eq 3) 'Fixture sources are not distinct'
-        $signal = (Invoke-Hawk (@('robot','signal','--robot',$robot,'create','--name','speed','--alias','old_speed','--alias','new_speed','--assert-equivalent') + @($bindings | ForEach-Object { '--field'; $_ }))).data
+        $signal = (Invoke-Hawk (@('robot','signal','--robot',$robot,'create','--name','speed','--alias','old_speed','--alias','new_speed') + @($bindings | ForEach-Object { '--field'; $_ }))).data
         $names = @(Objects (Invoke-Hawk @('catalog','signal_names','--robot',$robot)).data)
         Assert-Check ($names.Count -eq 3) 'Shared-name discovery missing'
         $name = @($names | Where-Object column_name -eq 'speed')[0]

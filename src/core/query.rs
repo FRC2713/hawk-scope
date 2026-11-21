@@ -583,7 +583,7 @@ mod tests {
                 let conn = library.connect(false, &c).unwrap();
                 conn.execute_batch("BEGIN").unwrap();
                 // A metadata-conflicting mapping exposes a qualified readable name.
-                conn.execute_batch(&format!("INSERT INTO catalog.signals VALUES ('00000000000000000000000000000001','{robot}','session_key',1,true); INSERT INTO catalog.signal_fields VALUES ('00000000000000000000000000000001','{first}');")).unwrap();
+                conn.execute_batch(&format!("INSERT INTO catalog.signals VALUES ('00000000000000000000000000000001','{robot}','session_key',1); INSERT INTO catalog.signal_fields VALUES ('00000000000000000000000000000001','{first}');")).unwrap();
                 super::super::names::publish(&conn, &c).unwrap();
                 super::super::publication::publish(&conn, robot, &c).unwrap();
                 conn.execute_batch("COMMIT").unwrap();

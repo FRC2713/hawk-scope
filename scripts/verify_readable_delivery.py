@@ -128,7 +128,7 @@ def verify(app, skills, output):
     names = checks.data('names', 'discover', '--robot', robot)
     fields = {f['original_path']: f['entity_id'] for f in names['fields']}
     checks.data('robot', 'signal', '--robot', robot, 'create', '--name', 'speed', '--field',
-                fields['old_speed'], '--field', fields['new_speed'], '--assert-equivalent')
+                fields['old_speed'], '--field', fields['new_speed'])
     sql = examples(checks.data('names', 'discover', '--robot', robot))
     require(set(sql) == set(expected), 'Missing task or oracle')
     sql_dir = output / 'sql'

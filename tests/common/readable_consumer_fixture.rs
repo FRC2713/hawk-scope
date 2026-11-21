@@ -25,7 +25,7 @@ pub fn setup(library: &Library, directory: &Path) -> Discovery {
             &robot,
             ImportDestination::CreateSession { label: name.into() },
         );
-        fields.push(base::field(library, &source, name)[2..].to_owned());
+        fields.push(base::declaration(library, &source, name));
     }
     library
         .create_signal(
@@ -34,7 +34,6 @@ pub fn setup(library: &Library, directory: &Path) -> Discovery {
                 name: "speed".into(),
                 aliases: vec!["velocity".into()],
                 field_ids: fields,
-                assert_equivalent: true,
             },
             &base::control(),
         )

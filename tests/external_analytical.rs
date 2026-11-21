@@ -166,7 +166,7 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
             label: "One".into(),
         },
     );
-    let x = fixture::field(&library, &source, "x")[2..].to_owned();
+    let x = fixture::declaration(&library, &source, "x");
     let signal = library
         .create_signal(
             &robot,
@@ -174,7 +174,6 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
                 name: "speed".into(),
                 aliases: vec![],
                 field_ids: vec![x],
-                assert_equivalent: true,
             },
             &fixture::control(),
         )

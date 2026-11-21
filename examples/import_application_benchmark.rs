@@ -54,6 +54,8 @@ fn phase_name(phase: ImportPhase) -> &'static str {
         ImportPhase::Writing => "catalog_setup",
         ImportPhase::CreatingFields { .. } => "creating_fields",
         ImportPhase::Buffering { .. } | ImportPhase::WritingRows { .. } => "telemetry",
+        ImportPhase::UpdatingColumns { .. } => "publication",
+        ImportPhase::Aligning => "alignment",
         ImportPhase::Flushing => "flushing",
         ImportPhase::BeforeCommit => "commit",
         ImportPhase::Completed | ImportPhase::Failed | ImportPhase::NotAttempted => "terminal",

@@ -53,7 +53,6 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
                 name: "signal:session_key".into(),
                 aliases: vec!["drive speed".into()],
                 field_ids: vec![x.entity_id.clone()],
-                assert_equivalent: true,
             },
             &fixture::control(),
         )
@@ -203,7 +202,6 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
                 name: "velocity".into(),
                 aliases: vec!["drive speed".into()],
                 field_ids: signal.field_ids,
-                assert_equivalent: true,
             },
             &fixture::control(),
         )
@@ -425,7 +423,6 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
                 name: "FIELD:signal:quoted \"value\"".into(),
                 aliases: vec!["SIGNAL:nested".into()],
                 field_ids: vec![y.entity_id.clone()],
-                assert_equivalent: true,
             },
             &fixture::control(),
         )
@@ -512,7 +509,6 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
                 &SignalInput {
                     name: "cross robot".into(),
                     field_ids: vec![y.entity_id.clone(), od.fields[0].entity_id.clone()],
-                    assert_equivalent: true,
                     ..Default::default()
                 },
                 &fixture::control()
@@ -526,7 +522,6 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
                 &SignalInput {
                     name: "wrong type".into(),
                     field_ids: vec![x.entity_id.clone(), y.entity_id.clone()],
-                    assert_equivalent: true,
                     ..Default::default()
                 },
                 &fixture::control()
@@ -609,7 +604,7 @@ fn readable_signals_competing_origins_remain_null() {
                 .entity_id
                 .clone();
         } else {
-            fields.push(fixture::field(&library, &source, "x")[2..].to_owned());
+            fields.push(fixture::declaration(&library, &source, "x"));
         }
     }
     library
@@ -618,7 +613,6 @@ fn readable_signals_competing_origins_remain_null() {
             &SignalInput {
                 name: "combined".into(),
                 field_ids: fields,
-                assert_equivalent: true,
                 ..Default::default()
             },
             &fixture::control(),
@@ -668,7 +662,7 @@ fn readable_signals_explicit_rename_mapping_and_session_comparison() {
                 label: "Duplicate label".into(),
             },
         );
-        fields.push(fixture::field(&library, &source, name)[2..].to_owned());
+        fields.push(fixture::declaration(&library, &source, name));
     }
     // These sessions sort before the mapped sessions but contain no mapped fields.
     for (label, value) in [("A unrelated", 11i64), ("B unrelated", 12i64)] {
@@ -687,27 +681,26 @@ fn readable_signals_explicit_rename_mapping_and_session_comparison() {
             },
         );
     }
-    assert!(
-        library
-            .create_signal(
-                &robot,
-                &SignalInput {
-                    name: "speed".into(),
-                    field_ids: fields.clone(),
-                    ..Default::default()
-                },
-                &fixture::control()
-            )
-            .is_err()
-    );
-    library
+    let mapped = library
         .create_signal(
             &robot,
             &SignalInput {
                 name: "speed".into(),
+                field_ids: fields.clone(),
+                ..Default::default()
+            },
+            &fixture::control(),
+        )
+        .unwrap();
+    library
+        .update_signal(
+            &robot,
+            &mapped.id,
+            mapped.revision,
+            &SignalInput {
+                name: "speed".into(),
                 aliases: vec!["old speed".into()],
                 field_ids: fields,
-                assert_equivalent: true,
             },
             &fixture::control(),
         )
@@ -745,29 +738,44 @@ fn readable_signals_explicit_rename_mapping_and_session_comparison() {
             .collect::<Vec<_>>(),
         vec![json!("3"), json!("5")]
     );
-    // Individual field projections must also select their own source session.
+    // Each example selects only sessions where the typed column was declared.
     for binding in d.analytical.iter().filter(|b| b.signal_id.is_none()) {
         let field = d
             .fields
             .iter()
-            .find(|f| f.entity_id == binding.field_ids[0])
+            .find(|f| {
+                f.declarations
+                    .iter()
+                    .any(|decl| binding.field_ids.contains(&decl.id))
+            })
             .unwrap();
-        let session = d
-            .sessions
+        let mut session_keys: Vec<_> = field
+            .declarations
             .iter()
-            .find(|s| Some(&s.entity_id) == field.session_id.as_ref())
-            .unwrap();
-        for sql in [
-            &binding.session_example,
-            &binding.comparison_example,
-            &binding.rename_example,
+            .map(|decl| {
+                d.sessions
+                    .iter()
+                    .find(|s| s.entity_id == decl.session_id)
+                    .unwrap()
+                    .key
+                    .clone()
+            })
+            .collect();
+        session_keys.sort();
+        session_keys.dedup();
+        for (sql, keys) in [
+            (&binding.session_example, &session_keys[..1]),
+            (&binding.comparison_example, session_keys.as_slice()),
+            (&binding.rename_example, session_keys.as_slice()),
         ] {
             let result = library
                 .query(sql, Limits::default(), &fixture::control())
                 .unwrap();
-            assert_eq!(result.rows.len(), 1, "{sql}");
-            assert_eq!(result.rows[0][1], session.key, "{sql}");
-            assert!(!result.rows[0].last().unwrap().is_null(), "{sql}");
+            assert_eq!(result.rows.len(), keys.len(), "{sql}");
+            for (row, key) in result.rows.iter().zip(keys) {
+                assert_eq!(row[1], key.as_str(), "{sql}");
+                assert!(!row.last().unwrap().is_null(), "{sql}");
+            }
         }
     }
     let rows = library

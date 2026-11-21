@@ -2,8 +2,8 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. The supported contract is **metadata schema 11, typed-payload
-layout 1, SQL contract 2, generator 2, archive format 5**. Earlier metadata and
+historical evidence. The supported contract is **metadata schema 12, typed-payload
+layout 1, SQL contract 2, generator 2, archive format 6**. Earlier metadata and
 archives are rejected without mutation or conversion. There is no upgrade command
 or automatic migration. See [knowledge handoff](knowledge-handoff.md) for knowledge
 storage and [the direct SQL guide](external-raw-development.md) for repair and restore.
@@ -46,8 +46,7 @@ time only where clocks are comparable.
 `robot signal --robot ID create|edit|list|remove` and desktop **Add shared name** /
 **Edit shared names** use explicit direct field associations. Edits replace the
 full name/alias/membership set and require the expected revision. Removal requires
-the signal ID as confirmation. Known type/unit/meaning conflicts are rejected;
-missing meaning/unit evidence requires asserted equivalence for multiple fields.
+the signal ID as confirmation. Mapped columns require the same SQL type. Units and meaning remain recorded metadata.
 There is no fuzzy matching, alias chain, conversion or cross-robot association.
 All discovered names return the same value and actual origin. Raw data is unchanged.
 
@@ -99,10 +98,10 @@ fixtures with stricter 30-second command deadlines, not changed product limits.
 ## Recovery and package evidence
 
 Regeneration uses hash/length-verified managed originals, retaining source/field
-identities, mappings, placement, provenance and raw timestamps. Archive 5 includes
+identities, mappings, placement, provenance and raw timestamps. Archive 6 includes
 all application tables and referenced originals with logical types/counts/hashes.
 Restore validates into a new library using matching DuckDB/DuckLake/SQLite runtime
-versions. Preserve schema 11/layout 1/archive 5 and extend round-trip tests when
+versions. Preserve schema 12/layout 1/archive 6 and extend round-trip tests when
 adding durable data. Future durable objects/files need explicit archive coverage.
 Do not delete original or lock files manually. Maintenance is not corruption repair.
 

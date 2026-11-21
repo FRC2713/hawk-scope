@@ -223,7 +223,9 @@ impl ImportTrace {
                 "writing_telemetry"
             }
             ImportPhase::Flushing => "flushing",
-            ImportPhase::BeforeCommit => "publishing",
+            ImportPhase::Aligning => "alignment",
+            ImportPhase::UpdatingColumns { .. } => "publication",
+            ImportPhase::BeforeCommit => "commit",
             _ => "checking",
         };
         if next != self.phase {

@@ -212,8 +212,8 @@ fn build(conn: &Connection, request: &CandidateRequest, c: &Control) -> Result<C
             "Choose a target and the established reference segment in the same session",
         ));
     }
-    let (target_label, kind, metadata, target_samples) = samples(conn, &target, &request.field, c)?;
-    let (reference_label, other_kind, other_metadata, reference_samples) =
+    let (target_label, kind, _, target_samples) = samples(conn, &target, &request.field, c)?;
+    let (reference_label, other_kind, _, reference_samples) =
         samples(conn, &reference, &request.reference_field, c)?;
     let mut similarity = None;
     let mut overlap = 0;
@@ -256,12 +256,17 @@ fn build(conn: &Connection, request: &CandidateRequest, c: &Control) -> Result<C
                     "Correlation integers must fit exact double precision",
                 ));
             }
-            let a = super::mappings::field_evidence(&metadata)?;
-            let b = super::mappings::field_evidence(&other_metadata)?;
-            let mapped:i64=conn.query_row("SELECT count(*) FROM catalog.signal_fields a JOIN catalog.signal_fields b ON a.signal_id=b.signal_id WHERE a.field_id=? AND b.field_id=?",params![request.field,request.reference_field],|r|r.get(0))?;
-            if kind != other_kind || a.unit != b.unit || a.meaning != b.meaning || mapped == 0 {
+            let linked: bool = conn.query_row(
+                "SELECT a.column_name=b.column_name OR EXISTS (
+                SELECT 1 FROM catalog.signal_fields x JOIN catalog.signal_fields y USING(signal_id)
+                WHERE 'f_' || x.field_id=a.column_name AND 'f_' || y.field_id=b.column_name
+            ) FROM catalog.fields a,catalog.fields b WHERE a.id=? AND b.id=?",
+                params![request.field, request.reference_field],
+                |r| r.get(0),
+            )?;
+            if kind != other_kind || !linked {
                 return Err(invalid(
-                    "Correlation requires explicitly mapped equivalent fields with compatible types and metadata",
+                    "Choose the same numeric signal or explicitly mapped numeric fields",
                 ));
             }
             let span = max_offset_us

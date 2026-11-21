@@ -110,7 +110,7 @@ fn native_repair_archive_and_managed_regeneration() {
         ));
         std::fs::remove_file(input).unwrap();
     }
-    let x = fixture::field(&library, &sources[0], "x")[2..].to_owned();
+    let x = fixture::declaration(&library, &sources[0], "x");
     library
         .create_signal(
             &robot,
@@ -118,7 +118,6 @@ fn native_repair_archive_and_managed_regeneration() {
                 name: "speed".into(),
                 aliases: vec!["old_speed".into()],
                 field_ids: vec![x],
-                assert_equivalent: true,
             },
             &c,
         )

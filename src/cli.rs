@@ -278,9 +278,6 @@ struct SignalFields {
     aliases: Vec<String>,
     #[arg(long = "field", required = true)]
     field_ids: Vec<String>,
-    /// Confirm equivalence where unit or meaning evidence is missing.
-    #[arg(long)]
-    assert_equivalent: bool,
 }
 impl From<SignalFields> for hawk_scope::core::mappings::SignalInput {
     fn from(f: SignalFields) -> Self {
@@ -288,7 +285,6 @@ impl From<SignalFields> for hawk_scope::core::mappings::SignalInput {
             name: f.name,
             aliases: f.aliases,
             field_ids: f.field_ids,
-            assert_equivalent: f.assert_equivalent,
         }
     }
 }

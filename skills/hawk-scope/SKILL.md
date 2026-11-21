@@ -34,7 +34,7 @@ Choose the requested action before following the analysis steps below:
    `source_provenance` and `schema`. Retain the responses. Resolve the requested
    names to unique identities and exact fields/types/relations. Missing or ambiguous
    identities or fields require reporting or clarification; do not substitute or
-   broaden scope. Repeated names do not prove equivalence; inspect explicit mappings.
+   broaden scope. Exact recorded paths share a typed column across sources on a robot. Inspect explicit mappings for different paths.
 3. Read [knowledge-contract.md](knowledge-contract.md) and proactively search applicable knowledge now, before analysis. Inspect its source evidence and distinguish recalled claims from current telemetry. For a general inventory question, discover robot/season scope first; do not use maintenance-wide recall.
 4. Write one SELECT/WITH using discovered identifiers and explicit robot, session
    and source predicates. Quote identifiers with doubled embedded double quotes.

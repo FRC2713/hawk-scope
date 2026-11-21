@@ -171,6 +171,11 @@ fn explicit_runs_replays_destinations_duplicates_and_cancellation() {
         query("SELECT count(DISTINCT bus) FROM catalog.source_provenance").rows[0][0],
         "2"
     );
+    let independent = query(
+        "SELECT path,count(DISTINCT signal_id),count(DISTINCT bus) FROM catalog.recorded_signals GROUP BY path ORDER BY path",
+    );
+    assert!(!independent.rows.is_empty());
+    assert!(independent.rows.iter().all(|r| r[1] == "2" && r[2] == "2"));
     assert!(import(&robot, &selection, ImportOptions::default()).complete);
     assert_eq!(
         query("SELECT count(*) FROM catalog.recordings").rows[0][0],

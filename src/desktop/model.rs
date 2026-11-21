@@ -70,6 +70,8 @@ impl Source {
 }
 #[derive(Clone, Debug)]
 pub struct Field {
+    pub entry: String,
+    pub lifecycle: String,
     pub id: String,
     pub robot: String,
     pub source: String,
@@ -231,6 +233,8 @@ impl Catalog {
             .rows
             .into_iter()
             .map(|row| Field {
+                entry: text(&row[3]),
+                lifecycle: text(&row[4]),
                 id: text(&row[0]),
                 robot: text(&row[1]),
                 source: text(&row[2]),
@@ -341,12 +345,7 @@ impl Catalog {
 }
 impl Field {
     pub fn key(&self) -> (String, String) {
-        (self.source.clone(), self.column.clone())
-    }
-    pub fn unit(&self) -> Option<String> {
-        crate::core::mappings::field_evidence(&self.metadata)
-            .ok()?
-            .unit
+        (self.source.clone(), self.id.clone())
     }
 }
 pub fn text(v: &Value) -> String {
@@ -357,14 +356,7 @@ pub fn text(v: &Value) -> String {
     }
 }
 pub fn field_sql(catalog: &Catalog, field: &Field) -> Option<String> {
-    catalog
-        .names
-        .as_ref()?
-        .fields
-        .iter()
-        .find(|b| b.entity_id == field.id && b.source_id.as_deref() == Some(&field.source))?
-        .raw_example
-        .clone()
+    catalog.names.as_ref()?.raw_sample_sql(&field.id)
 }
 pub fn session_sql(catalog: &Catalog, session: &Session, analytical: bool) -> Option<String> {
     catalog.names.as_ref()?.session_sql(&session.id, analytical)

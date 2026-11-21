@@ -24,6 +24,8 @@ fn robots(conn: &Connection) -> Result<Vec<String>> {
 }
 
 pub(crate) fn validate(conn: &Connection, c: &Control) -> Result<()> {
+    storage::validate_raw_columns(conn)?;
+    storage::validate_signal_registry(conn)?;
     publication::require(conn)?;
     for robot in robots(conn)? {
         publication::validate_robot(conn, &robot, c)?;
@@ -69,7 +71,7 @@ pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
             ))
         },
     ) {
-        if (contract, generator) != (2, 2) || metadata != 11 {
+        if (contract, generator) != (2, 2) || metadata != 12 {
             return Err(Error::new(
                 "publication_incompatible",
                 "Unsupported SQL contract or generator version. Use a compatible application.",
@@ -84,7 +86,7 @@ pub(crate) fn reconstruct(conn: &Connection, c: &Control) -> Result<()> {
     conn.execute_batch("CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS discovery")?;
     publication::rebuild_discovery(conn)?;
     for robot in robots(conn)? {
-        publication::publish(conn, &robot, c)?;
+        publication::rebuild_robot(conn, &robot, c)?;
     }
     validate(conn, c)
 }
@@ -105,7 +107,7 @@ impl Library {
         check_public_versions(&conn)?;
         let outcome = || RecoveryOutcome {
             status: "repaired",
-            metadata_version: 11,
+            metadata_version: 12,
             contract_version: 2,
             generator_version: 2,
         };
@@ -150,7 +152,7 @@ impl Library {
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            if state != (11, sequence + 1) {
+            if state != (12, sequence + 1) {
                 return Err(Error::new(
                     "publication_failed",
                     "Publication did not commit. Retry the explicit repair.",
@@ -388,7 +390,7 @@ mod tests {
             (
                 "UPDATE catalog.library SET schema_version=9",
                 "unsupported_schema",
-                "UPDATE catalog.library SET schema_version=11",
+                "UPDATE catalog.library SET schema_version=12",
             ),
             (
                 "UPDATE catalog.storage_layout SET version=99",

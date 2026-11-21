@@ -206,11 +206,13 @@ fn transitions_require_real_edges_and_unique_offset() {
 fn overlap_reset_equal_times_and_competing_mapped_origins() {
     use hawk_scope::core::mappings::SignalInput;
     let (dir, lib, robot) = common::setup();
-    let fields = [
-        ("/SystemStats/SystemTimeValid", "boolean"),
-        ("/SystemStats/EpochTimeMicros", "int64"),
-        ("value", "int64"),
-    ];
+    let fields = |value_path| {
+        [
+            ("/SystemStats/SystemTimeValid", "boolean"),
+            ("/SystemStats/EpochTimeMicros", "int64"),
+            (value_path, "int64"),
+        ]
+    };
     let observations = |shift: u64, value: i64, reset: bool| {
         let mut rows = vec![
             (1, 13 + shift, vec![1]),
@@ -228,7 +230,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     let path = dir.path().join("alignment-overlap-reference.wpilog");
     base::write(
         &path,
-        &fields,
+        &fields("reference_value"),
         &[
             (1, 10, vec![1]),
             (2, 11, 1000011i64.to_le_bytes().to_vec()),
@@ -247,7 +249,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     );
     let session = session(&lib);
     let path = dir.path().join("alignment-overlap-target.wpilog");
-    base::write(&path, &fields, &observations(100, 7, true));
+    base::write(&path, &fields("target_value"), &observations(100, 7, true));
     let b = base::import(
         &lib,
         &path,
@@ -256,8 +258,8 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             session_id: session.clone(),
         },
     );
-    let x = base::field(&lib, &a, "value");
-    let y = base::field(&lib, &b, "value");
+    let x = base::field(&lib, &a, "reference_value");
+    let y = base::field(&lib, &b, "target_value");
     let sql = format!(
         "SELECT _hs_source_sequence,{x},{y},{y}_origin_sequence,{y}_origin_time_us,{y}_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
     );
@@ -315,8 +317,24 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         ),
         vec![vec![Value::Null, json!("99"), Value::Null]]
     );
+    // Unlike the three value paths, this path is shared without an explicit mapping.
+    // At aligned time 20 the latest update is B's validity sample at 13.
+    let validity = "/SystemStats/SystemTimeValid";
+    let valid_column = base::field(&lib, &a, validity);
+    assert_eq!(valid_column, base::field(&lib, &b, validity));
+    let valid_at_20 = format!(
+        "SELECT {valid_column},{valid_column}_origin_source_id,{valid_column}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
+    );
+    assert_eq!(
+        rows(&lib, &valid_at_20),
+        vec![vec![
+            json!(true),
+            json!(b),
+            json!(base::declaration(&lib, &b, validity))
+        ]]
+    );
     let path = dir.path().join("alignment-competing-target.wpilog");
-    base::write(&path, &fields, &observations(200, 9, false));
+    base::write(&path, &fields("other_value"), &observations(200, 9, false));
     let d = base::import(
         &lib,
         &path,
@@ -325,7 +343,11 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             session_id: session,
         },
     );
-    let z = base::field(&lib, &d, "value");
+    assert_eq!(valid_column, base::field(&lib, &d, validity));
+    // B and D now both contribute at aligned time 13. Even identical payloads
+    // cannot identify a unique origin, so both the carried value and origin are null.
+    assert_eq!(rows(&lib, &valid_at_20), vec![vec![Value::Null; 3]]);
+    let z = base::field(&lib, &d, "other_value");
     assert_eq!(
         rows(
             &lib,
@@ -341,7 +363,6 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             name: "shared".into(),
             aliases: vec!["alias".into()],
             field_ids: vec![y[2..].into(), z[2..].into()],
-            assert_equivalent: true,
         },
         &base::control(),
     )

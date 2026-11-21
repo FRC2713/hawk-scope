@@ -4,8 +4,8 @@ use locking::Lock;
 /// The raw SQL star projection is a durable part of the catalog contract.
 pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
     let invalid: i64 = conn.query_row("SELECT
-        (SELECT count(*) FROM catalog.fields f WHERE (SELECT count(*) FROM catalog.raw_columns o WHERE o.field_id=f.id AND o.robot_id=f.robot_id)<>1)
-        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.robot_id=o.robot_id))
+        (SELECT count(*) FROM catalog.fields f WHERE (SELECT count(*) FROM catalog.raw_columns o WHERE f.column_name='f_' || o.field_id AND o.robot_id=f.robot_id)<>1)
+        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.column_name='f_' || o.field_id AND f.robot_id=o.robot_id))
         + (SELECT count(*) FROM (SELECT robot_id,ordinal FROM catalog.raw_columns GROUP BY robot_id,ordinal HAVING count(*)<>1))
         + (SELECT count(*) FROM (SELECT field_id FROM catalog.raw_columns GROUP BY field_id HAVING count(*)<>1))", [], |r| r.get(0))?;
     if invalid != 0 {
@@ -21,8 +21,8 @@ pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
 pub(crate) fn validate_robot_raw_columns(conn: &Connection, robot: &str) -> Result<()> {
     let robot = literal(robot);
     let invalid:i64 = conn.query_row(&format!("SELECT
-        (SELECT count(*) FROM catalog.fields f WHERE f.robot_id={robot} AND (SELECT count(*) FROM catalog.raw_columns o WHERE o.field_id=f.id AND o.robot_id=f.robot_id)<>1)
-        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.robot_id={robot} AND (o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.robot_id=o.robot_id)))
+        (SELECT count(*) FROM catalog.fields f WHERE f.robot_id={robot} AND (SELECT count(*) FROM catalog.raw_columns o WHERE f.column_name='f_' || o.field_id AND o.robot_id=f.robot_id)<>1)
+        + (SELECT count(*) FROM catalog.raw_columns o WHERE o.robot_id={robot} AND (o.ordinal IS NULL OR o.ordinal<0 OR NOT EXISTS (SELECT 1 FROM catalog.fields f WHERE f.id=o.field_id AND f.column_name='f_' || o.field_id AND f.robot_id=o.robot_id)))
         + (SELECT count(*) FROM (SELECT ordinal FROM catalog.raw_columns WHERE robot_id={robot} GROUP BY ordinal HAVING count(*)<>1))
         + (SELECT count(*) FROM (SELECT field_id FROM catalog.raw_columns WHERE robot_id={robot} GROUP BY field_id HAVING count(*)<>1))"),[],|r|r.get(0))?;
     if invalid != 0 {
@@ -30,6 +30,83 @@ pub(crate) fn validate_robot_raw_columns(conn: &Connection, robot: &str) -> Resu
             "invalid_catalog",
             "Missing or invalid raw column ordering bindings",
         ));
+    }
+    Ok(())
+}
+
+/// Full registry audit for archive and recovery. Ordinary imports validate only the incoming keys.
+pub(crate) fn validate_signal_registry(conn: &Connection) -> Result<()> {
+    let invalid = || {
+        Error::new(
+            "invalid_catalog",
+            "Invalid recorded signal or typed column binding",
+        )
+    };
+    let mut signals = std::collections::HashMap::new();
+    let mut rows = conn.prepare(
+        "SELECT robot_id,signal_id,format,bus,device,path FROM catalog.recorded_signals",
+    )?;
+    for row in rows.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, String>(5)?,
+        ))
+    })? {
+        let (robot, id, format, bus, device, path) = row?;
+        if id != super::import::signal_registry::identity(&robot, &format, &bus, &device, &path)
+            || signals.insert(id, (robot, path)).is_some()
+        {
+            return Err(invalid());
+        }
+    }
+    let broken:i64 = conn.query_row("SELECT
+       (SELECT count(*) FROM (SELECT signal_id,sql_type FROM catalog.signal_columns GROUP BY ALL HAVING count(*)<>1))
+       +(SELECT count(*) FROM (SELECT field_id FROM catalog.signal_columns GROUP BY ALL HAVING count(*)<>1))
+       +(SELECT count(*) FROM catalog.recorded_signals s ANTI JOIN catalog.signal_columns c USING(signal_id))
+       +(SELECT count(*) FROM catalog.signal_columns c ANTI JOIN catalog.recorded_signals s USING(signal_id))
+       +(SELECT count(*) FROM catalog.signal_columns c ANTI JOIN catalog.raw_columns o USING(field_id))
+       +(SELECT count(*) FROM catalog.raw_columns o ANTI JOIN catalog.signal_columns c USING(field_id))", [], |r|r.get(0))?;
+    if broken != 0 {
+        return Err(invalid());
+    }
+    let mut rows=conn.prepare("SELECT f.robot_id,f.name,f.declared_type,c.sql_type,c.signal_id,s.format,s.bus,s.device,f.metadata,p.format,p.bus FROM catalog.fields f JOIN catalog.signal_columns c ON f.column_name='f_' || c.field_id JOIN catalog.recorded_signals s USING(signal_id) LEFT JOIN catalog.source_provenance p ON p.source_id=f.source_id")?;
+    let mut rows = rows.query([])?;
+    while let Some(row) = rows.next()? {
+        let (robot, path, declared, sql_type, signal): (String, String, String, String, String) = (
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        );
+        if signals.get(&signal) != Some(&(robot, path))
+            || super::import::sql_type(&declared) != sql_type
+        {
+            return Err(invalid());
+        }
+        let format: String = row.get(5)?;
+        let original_format: Option<String> = row.get(9)?;
+        if original_format.as_deref() != Some(format.as_str()) {
+            return Err(invalid());
+        }
+        if format == "hoot" {
+            let metadata: String = row.get(8)?;
+            let metadata: serde_json::Value =
+                serde_json::from_str(&metadata).map_err(|_| invalid())?;
+            let bus: String = row.get(6)?;
+            let device: String = row.get(7)?;
+            if metadata["bus"].as_str() != Some(bus.as_str())
+                || metadata["device"].as_str().unwrap_or("") != device
+            {
+                return Err(invalid());
+            }
+        } else if format != "wpilog" {
+            return Err(invalid());
+        }
     }
     Ok(())
 }
@@ -246,20 +323,20 @@ impl Library {
         c.check().and(result)?;
         Ok(conn)
     }
-    fn validate_schema(&self, conn: &Connection) -> Result<()> {
+    fn validate_format(&self, conn: &Connection) -> Result<()> {
         let versions = conn
             .prepare("SELECT schema_version FROM catalog.library")
             .and_then(|mut q| {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if !matches!(&versions,Ok(v) if v.as_slice()==[11]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[12]) {
             let mut error = Error::new(
                 "unsupported_schema",
-                "This library uses an unsupported metadata version. Open it with a compatible application.",
+                "This library uses an unsupported metadata version. Create a new library and reimport the original logs.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[11]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[12]}),
             );
             return Err(error);
         }
@@ -272,13 +349,17 @@ impl Library {
         if !matches!(&layout,Ok(v) if v.as_slice()==[("typed_payload".to_owned(),1)]) {
             let mut error = Error::new(
                 "unsupported_layout",
-                "This library uses an unsupported telemetry format. Open it with a compatible application.",
+                "This library uses an unsupported telemetry format. Create a new library and reimport the original logs.",
             );
             error.details = Some(
                 serde_json::json!({"path":self.root,"layout":format!("{layout:?}"),"supported":"typed_payload1"}),
             );
             return Err(error);
         }
+        Ok(())
+    }
+    fn validate_schema(&self, conn: &Connection) -> Result<()> {
+        self.validate_format(conn)?;
         validate_session_references(conn)?;
         super::alignment::validate(conn)?;
         super::mappings::validate_mappings(conn)?;
@@ -334,9 +415,11 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
- CREATE TABLE IF NOT EXISTS catalog.signals (id VARCHAR, robot_id VARCHAR, name VARCHAR, revision BIGINT, assert_equivalent BOOLEAN);
+ CREATE TABLE IF NOT EXISTS catalog.signals (id VARCHAR, robot_id VARCHAR, name VARCHAR, revision BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.signal_fields (signal_id VARCHAR, field_id VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.signal_aliases (signal_id VARCHAR, name VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.recorded_signals (robot_id VARCHAR, signal_id VARCHAR, format VARCHAR, bus VARCHAR, device VARCHAR, path VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.signal_columns (signal_id VARCHAR, field_id VARCHAR, sql_type VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.raw_columns (field_id VARCHAR, robot_id VARCHAR, ordinal BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.knowledge (id VARCHAR, revision BIGINT, title VARCHAR, claim VARCHAR, scope_kind VARCHAR, robot_id VARCHAR, season INTEGER, status VARCHAR, record_json VARCHAR);
@@ -351,7 +434,7 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,11,?)",
+                "INSERT INTO catalog.library VALUES (?,12,?)",
                 params![library_id, modified_sequence],
             )?;
             conn.execute_batch(super::names::SCHEMA)?;
@@ -398,7 +481,7 @@ impl Library {
             params![robot, name.trim(), season, team],
         )?;
         conn.execute_batch(&create_payload_table_sql(&robot))?;
-        super::names::publish(&conn, c)?;
+        super::names::publish_robot(&conn, &robot, name.trim(), season, team)?;
         super::publication::publish(&conn, &robot, c)?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
@@ -852,7 +935,7 @@ mod tests {
     #[test]
     fn raw_column_validation_rejects_missing_duplicate_and_invalid_bindings() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR); CREATE TABLE catalog.raw_columns(field_id VARCHAR,robot_id VARCHAR,ordinal BIGINT); INSERT INTO catalog.fields VALUES ('a','r'),('b','r'); INSERT INTO catalog.raw_columns VALUES ('a','r',0),('b','r',1)").unwrap();
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR,column_name VARCHAR); CREATE TABLE catalog.raw_columns(field_id VARCHAR,robot_id VARCHAR,ordinal BIGINT); INSERT INTO catalog.fields VALUES ('a','r','f_a'),('b','r','f_b'); INSERT INTO catalog.raw_columns VALUES ('a','r',0),('b','r',1)").unwrap();
         validate_raw_columns(&conn).unwrap();
         for change in [
             "DELETE FROM catalog.raw_columns WHERE field_id='a'",
@@ -998,7 +1081,7 @@ pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
 
 /// Shared snapshot-bound field discovery for CLI and desktop.
 pub(crate) fn fields_selection() -> &'static str {
-    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'lake.raw.robot_' || f.robot_id AS relation, 'lake.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column FROM catalog.fields f"
+    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'lake.raw.robot_' || f.robot_id AS relation, 'lake.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column, sc.signal_id FROM catalog.fields f LEFT JOIN catalog.signal_columns sc ON f.column_name='f_' || sc.field_id"
 }
 
 #[cfg(test)]

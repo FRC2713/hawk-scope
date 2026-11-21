@@ -6,7 +6,7 @@ validation or snapshot acquisition. SQL file and argument errors before submissi
 remain command errors. An initial save must be confirmed before execution starts.
 Retrying a save never executes SQL; choose Run or `history rerun` explicitly.
 
-Metadata schema 11 includes `catalog.history` and `catalog.history_operations`.
+Metadata schema 12 includes `catalog.history` and `catalog.history_operations`.
 Fresh initialization creates both tables. Earlier metadata is rejected before
 history reads or writes; no first-write migration is performed. History bookkeeping
 does not change `modified_sequence`, telemetry identity, or retained result
@@ -82,7 +82,7 @@ are reconciled on a separate connection under the writer lock. Exact retries rep
 the originally committed record; changed-input identity reuse and stale revisions
 cannot overwrite it. No retry runs SQL.
 
-Archive 5 requires metadata 11. All application tables and retained retry inputs
+Archive 6 requires metadata 12. All application tables and retained retry inputs
 are hashed and copied. Earlier archive and metadata versions are rejected without
 conversion. Restore validates original contents in private staging, reconciles
 retained operations, and marks unrecoverable running entries interrupted before

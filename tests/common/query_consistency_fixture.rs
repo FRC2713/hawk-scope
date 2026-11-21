@@ -54,11 +54,11 @@ impl Fixture {
         }
         let x = sources
             .iter()
-            .map(|s| base::field(lib, s, "x")[2..].to_owned())
+            .map(|s| base::declaration(lib, s, "x"))
             .collect::<Vec<_>>();
         let y = sources
             .iter()
-            .map(|s| base::field(lib, s, "y")[2..].to_owned())
+            .map(|s| base::declaration(lib, s, "y"))
             .collect::<Vec<_>>();
         let signal = lib
             .create_signal(
@@ -67,7 +67,6 @@ impl Fixture {
                     name: "speed".into(),
                     aliases: vec!["old_speed".into()],
                     field_ids: x.clone(),
-                    assert_equivalent: true,
                 },
                 &base::control(),
             )
@@ -198,8 +197,8 @@ impl Fixture {
     }
     pub fn finish_publication(&mut self, lib: &Library, source: String) {
         self.recordings.push(Self::recording(lib, &source));
-        self.x.push(base::field(lib, &source, "x")[2..].into());
-        self.y.push(base::field(lib, &source, "y")[2..].into());
+        self.x.push(base::declaration(lib, &source, "x"));
+        self.y.push(base::declaration(lib, &source, "y"));
         self.sources.push(source);
         lib.update_signal(
             &self.robot,
@@ -220,7 +219,6 @@ impl Fixture {
             name: "speed".into(),
             aliases: vec!["new_speed".into()],
             field_ids: self.y.clone(),
-            assert_equivalent: true,
         }
     }
     pub fn assert_rejected_writes(&self, lib: &Library) {

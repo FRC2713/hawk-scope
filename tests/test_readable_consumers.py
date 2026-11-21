@@ -93,7 +93,7 @@ class ReadableConsumers(unittest.TestCase):
                 invoke(['import', '--robot', robot, '--new-session', 'Duplicate', str(path)])
             names = invoke(['names', 'discover', '--robot', robot])
             fields = [f['entity_id'] for f in names['fields'] if f['original_path'] in ('old_speed', 'new_speed')]
-            invoke(['robot', 'signal', '--robot', robot, 'create', '--name', 'speed', '--field', fields[0], '--field', fields[1], '--assert-equivalent'])
+            invoke(['robot', 'signal', '--robot', robot, 'create', '--name', 'speed', '--field', fields[0], '--field', fields[1]])
             bundle = package(root / 'package')
             emitted = []
             for layout in ('.agents', '.claude'):

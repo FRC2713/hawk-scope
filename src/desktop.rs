@@ -199,7 +199,6 @@ struct SignalDraft {
     name: String,
     aliases: String,
     fields: Vec<String>,
-    equivalent: bool,
     error: Option<Error>,
     removing: bool,
     confirm: bool,
@@ -705,7 +704,12 @@ impl Desktop {
             self.mutation = None;
             match result {
                 Ok(Mutation::Created(id)) => {
-                    if let Some(index) = self.intake.creating_group.take() {
+                    let creating_group = self.intake.creating_group.take();
+                    if self.catalog.robots.is_empty() {
+                        for index in 0..self.intake.request.groups.len() {
+                            self.change_group_robot(index, id.clone());
+                        }
+                    } else if let Some(index) = creating_group {
                         self.change_group_robot(index, id.clone());
                     }
                     self.intake.robot = id;

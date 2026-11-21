@@ -15,7 +15,13 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: []
-deferred: []
+deferred:
+  - Person-performed installed four-task desktop and CLI journeys
+  - Unfamiliar reviewer readability answers and the follow-up review of that procedure
+  - Fresh installed Claude Code and Codex conversations with transcripts
+  - Person-performed native DuckDB attachment before and after relocated restore
+  - Separate 3.7 owner decision
+  - Repackaged candidate and installed verifier run for the typed signal registry changes
 ---
 
 <intent-contract>
@@ -44,6 +50,10 @@ Full route for cross-surface packaging, operator materials and verifier. Keep ch
 ## Plan Change Log
 
 The owner resolved the former planning blocker by deferring all legacy and existing-library upgrade work.
+
+2026-11-21: The owner deferred all human acceptance listed in frontmatter `deferred`. The typed signal registry and incremental publication work, metadata version 12, changed production code after candidate 04. Candidate 04 evidence therefore describes baseline 7e1a6e3, not the committed code. A new candidate must be packaged and verified before the deferred human journeys run.
+
+Automated evidence for that code change: `cargo test --all-targets --no-fail-fast -- --test-threads=4` on the committed working tree. 291 passed, 0 failed, 2 ignored (private fixtures). Under default parallelism, 12 library tests hit operation deadlines and passed alone. `tests/test_readable_consumers.py` and the packaged delivery verifier were not rerun.
 
 ## Review Triage Log
 

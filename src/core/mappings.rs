@@ -1,5 +1,5 @@
 use super::*;
-use duckdb::{Connection, params};
+use duckdb::{Connection, OptionalExt, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -8,7 +8,6 @@ pub struct SignalInput {
     pub name: String,
     pub aliases: Vec<String>,
     pub field_ids: Vec<String>,
-    pub assert_equivalent: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Signal {
@@ -16,39 +15,8 @@ pub struct Signal {
     pub robot_id: String,
     pub name: String,
     pub revision: i64,
-    pub assert_equivalent: bool,
     pub aliases: Vec<String>,
     pub field_ids: Vec<String>,
-}
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FieldEvidence {
-    pub unit: Option<String>,
-    pub meaning: Option<String>,
-}
-/// Only explicit string evidence participates; absence never proves equivalence.
-pub fn field_evidence(metadata: &str) -> Result<FieldEvidence> {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(metadata) else {
-        return Ok(FieldEvidence::default());
-    };
-    let text = |key: &str| {
-        value
-            .get(key)
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-    };
-    let unit = text("unit");
-    let units = text("units");
-    if unit.is_some() && units.is_some() && unit != units {
-        return Err(Error::new(
-            "incompatible_fields",
-            "Field metadata has conflicting unit and units evidence",
-        ));
-    }
-    Ok(FieldEvidence {
-        unit: unit.or(units),
-        meaning: text("meaning"),
-    })
 }
 pub(crate) fn quote_name(name: &str) -> String {
     super::names::quote_identifier(name)
@@ -57,9 +25,21 @@ pub(crate) fn read_signals(conn: &Connection, robot: Option<&str>) -> Result<Vec
     let filter = robot
         .map(|r| format!(" WHERE robot_id={}", literal(r)))
         .unwrap_or_default();
-    let mut signals=conn.prepare(&format!("SELECT id,robot_id,name,revision,assert_equivalent FROM catalog.signals{filter} ORDER BY id"))?
-        .query_map([], |r| Ok(Signal{id:r.get(0)?,robot_id:r.get(1)?,name:r.get(2)?,revision:r.get(3)?,assert_equivalent:r.get(4)?,aliases:vec![],field_ids:vec![]}))?
-        .collect::<std::result::Result<Vec<_>,_>>()?;
+    let mut signals = conn
+        .prepare(&format!(
+            "SELECT id,robot_id,name,revision FROM catalog.signals{filter} ORDER BY id"
+        ))?
+        .query_map([], |r| {
+            Ok(Signal {
+                id: r.get(0)?,
+                robot_id: r.get(1)?,
+                name: r.get(2)?,
+                revision: r.get(3)?,
+                aliases: vec![],
+                field_ids: vec![],
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     for signal in &mut signals {
         signal.aliases = conn
             .prepare("SELECT name FROM catalog.signal_aliases WHERE signal_id=? ORDER BY name")?
@@ -146,9 +126,6 @@ fn validate_input(
     }
     let mut fields = HashSet::new();
     let mut declared = None;
-    let mut unit = None;
-    let mut meaning = None;
-    let mut unknown = false;
     for field in &input.field_ids {
         if !fields.insert(field) {
             return Err(Error::new(
@@ -169,7 +146,7 @@ fn validate_input(
         if rows.len() != 1 {
             return Err(Error::new("missing_entity", "Source field does not exist"));
         }
-        let (owner, kind, metadata) = &rows[0];
+        let (owner, kind, _) = &rows[0];
         if owner != robot {
             return Err(Error::new(
                 "ownership_mismatch",
@@ -186,35 +163,14 @@ fn validate_input(
                 "This source field already belongs to another shared signal. Edit that signal first",
             ));
         }
-        if declared.as_ref().is_some_and(|d| d != kind) {
+        let sql_type = super::import::sql_type(kind);
+        if declared.is_some_and(|d| d != sql_type) {
             return Err(Error::new(
                 "incompatible_fields",
                 "Declared types differ. Keep these fields separate",
             ));
         }
-        declared = Some(kind.clone());
-        let evidence = field_evidence(metadata)?;
-        unknown |= evidence.unit.is_none() || evidence.meaning.is_none();
-        for (known, next, label) in [
-            (&mut unit, evidence.unit, "units"),
-            (&mut meaning, evidence.meaning, "meanings"),
-        ] {
-            if let Some(next) = next {
-                if known.as_ref().is_some_and(|old| old != &next) {
-                    return Err(Error::new(
-                        "incompatible_fields",
-                        format!("Explicit {label} differ. Keep these fields separate"),
-                    ));
-                }
-                *known = Some(next);
-            }
-        }
-    }
-    if fields.len() > 1 && unknown && !input.assert_equivalent {
-        return Err(Error::new(
-            "equivalence_required",
-            "Unit or meaning evidence is missing. Confirm these source fields represent the same signal",
-        ));
+        declared = Some(sql_type);
     }
     Ok(())
 }
@@ -249,7 +205,6 @@ pub(crate) fn validate_mappings(conn: &Connection) -> Result<()> {
                 name: signal.name.clone(),
                 aliases: signal.aliases.clone(),
                 field_ids: signal.field_ids.clone(),
-                assert_equivalent: signal.assert_equivalent,
             },
             Some(&signal.id),
             &signals,
@@ -291,6 +246,30 @@ impl Library {
         if let Some((signal, revision)) = existing {
             check_revision(&conn, robot, signal, revision)?;
         }
+        let mut canonical = input.clone();
+        canonical.field_ids.clear();
+        let mut requested = HashSet::new();
+        for field in &input.field_ids {
+            if !requested.insert(field) {
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "Choose each source field only once",
+                ));
+            }
+            // Distinct declarations of one typed column map to that column once.
+            let column: String = conn
+                .query_row(
+                    "SELECT substr(column_name,3) FROM catalog.fields WHERE id=?",
+                    [field],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| Error::new("missing_entity", "Source field does not exist"))?;
+            if !canonical.field_ids.contains(&column) {
+                canonical.field_ids.push(column);
+            }
+        }
+        let input = &canonical;
         let signals = read_signals(&conn, Some(robot))?;
         validate_input(&conn, robot, input, existing.map(|v| v.0), &signals)?;
         let reserved = super::names::column_reservations(&conn, robot, existing.map(|v| v.0))?;
@@ -321,8 +300,8 @@ impl Library {
             delete_rows(&conn, &signal)?;
         }
         conn.execute(
-            "INSERT INTO catalog.signals VALUES (?,?,?,?,?)",
-            params![signal, robot, input.name, revision, input.assert_equivalent],
+            "INSERT INTO catalog.signals VALUES (?,?,?,?)",
+            params![signal, robot, input.name, revision],
         )?;
         for field in &input.field_ids {
             conn.execute(
@@ -345,7 +324,6 @@ impl Library {
             robot_id: robot.into(),
             name: input.name.clone(),
             revision,
-            assert_equivalent: input.assert_equivalent,
             aliases: input.aliases.clone(),
             field_ids: input.field_ids.clone(),
         };
@@ -418,7 +396,6 @@ impl Library {
                         && actual.robot_id == expected.robot_id
                         && actual.name == expected.name
                         && actual.revision == expected.revision
-                        && actual.assert_equivalent == expected.assert_equivalent
                         && actual.aliases == aliases
                         && actual.field_ids == fields
                 }
@@ -515,7 +492,6 @@ mod tests {
             name: "speed".into(),
             aliases: vec!["z_speed".into(), "a_speed".into()],
             field_ids: vec![y, x.clone()],
-            assert_equivalent: true,
         };
         let signal = library.create_signal(&robot, &input, &c).unwrap();
         let cause = Error::new("database", "lost commit acknowledgement");
@@ -540,13 +516,12 @@ mod tests {
                 .code,
             "publication_failed"
         );
-        for member in 0..4 {
+        for member in 0..3 {
             let mut wrong = signal.clone();
             match member {
                 0 => wrong.name = "wrong".into(),
                 1 => wrong.aliases.clear(),
-                2 => wrong.field_ids = vec![x.clone()],
-                _ => wrong.assert_equivalent = false,
+                _ => wrong.field_ids = vec![x.clone()],
             }
             assert_eq!(
                 library
@@ -565,7 +540,6 @@ mod tests {
                     name: "velocity".into(),
                     aliases: vec![],
                     field_ids: vec![x],
-                    assert_equivalent: true,
                 },
                 &c,
             )
@@ -619,7 +593,7 @@ mod tests {
     #[test]
     fn corrupt_relationships_and_explicit_evidence_are_rejected() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR,declared_type VARCHAR,metadata VARCHAR); CREATE TABLE catalog.signals(id VARCHAR,robot_id VARCHAR,name VARCHAR,revision BIGINT,assert_equivalent BOOLEAN); CREATE TABLE catalog.signal_fields(signal_id VARCHAR,field_id VARCHAR); CREATE TABLE catalog.signal_aliases(signal_id VARCHAR,name VARCHAR); INSERT INTO catalog.robots VALUES ('robot'); INSERT INTO catalog.fields VALUES ('field','robot','int64',''); INSERT INTO catalog.signals VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','robot','speed',1,false); INSERT INTO catalog.signal_fields VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','field');").unwrap();
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR,declared_type VARCHAR,metadata VARCHAR); CREATE TABLE catalog.signals(id VARCHAR,robot_id VARCHAR,name VARCHAR,revision BIGINT); CREATE TABLE catalog.signal_fields(signal_id VARCHAR,field_id VARCHAR); CREATE TABLE catalog.signal_aliases(signal_id VARCHAR,name VARCHAR); INSERT INTO catalog.robots VALUES ('robot'); INSERT INTO catalog.fields VALUES ('field','robot','int64',''); INSERT INTO catalog.signals VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','robot','speed',1); INSERT INTO catalog.signal_fields VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','field');").unwrap();
         validate_mappings(&conn).unwrap();
         for (bad, repair) in [
             (
@@ -648,10 +622,5 @@ mod tests {
             conn.execute_batch(repair).unwrap();
             validate_mappings(&conn).unwrap();
         }
-        assert!(field_evidence(r#"{"unit":"m","units":"ft"}"#).is_err());
-        assert_eq!(
-            field_evidence("not json").unwrap(),
-            FieldEvidence::default()
-        );
     }
 }

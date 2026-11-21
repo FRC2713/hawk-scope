@@ -45,10 +45,10 @@ fn singleton_series_remain_visible_when_aligned() {
                 session,
                 source: target.clone(),
                 segment: 0,
-                field: base::field(&lib, &target, "speed")[2..].into(),
+                field: base::declaration(&lib, &target, "speed"),
                 reference_source: reference.clone(),
                 reference_segment: 0,
-                reference_field: base::field(&lib, &reference, "speed")[2..].into(),
+                reference_field: base::declaration(&lib, &reference, "speed"),
                 proposal: Proposal::ManualOffset { offset_us: -100 },
             },
             &base::control(),
@@ -106,10 +106,10 @@ fn preview_apply_exact_rows_and_snapshot() {
         session,
         source: target.clone(),
         segment: 0,
-        field: base::field(&lib, &target, "speed")[2..].into(),
+        field: base::declaration(&lib, &target, "speed"),
         reference_source: reference.clone(),
         reference_segment: 0,
-        reference_field: base::field(&lib, &reference, "speed")[2..].into(),
+        reference_field: base::declaration(&lib, &reference, "speed"),
         proposal: Proposal::ManualOffset { offset_us: -100 },
     };
     let sql = format!(
@@ -192,7 +192,6 @@ fn preview_apply_exact_rows_and_snapshot() {
         &hawk_scope::core::mappings::SignalInput {
             name: "shared_speed".into(),
             field_ids: vec![request.field.clone(), request.reference_field.clone()],
-            assert_equivalent: true,
             ..Default::default()
         },
         &base::control(),
@@ -226,11 +225,23 @@ fn preview_apply_exact_rows_and_snapshot() {
             .unwrap()
             .clone()
     );
-    for (source, field) in [
-        (&request.source, &request.reference_field),
-        (&request.reference_source, &request.field),
+    let speed = base::field(&lib, &request.source, "speed");
+    assert_eq!(speed, base::field(&lib, &request.reference_source, "speed"));
+    for (source, declaration) in [
+        (&request.source, &request.field),
+        (&request.reference_source, &request.reference_field),
     ] {
-        assert!(rows(&lib,&format!("SELECT f_{field},f_{field}_origin_source_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}'")).iter().all(|r|r.iter().all(Value::is_null)));
+        let actual = rows(
+            &lib,
+            &format!(
+                "SELECT {speed},{speed}_origin_source_id,{speed}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+            ),
+        );
+        let expected: Vec<_> = [0.0, 3.0, -1.0, 7.0, 2.0, 5.0]
+            .into_iter()
+            .map(|value| vec![json!(value), json!(source), json!(declaration)])
+            .collect();
+        assert_eq!(actual, expected);
     }
     let placement = rows(
         &lib,
@@ -439,7 +450,7 @@ fn correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples() {
         .as_str()
         .unwrap()
         .to_owned();
-    let reference_field = base::field(&lib, &reference, "signal")[2..].to_owned();
+    let reference_field = base::declaration(&lib, &reference, "signal");
     let mut requests = Vec::new();
     for (index, values) in [
         vec![0., 1., 0., 1., 0., 1., 0., 1.],
@@ -461,7 +472,7 @@ fn correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples() {
         );
         requests.push(CandidateRequest {
             session: session.clone(),
-            field: base::field(&lib, &source, "signal")[2..].into(),
+            field: base::declaration(&lib, &source, "signal"),
             source,
             segment: 0,
             reference_source: reference.clone(),
@@ -481,7 +492,6 @@ fn correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples() {
             field_ids: std::iter::once(reference_field)
                 .chain(requests.iter().map(|r| r.field.clone()))
                 .collect(),
-            assert_equivalent: true,
             ..Default::default()
         },
         &base::control(),
@@ -529,10 +539,10 @@ fn corrected_reset_segment_keeps_empty_local_history() {
         session,
         source: source.clone(),
         segment: 1,
-        field: y[2..].into(),
+        field: base::declaration(&lib, &source, "y"),
         reference_source: reference.clone(),
         reference_segment: 0,
-        reference_field: base::field(&lib, &reference, "speed")[2..].into(),
+        reference_field: base::declaration(&lib, &reference, "speed"),
         proposal: Proposal::ManualOffset { offset_us: 0 },
     };
     let report = lib
@@ -594,14 +604,13 @@ fn correlation_rejects_finite_samples_with_overflowed_variance() {
     }
     let fields = sources
         .iter()
-        .map(|s| base::field(&lib, s, "signal")[2..].to_owned())
+        .map(|s| base::declaration(&lib, s, "signal"))
         .collect::<Vec<_>>();
     lib.create_signal(
         &robot,
         &hawk_scope::core::mappings::SignalInput {
             name: "overflow".into(),
             field_ids: fields.clone(),
-            assert_equivalent: true,
             ..Default::default()
         },
         &base::control(),

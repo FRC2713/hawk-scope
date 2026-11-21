@@ -218,7 +218,7 @@ fn readable_aliases_labels_and_held_snapshot_are_stable() {
             "_hs_source_time_us"
         ]
     );
-    assert_eq!(durable.columns.len(), 10);
+    assert_eq!(durable.columns.len(), 8);
     let reopened = Library::open(&library.root).unwrap();
     assert_eq!(
         reopened
@@ -266,7 +266,7 @@ fn readable_scopes_collisions_isolation_and_mapping_reservations() {
             .map(|f| f.preferred.to_ascii_lowercase())
             .collect::<std::collections::HashSet<_>>()
             .len(),
-        4
+        2
     );
     for f in &first.fields {
         assert_eq!(
@@ -282,7 +282,6 @@ fn readable_scopes_collisions_isolation_and_mapping_reservations() {
     let input = hawk_scope::core::mappings::SignalInput {
         name: "x".into(),
         field_ids: vec![first.fields[0].entity_id.clone()],
-        assert_equivalent: true,
         ..Default::default()
     };
     assert_eq!(
@@ -719,4 +718,75 @@ fn discovery_has_no_compatibility_fields() {
         assert!(binding.get("legacy_column").is_none());
         assert!(binding.get("source_column").is_none());
     }
+}
+
+#[test]
+fn repeated_declarations_and_type_changes_preserve_measurements() {
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("different-entries.wpilog");
+    fixture::write(
+        &path,
+        &[
+            ("speed", "double"),
+            ("speed", "double"),
+            ("speed", "string"),
+            ("speed", "json"),
+        ],
+        &[
+            (1, 1, 2.5f64.to_le_bytes().to_vec()),
+            (2, 1, 3.5f64.to_le_bytes().to_vec()),
+            (3, 2, b"stopped".to_vec()),
+            (4, 3, b"{}".to_vec()),
+        ],
+    );
+    let source = fixture::import(
+        &library,
+        &path,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Type drift".into(),
+        },
+    );
+    let names = library
+        .readable_names(Some(&robot), &fixture::control())
+        .unwrap();
+    assert_eq!(names.fields.len(), 2);
+    assert!(names.fields[0].recorded_signal_id.is_some());
+    assert_eq!(
+        names.fields[0].recorded_signal_id,
+        names.fields[1].recorded_signal_id
+    );
+    assert_eq!(names.fields[0].preferred, "speed");
+    assert_eq!(names.fields[1].preferred, "speed_varchar");
+    assert_eq!(names.fields[0].declarations.len(), 2);
+    assert_eq!(names.fields[1].declarations.len(), 2);
+    let origin = &names.fields[0].declarations;
+    let query = |sql| {
+        library
+            .query(sql, Default::default(), &fixture::control())
+            .unwrap()
+            .rows
+    };
+    assert_eq!(
+        serde_json::json!(query(
+            "SELECT speed,speed_varchar FROM observations.test ORDER BY source_sequence"
+        )),
+        serde_json::json!([[2.5, null], [3.5, null], [null, "stopped"], [null, "{}"]])
+    );
+    assert_eq!(
+        serde_json::json!(query(
+            "SELECT speed_origin_field_id FROM signals.test ORDER BY source_sequence"
+        )),
+        serde_json::json!([
+            [origin[0].id],
+            [origin[1].id],
+            [origin[1].id],
+            [origin[1].id]
+        ])
+    );
+    library.regenerate(&source, &fixture::control()).unwrap();
+    assert_eq!(
+        query("SELECT count(*) FROM discovery.signal_declarations")[0][0],
+        "4"
+    );
 }

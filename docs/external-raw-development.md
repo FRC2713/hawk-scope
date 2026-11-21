@@ -5,7 +5,7 @@ maintenance, repair and archives are implemented under the limits below.
 Do not use this recipe with a user's existing library, run destructive maintenance,
 or replace a directory while external readers are attached. Raw and analytical definitions are published together by the writer.
 
-Only metadata schema **11**, typed-payload layout **1**, public contract **2**, generator **2**, and archive **5** are supported. Other versions are rejected without migration. Queries and discovery never repair definitions implicitly.
+Only metadata schema **12**, typed-payload layout **1**, public contract **2**, generator **2**, and archive **6** are supported. Other versions are rejected without migration. Queries and discovery never repair definitions implicitly.
 
 ```text
 hawk-scope --library PATH repair
@@ -15,7 +15,7 @@ Repair requires recorded ownership and supported versions. Missing or corrupt ow
 
 Repair serializes writers, retains historical snapshots/files and validates the generated graph in a fresh connection before reporting success. Interrupted precommit work rolls back; uncertain commit is reconciled against metadata version, publication sequence, generated definitions and stored fingerprints. Retry is idempotent. Routine maintenance retains files needed by external readers.
 
-Archive format **5** requires metadata **11** and `public_versions: [1,2,2]`. Restore checks required authoritative tables, hashes, paths and runtime, regenerates durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Retained originals support regeneration after external logs are gone. Invalid archives leave no published destination. Archive 4 and earlier metadata are rejected without conversion.
+Archive format **6** requires metadata **12** and `public_versions: [1,2,2]`. Restore checks required authoritative tables, hashes, paths and runtime, regenerates durable definitions in private staging, validates with a fresh connection, then publishes to a new destination without replacement. Archived publication fingerprints are not trusted as definition evidence. Retained originals support regeneration after external logs are gone. Invalid archives leave no published destination. Earlier archive and metadata versions are rejected without conversion.
 
 ## Compatible offline client
 

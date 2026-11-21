@@ -5,7 +5,11 @@ impl Desktop {
             .catalog
             .signals
             .iter()
-            .find(|s| s.field_ids.contains(&field.id))
+            .find(|s| {
+                s.field_ids
+                    .iter()
+                    .any(|id| Some(id.as_str()) == field.column.strip_prefix("f_"))
+            })
             .cloned();
         let examples = self
             .catalog
@@ -85,14 +89,13 @@ impl Desktop {
                         name: signal.name,
                         aliases: signal.aliases.join("\n"),
                         fields: signal.field_ids,
-                        equivalent: signal.assert_equivalent,
                         ..Default::default()
                     }
                 } else {
                     SignalDraft {
                         robot: field.robot.clone(),
                         name: field.name.clone(),
-                        fields: vec![field.id.clone()],
+                        fields: vec![field.column.trim_start_matches("f_").to_owned()],
                         ..Default::default()
                     }
                 });
@@ -134,27 +137,19 @@ impl Desktop {
                 .id_salt("signal_fields")
                 .max_height(220.0)
                 .show(ui, |ui| {
-                    for field in self
-                        .catalog
-                        .fields
-                        .iter()
-                        .filter(|f| f.robot == draft.robot)
-                    {
+                    for field in self.catalog.fields.iter().filter(|f| {
+                        f.robot == draft.robot && f.column.strip_prefix("f_") == Some(f.id.as_str())
+                    }) {
                         let source = self.catalog.sources.iter().find(|s| s.id == field.source);
                         let session = source
                             .and_then(|s| self.catalog.session(&s.session))
                             .map(|s| s.title())
                             .unwrap_or_default();
-                        let evidence = crate::core::mappings::field_evidence(&field.metadata);
-                        let (unit, meaning) = match evidence {
-                            Ok(e) => (
-                                e.unit.unwrap_or_else(|| "unknown".into()),
-                                e.meaning.unwrap_or_else(|| "unknown".into()),
-                            ),
-                            Err(e) => (e.message, "unknown".into()),
-                        };
                         let elsewhere = self.catalog.signals.iter().any(|s| {
-                            Some(&s.id) != draft.signal.as_ref() && s.field_ids.contains(&field.id)
+                            Some(&s.id) != draft.signal.as_ref()
+                                && s.field_ids
+                                    .iter()
+                                    .any(|id| Some(id.as_str()) == field.column.strip_prefix("f_"))
                         });
                         let mut selected = draft.fields.contains(&field.id);
                         ui.push_id(&field.id, |ui| {
@@ -178,17 +173,12 @@ impl Desktop {
                                     draft.fields.retain(|id| id != &field.id);
                                 }
                             }
-                            ui.weak(format!(
-                                "Unit: {unit} · Meaning: {meaning}{}",
-                                if elsewhere { " · Already mapped" } else { "" }
-                            ));
+                            if elsewhere {
+                                ui.weak("Already mapped");
+                            }
                         });
                     }
                 });
-            ui.checkbox(
-                &mut draft.equivalent,
-                "These source fields represent the same signal",
-            );
             if let Some(error) = &draft.error {
                 error_message(ui, "Could not save shared names", error);
                 if error.code == "stale_revision" {
@@ -311,7 +301,6 @@ impl Desktop {
                     .map(str::to_owned)
                     .collect(),
                 field_ids: draft.fields.clone(),
-                assert_equivalent: draft.equivalent,
             };
             draft.error = None;
             let library = self.library.clone();

@@ -764,7 +764,9 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
             &robot,
             hawk_scope::core::import::ImportDestination::CreateSession { label: name.into() },
         );
-        fields.push(common::interpretation_fixture::field(&library, &source, name)[2..].to_owned());
+        fields.push(common::interpretation_fixture::declaration(
+            &library, &source, name,
+        ));
         sources.push(source);
     }
     let run = |args: &[&str]| {
@@ -782,8 +784,6 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
         "robot", "signal", "--robot", &robot, "create", "--name", "speed", "--field", &fields[0],
         "--field", &fields[1],
     ];
-    assert_eq!(run(&args)["error"]["code"], "equivalence_required");
-    args.push("--assert-equivalent");
     let aliases = (0..10).map(|i| format!("alias{i}")).collect::<Vec<_>>();
     for alias in &aliases {
         args.extend(["--alias", alias]);
@@ -843,7 +843,6 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
         name: "speed".into(),
         aliases: vec![],
         field_ids: fields,
-        assert_equivalent: true,
     };
     library
         .update_signal(
@@ -1851,12 +1850,26 @@ fn readable_consumer_cli_examples_history_and_native_recipe() {
         for identity in expected_identities {
             assert!(identities.contains(&identity), "{identity}");
         }
-        let columns = native["discovery"]["columns"]["rows"].as_array().unwrap();
+        let table = &native["discovery"]["columns"];
+        let index = |name: &str| {
+            table["columns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|c| c["name"] == name)
+                .unwrap()
+        };
+        let column_name = index("column_name");
+        let field_id = index("field_id");
+        let source_id = index("source_id");
+        let signal_id = index("signal_id");
+        let columns = table["rows"].as_array().unwrap();
         for field in &names.fields {
             assert!(
-                columns.iter().any(|row| row[2] == field.preferred
-                    && row[7] == field.entity_id
-                    && row[9] == *field.source_id.as_ref().unwrap()),
+                columns.iter().any(|row| row[column_name] == field.preferred
+                    && row[field_id] == field.entity_id
+                    && row[source_id] == *field.source_id.as_ref().unwrap()
+                    && row[signal_id] == *field.recorded_signal_id.as_ref().unwrap()),
                 "{}",
                 field.preferred
             );

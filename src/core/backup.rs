@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
 };
 
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -169,10 +169,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 11 {
+    if result.1 != 12 {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 11 is supported",
+            "Only library schema 12 is supported",
         ));
     }
     Ok(result)
@@ -277,7 +277,7 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
         " OR NOT regexp_full_match(f.id,'[0-9a-fA-F]{32}') OR f.declared_type IS NULL";
     let invalid_fields: i64 = conn.query_row(
         &format!("SELECT count(*) FROM lake.catalog.fields f
-         WHERE f.id IS NULL OR f.column_name IS NULL OR f.column_name <> 'f_' || f.id
+         WHERE f.id IS NULL OR f.column_name IS NULL OR NOT regexp_full_match(f.column_name,'f_[0-9a-fA-F]{{32}}')
          OR NOT EXISTS (SELECT 1 FROM lake.catalog.robots r WHERE r.id=f.robot_id)
          OR NOT EXISTS (SELECT 1 FROM lake.catalog.sources s WHERE s.id=f.source_id AND s.robot_id=f.robot_id)
          {physical_binding}"),
@@ -290,6 +290,7 @@ pub(super) fn validate_telemetry(conn: &duckdb::Connection, c: &Control) -> Resu
         ));
     }
     storage::validate_raw_columns(conn)?;
+    storage::validate_signal_registry(conn)?;
     storage::validate_session_references(conn)?;
     super::alignment::validate(conn)?;
     let duplicates: i64 = conn.query_row(
@@ -666,8 +667,8 @@ fn restore_inner(
         return Err(invalid("Manifest exceeds 16 MiB"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
-    let supported = manifest.format_version == 5
-        && manifest.schema_version == 11
+    let supported = manifest.format_version == FORMAT
+        && manifest.schema_version == 12
         && manifest.public_versions == (1, 2, 2);
     if !supported {
         return Err(Error::new(
@@ -757,6 +758,7 @@ fn restore_inner(
             "identities",
             "columns",
             "signal_fields",
+            "signal_declarations",
             "publications",
             "sessions",
             "sources",
@@ -901,7 +903,7 @@ mod tests {
     #[test]
     fn manifest_requires_current_version_and_recovery_fields() {
         let current = serde_json::json!({
-            "format_version": 5, "schema_version": 11, "public_versions": [1, 2, 2],
+            "format_version": 6, "schema_version": 12, "public_versions": [1, 2, 2],
             "runtime": "fixture", "library_id": "fixture", "modified_sequence": 0,
             "tables": [], "originals": [], "history_recovery": []
         });
@@ -996,6 +998,19 @@ mod tests {
 
     fn prepare_fixture_names(conn: &duckdb::Connection, robot: &str, c: &Control) {
         conn.execute_batch(&format!("INSERT INTO catalog.sessions VALUES ('session','{robot}','practice',NULL,NULL,NULL,'Payload',1); INSERT INTO catalog.recordings VALUES ('recording','session','source','unknown'); UPDATE catalog.sources SET recording_id='recording',original_path='fixture.wpilog',decoder='fixture',modified_sequence=1; UPDATE catalog.fields SET name='field',entry_id=1;")).unwrap();
+        let signal =
+            super::super::import::signal_registry::identity(robot, "wpilog", "", "", "field");
+        conn.execute(
+            "INSERT INTO catalog.recorded_signals VALUES (?,?,'wpilog','','','field')",
+            duckdb::params![robot, signal],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO catalog.signal_columns SELECT ?,id,'DOUBLE' FROM catalog.fields",
+            [signal],
+        )
+        .unwrap();
+        conn.execute_batch("INSERT INTO catalog.source_provenance(source_id,format) SELECT id,'wpilog' FROM catalog.sources").unwrap();
         super::super::names::publish(conn, c).unwrap();
     }
 

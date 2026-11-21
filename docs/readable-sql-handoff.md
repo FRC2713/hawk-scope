@@ -62,3 +62,36 @@ foreach ($lib in 'library','restored-library') {
 Inspect the discovered observations and signals relations, their columns, sessions and mapped fields. Compare complete results on both paths with the literal oracle. Record tester/date, SQL, path, output, runtime version and hashes, and separate verdicts. The verifier records the exact backup and relocated restore commands in operations.json. This journey uses a current-format archive.
 
 Fill in `acceptance.json` in the trial directory as each journey is performed. Keep separate dispositions for the desktop, CLI, independent reviewer, each fresh agent and the person's native attachments. Record a missing journey as pending with its reason. The 3.7 native comparison gate requires its owner's separate decision. Linux/macOS release verification and full regression are deferred.
+
+### Session query cost as the library grows
+
+Robot 148's Q72 log contained 935,869 observations. With ten sessions in the library, the desktop took 97.02 seconds to return 20 aligned voltage readings. The query plan estimated 11,600,277 rows at the telemetry scan and applied the session filter downstream. This case applies to both the current DuckLake layout and a proposed native DuckDB database.
+
+```sql
+SELECT session_time_us, systemstats_5vrail_voltage
+FROM signals.robot_148
+WHERE session_key = 'qualification_72'
+  AND systemstats_5vrail_voltage IS NOT NULL
+LIMIT 20;
+```
+
+To check a storage or view change, run the preview on Q72 alone, then rerun it after importing unrelated sessions for the same robot. Record end-to-end time and the actual rows scanned at the telemetry operator from DuckDB's query profile in both runs. Check that the session restriction reaches the telemetry scan or prunes its input files, and that adding other sessions leaves the scan work approximately constant. A 20-row result alone cannot establish this.
+
+Use this full-session aggregate to check that optimizing the preview preserves the aligned timeline. On the recorded library it returned 935,869 timeline rows, 935,693 paired rows and a correlation of approximately -0.855768. Two release CLI runs took 72.54 and 68.16 seconds. These timings document the original behavior.
+
+```sql
+SELECT count(*) AS timeline_rows,
+       count(systemstats_batteryvoltage + powerdistribution_totalcurrent) AS paired_rows,
+       corr(systemstats_batteryvoltage, powerdistribution_totalcurrent) AS correlation
+FROM signals.robot_148
+WHERE session_key = 'qualification_72';
+```
+
+In a storage comparison on November 19, 2026, the same DuckDB client ran both statements against the live read-only DuckLake library and a temporary 289 MiB native DuckDB copy of its catalog and telemetry tables. The copy used the same analytical and signals view definitions. Each query ran once per layout on a fresh connection with four threads and a 2 GB memory limit. Timings include fetching all results and exclude connection setup.
+
+| Q72 query | Native DuckDB | DuckLake |
+|---|---:|---:|
+| 20 aligned voltage readings | 104.40 s | 85.04 s |
+| Full-session correlation | 91.74 s | 125.18 s |
+
+Both aggregates matched the counts and correlation above. The preview has no ordering clause, so either layout can return a different set of 20 readings. The slow preview reproduced on native storage. The native runs came first, filesystem caches were uncontrolled, and the trial did not cover a 10 GiB library.

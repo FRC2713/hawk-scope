@@ -274,11 +274,11 @@ storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Regeneration supports catalog schema 11, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Earlier library formats are rejected; import original logs into a new library. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports catalog schema 12, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Earlier library formats are rejected; import original logs into a new library. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
 
 ## Open a library
 
-Current libraries require metadata schema 11 and telemetry layout `typed_payload` version 1. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
+Current libraries require metadata schema 12 and telemetry layout `typed_payload` version 1. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
 
 ## Measure lifecycle performance
 
@@ -318,13 +318,13 @@ hawk-scope --library ./recovered-library restore --backup ./library-backup
 
 Both destinations must be new directories with existing parent directories. Backup destinations must be outside the source library. Existing directories, even empty ones, are never replaced. Commands return the standard JSON envelope with the library ID, recovery-point sequence, table/original counts and published path. Backup and restore default to a 30-minute timeout; `--timeout-seconds` overrides it, and Ctrl+C cancels. Failed or cancelled operations clean up their private staging directory and never publish an incomplete destination.
 
-Archive format 5 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
+Archive format 6 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 5 supports catalog schema 11 with the same DuckDB, DuckLake and SQLite extension runtime versions. Earlier archive and metadata versions are rejected without conversion. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 6 supports catalog schema 12 with the same DuckDB, DuckLake and SQLite extension runtime versions. Earlier archive and metadata versions are rejected without conversion. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
-Future durable entities must live in application tables so automatic table enumeration includes them. Their owning change must extend round-trip recovery acceptance with their types and relationships. New durable files outside the existing referenced-original convention must explicitly extend archive coverage and compatibility. Format 5 preserves application table data and logical column types, and restore reconstructs application-owned query views. Additional durable objects require explicit archive coverage before relying on them for recovery. Scheduling, cloud destinations and desktop backup controls are outside this feature.
+Future durable entities must live in application tables so automatic table enumeration includes them. Their owning change must extend round-trip recovery acceptance with their types and relationships. New durable files outside the existing referenced-original convention must explicitly extend archive coverage and compatibility. Format 6 preserves application table data and logical column types, and restore reconstructs application-owned query views. Additional durable objects require explicit archive coverage before relying on them for recovery. Scheduling, cloud destinations and desktop backup controls are outside this feature.
 
 
 ### Library maintenance and compatibility
@@ -352,7 +352,7 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application reads and creates metadata schema **11** with telemetry layout
+This application reads and creates metadata schema **12** with telemetry layout
 **typed_payload version 1**. Unknown metadata and layout versions are rejected
 independently on the operation's attachment before application writes. Automatic
 DuckLake migration is disabled. Errors keep versions and paths in details.
@@ -361,7 +361,7 @@ Keep backups with their matching runtime. Maintenance is not a corruption-repair
 
 ## Integrated catalog delivery
 
-See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 11/layout 1/archive 5 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
+See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 12/layout 1/archive 6 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
 
 See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
 
@@ -382,7 +382,7 @@ analytical output preserves earlier predecessors; compute age as
 There is no implicit expiry.
 
 The first successfully imported WPILog 1.0 or supported Hoot 19 in each session declares its local reference
-(metadata schema 11, reference evidence version 1). In segment zero, `_hs_session_time_us`
+(metadata schema 12, reference evidence version 1). In segment zero, `_hs_session_time_us`
 is the original source time and `_hs_offset_us` is zero; file starts are never
 subtracted. `_hs_alignment_method` is `source_reference`; measured uncertainty stays
 null. Other sources and reset segments have null session time/offset/method unless
@@ -413,18 +413,14 @@ CLI uses the same operations. Discover field IDs and names before writing SQL:
 
 ```text
 hawk-scope --library PATH catalog fields --robot ROBOT_ID
-hawk-scope --library PATH robot signal --robot ROBOT_ID create --name speed --alias old_speed --alias new_speed --field OLD_FIELD_ID --field NEW_FIELD_ID --assert-equivalent
+hawk-scope --library PATH robot signal --robot ROBOT_ID create --name speed --alias old_speed --alias new_speed --field OLD_FIELD_ID --field NEW_FIELD_ID
 hawk-scope --library PATH robot signal --robot ROBOT_ID list
 hawk-scope --library PATH catalog signal_names --robot ROBOT_ID
-hawk-scope --library PATH robot signal --robot ROBOT_ID edit --signal SIGNAL_ID --expected-revision 1 --name speed --alias velocity --field OLD_FIELD_ID --field NEW_FIELD_ID --assert-equivalent
+hawk-scope --library PATH robot signal --robot ROBOT_ID edit --signal SIGNAL_ID --expected-revision 1 --name speed --alias velocity --field OLD_FIELD_ID --field NEW_FIELD_ID
 hawk-scope --library PATH robot signal --robot ROBOT_ID remove --signal SIGNAL_ID --expected-revision 2 --confirm SIGNAL_ID
 ```
 
-Edits replace the full name, aliases and field membership. Each source field can
-belong to one signal. Declared types and known explicit JSON `unit`/`units` and
-`meaning` strings must agree exactly. No conversion or matching-name inference is
-performed. Missing unit or meaning evidence requires explicit equivalence when
-associating multiple source fields; adding names to one binding does not.
+Edits replace the full name, aliases and field membership. Each typed column can belong to one explicit mapping. An exact WPILog path identifies one signal per robot across matches. Hoot signals also include the CAN bus and device identity. Recorded units and meanings remain source metadata. A new SQL type adds a typed column under the same signal ID. Explicitly mapped columns must have the same SQL type.
 Case-insensitive duplicate names, generated provenance collisions, reserved
 `_hs_`, `f_`, `carried_` prefixes and cross-robot fields are rejected atomically.
 
@@ -449,12 +445,12 @@ client saves an edit.
 A stale revision rejects saving/removal. Desktop retains the entire draft; refresh
 the catalog, review current names and choose **Use current revision** before
 saving again. Removal identifies the signal, robot and affected field/name counts
-and requires confirmation. Schema 11 and archive format 5 persist and validate
+and requires confirmation. Schema 12 and archive format 6 persist and validate
 signal identities, revisions, aliases and direct field associations through
 reopen, regeneration and backup/restore. Earlier metadata and archives are rejected
 without mutation or conversion; there is no upgrade command or automatic migration.
 
-Clock alignment uses the current schema-11 interpretation contract and archive format 5. Earlier library formats are rejected without migration.
+Clock alignment uses the current schema-12 interpretation contract and archive format 6. Earlier library formats are rejected without migration.
 `catalog alignments --robot ID` reports each continuity segment's offset, method,
 measured residual, warning and evidence. `catalog sources` summarizes all segments.
 
@@ -512,8 +508,7 @@ not authorship. Existing query snapshots remain unchanged.
 For manual event matching use `{"method":"manual_event","reference_time_us":30,
 "target_time_us":130}`. Times must identify observations of the selected fields.
 For correlation use `{"method":"correlation","min_offset_us":-130,
-"max_offset_us":-70,"step_us":10}`. Both fields must already belong to one
-explicit equivalent-field mapping, with compatible numeric types and metadata.
+"max_offset_us":-70,"step_us":10}`. Select compatible numeric measurements from the same recorded signal or from paths linked by an explicit signal mapping.
 Correlation uses Pearson similarity on exact matching timestamps at each lag,
 without interpolation; at least four pairs and half the smaller signal are
 required. Each selected segment allows 4096 samples and the range allows 1001
@@ -550,7 +545,7 @@ Use `knowledge search --robot ID` or `--season YEAR` to recall applicable source
 notes; `--all` is explicit maintenance inspection. Use `knowledge get --id ID` to
 inspect retained evidence without executing SQL. Knowledge commands require an
 explicit `--library PATH`. Create/update consume bounded JSON with stable operation
-identities; updates require the expected revision. Knowledge requires metadata 11; archive 5 backups restore into new libraries. See [the knowledge handoff](docs/knowledge-handoff.md) and
+identities; updates require the expected revision. Knowledge requires metadata 12; archive 6 backups restore into new libraries. See [the knowledge handoff](docs/knowledge-handoff.md) and
 [agent contract](skills/hawk-scope/knowledge-contract.md) for requests and recovery.
 
 ### Query history

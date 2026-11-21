@@ -36,14 +36,13 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         &robot,
         ImportDestination::CreateSession { label: "B".into() },
     );
-    let old = fixture::field(&library, &a, "old")[2..].to_string();
-    let new = fixture::field(&library, &a, "new")[2..].to_string();
-    let second = fixture::field(&library, &b, "new")[2..].to_string();
+    let old = fixture::declaration(&library, &a, "old");
+    let new = fixture::declaration(&library, &a, "new");
+    let second = fixture::declaration(&library, &b, "new");
     let input = SignalInput {
         name: "speed".into(),
         aliases: (0..10).map(|i| format!("alias{i}")).collect(),
         field_ids: vec![old.clone(), new.clone(), second.clone()],
-        assert_equivalent: true,
     };
     let signal = library
         .create_signal(&robot, &input, &fixture::control())
@@ -173,17 +172,15 @@ fn evidence_namespace_ownership_and_atomic_validation() {
             label: "Evidence".into(),
         },
     );
-    let field = |name| fixture::field(&library, &source, name)[2..].to_string();
+    let field = |name| fixture::declaration(&library, &source, name);
     let base = SignalInput {
         name: "speed".into(),
         aliases: vec!["Old speed".into()],
         field_ids: vec![field("a"), field("b")],
-        assert_equivalent: false,
     };
-    for name in ["unit", "meaning", "type"] {
+    for name in ["type"] {
         let mut input = base.clone();
         input.field_ids[1] = field(name);
-        input.assert_equivalent = true;
         assert_eq!(
             library
                 .create_signal(&robot, &input, &fixture::control())
@@ -192,15 +189,24 @@ fn evidence_namespace_ownership_and_atomic_validation() {
             "incompatible_fields"
         );
     }
-    let mut input = base.clone();
-    input.field_ids[1] = field("unknown");
-    assert_eq!(
-        library
+    for name in ["unit", "meaning", "unknown"] {
+        let mut input = base.clone();
+        input.name = format!("mapped_{name}");
+        input.aliases.clear();
+        input.field_ids[1] = field(name);
+        let mapped = library
             .create_signal(&robot, &input, &fixture::control())
-            .unwrap_err()
-            .code,
-        "equivalence_required"
-    );
+            .unwrap();
+        library
+            .remove_signal(
+                &robot,
+                &mapped.id,
+                mapped.revision,
+                Some(&mapped.id),
+                &fixture::control(),
+            )
+            .unwrap();
+    }
     for aliases in [
         vec!["SPEED".into()],
         vec!["speed_origin_sequence".into()],
@@ -248,8 +254,7 @@ fn evidence_namespace_ownership_and_atomic_validation() {
     };
     let before = sequence();
     let mut invalid = base.clone();
-    invalid.field_ids.push(field("unit"));
-    invalid.assert_equivalent = true;
+    invalid.field_ids.push(field("type"));
     assert_eq!(
         library
             .update_signal(&robot, &signal.id, 1, &invalid, &fixture::control())
@@ -329,12 +334,11 @@ fn mappings_survive_reopen_regeneration_and_backup() {
             label: "Recover".into(),
         },
     );
-    let field = fixture::field(&library, &source, "x")[2..].to_string();
+    let field = fixture::declaration(&library, &source, "x");
     let mut input = SignalInput {
         name: "speed".into(),
         aliases: vec!["old".into()],
         field_ids: vec![field],
-        assert_equivalent: false,
     };
     let first = library
         .create_signal(&robot, &input, &fixture::control())
@@ -383,4 +387,115 @@ fn mappings_survive_reopen_regeneration_and_backup() {
             expected
         );
     }
+}
+
+#[test]
+fn remapping_a_signal_to_another_type_refreshes_its_recorded_columns() {
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("types.wpilog");
+    fixture::write(
+        &path,
+        &[("count", "int64"), ("ratio", "double")],
+        &[
+            (1, 10, 7i64.to_le_bytes().to_vec()),
+            (2, 11, 0.5f64.to_le_bytes().to_vec()),
+        ],
+    );
+    let source = fixture::import(
+        &library,
+        &path,
+        &robot,
+        ImportDestination::CreateSession { label: "A".into() },
+    );
+    let mut input = SignalInput {
+        name: "speed".into(),
+        aliases: Vec::new(),
+        field_ids: vec![fixture::declaration(&library, &source, "count")],
+    };
+    let signal = library
+        .create_signal(&robot, &input, &fixture::control())
+        .unwrap();
+    // The signals view SQL is unchanged; only the analytical view it reads changes type.
+    input.field_ids = vec![fixture::declaration(&library, &source, "ratio")];
+    library
+        .update_signal(
+            &robot,
+            &signal.id,
+            signal.revision,
+            &input,
+            &fixture::control(),
+        )
+        .unwrap();
+    let recorded = |relation: &str| {
+        library
+            .query(
+                &format!("SELECT column_type FROM discovery.columns WHERE relation_name LIKE '{relation}.%' AND column_name='speed'"),
+                Limits::default(),
+                &fixture::control(),
+            )
+            .unwrap()
+            .rows
+    };
+    assert_eq!(recorded("analytical"), vec![vec![json!("DOUBLE")]]);
+    assert_eq!(recorded("signals"), vec![vec![json!("DOUBLE")]]);
+    let relation = library
+        .query(
+            "SELECT relation_name FROM discovery.columns WHERE relation_name LIKE 'signals.%' AND column_name='speed'",
+            Limits::default(),
+            &fixture::control(),
+        )
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let bound = library
+        .query(
+            &format!("SELECT typeof(speed) FROM lake.{relation} WHERE speed IS NOT NULL LIMIT 1"),
+            Limits::default(),
+            &fixture::control(),
+        )
+        .unwrap();
+    assert_eq!(bound.rows, vec![vec![json!("DOUBLE")]]);
+}
+
+#[test]
+fn repeated_field_ids_are_rejected_but_shared_columns_merge() {
+    let (dir, library, robot) = common::setup();
+    let mut sources = Vec::new();
+    for (name, value) in [("a.wpilog", 1.5f64), ("b.wpilog", 2.5)] {
+        let path = dir.path().join(name);
+        fixture::write(
+            &path,
+            &[("speed", "double")],
+            &[(1, 10, value.to_le_bytes().to_vec())],
+        );
+        sources.push(fixture::import(
+            &library,
+            &path,
+            &robot,
+            ImportDestination::CreateSession { label: name.into() },
+        ));
+    }
+    let first = fixture::declaration(&library, &sources[0], "speed");
+    let second = fixture::declaration(&library, &sources[1], "speed");
+    assert_ne!(first, second);
+    let mut input = SignalInput {
+        name: "velocity".into(),
+        aliases: Vec::new(),
+        field_ids: vec![first.clone(), first.clone()],
+    };
+    assert_eq!(
+        library
+            .create_signal(&robot, &input, &fixture::control())
+            .unwrap_err()
+            .code,
+        "invalid_arguments"
+    );
+    // Both recordings declare the same typed column, so the signal maps it once.
+    input.field_ids = vec![first.clone(), second];
+    let signal = library
+        .create_signal(&robot, &input, &fixture::control())
+        .unwrap();
+    assert_eq!(signal.field_ids, vec![first]);
 }
