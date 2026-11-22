@@ -1,8 +1,9 @@
-mod common;
+use crate::common;
 use hawk_scope::{core::Control, diagnostics};
 
 #[test]
 fn unattempted_batch_and_review_inputs_are_logged_once_with_unknown_counts() {
+    let _alone = crate::alone();
     use hawk_scope::core::{
         Library,
         import::{
@@ -73,6 +74,7 @@ fn unattempted_batch_and_review_inputs_are_logged_once_with_unknown_counts() {
 
 #[test]
 fn import_summaries_reach_memory_and_disk_on_success_duplicate_and_failure() {
+    let _alone = crate::alone();
     let (directory, library, robot) = common::setup();
     let input = directory.path().join("diagnostic.wpilog");
     common::fixture(&input, false);
@@ -97,6 +99,12 @@ fn import_summaries_reach_memory_and_disk_on_success_duplicate_and_failure() {
         .filter_map(|line| line.find('{').map(|start| &line[start..]))
         .filter_map(|json| serde_json::from_str::<serde_json::Value>(json).ok())
         .filter(|v| v["event"] == "import_finished")
+        // The log is process-wide, so assert only on this test's files.
+        .filter(|v| {
+            [&input, &missing]
+                .iter()
+                .any(|p| v["file"] == p.display().to_string())
+        })
         .collect();
     let success = summaries
         .iter()

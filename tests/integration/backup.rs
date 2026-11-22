@@ -1,26 +1,12 @@
-mod common;
+use crate::common;
+use crate::common::backup::{cli, rows};
 use hawk_scope::core::{
     Control, Library,
     import::{ImportDestination, ImportOptions, ImportSelection},
     query::Limits,
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
-fn rows(l: &Library, sql: &str) -> Vec<Vec<Value>> {
-    l.query(sql, Limits::default(), &Control::default())
-        .unwrap()
-        .rows
-}
-fn cli(l: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_hawk-scope"))
-        .arg("--library")
-        .arg(l)
-        .args(args)
-        .output()
-        .unwrap();
-    serde_json::from_slice(&out.stdout)
-        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)))
-}
+use std::{fs, process::Command};
 #[test]
 fn cli_recovers_mixed_library_without_source_or_inputs_and_regenerates() {
     let parent = tempfile::tempdir().unwrap();
@@ -176,76 +162,6 @@ fn invalid_archives_and_conflicts_never_publish_or_replace() {
     let result = cli(&target, &["restore", "--backup", archive.to_str().unwrap()]);
     assert_eq!(result["error"]["code"], "destination_exists");
     assert_eq!(fs::read(target.join("sentinel")).unwrap(), b"keep");
-}
-#[test]
-fn cancellation_and_competing_writer_leave_reader_and_recovery_point_intact() {
-    let parent = tempfile::tempdir().unwrap();
-    let l = Library::open(parent.path().join("source")).unwrap();
-    let c = Control::default();
-    l.create_robot("Before", 2026, None, &c).unwrap();
-    let snapshot = l.snapshot(&c).unwrap();
-    let archive = parent.path().join("backup");
-    let cancel = Control::default();
-    assert_eq!(
-        l.backup_with_progress(&archive, &cancel, || {
-            cancel.cancel();
-            Ok(())
-        })
-        .unwrap_err()
-        .code,
-        "cancelled"
-    );
-    assert!(!archive.exists());
-    let mut attempted = false;
-    l.backup_with_progress(&archive, &c, || {
-        if !attempted {
-            attempted = true;
-            let result = cli(
-                &l.root,
-                &[
-                    "--timeout-seconds",
-                    "1",
-                    "robot",
-                    "create",
-                    "--name",
-                    "Blocked",
-                    "--season",
-                    "2026",
-                ],
-            );
-            assert_eq!(result["ok"], false, "{result}");
-        }
-        Ok(())
-    })
-    .unwrap();
-    assert!(attempted);
-    let target = parent.path().join("restored");
-    let cancel = Control::default();
-    assert_eq!(
-        Library::restore_with_progress(&archive, &target, &cancel, || {
-            cancel.cancel();
-            Ok(())
-        })
-        .unwrap_err()
-        .code,
-        "cancelled"
-    );
-    assert!(!target.exists());
-    Library::restore(&archive, &target, &c).unwrap();
-    assert_eq!(
-        rows(
-            &Library::open(target).unwrap(),
-            "SELECT name FROM catalog.robots"
-        )[0][0],
-        "Before"
-    );
-    assert_eq!(
-        snapshot
-            .execute("SELECT name FROM catalog.robots", Limits::default(), &c)
-            .unwrap()
-            .rows[0][0],
-        "Before"
-    );
 }
 #[test]
 fn linked_archive_directory_is_rejected() {

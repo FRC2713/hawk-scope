@@ -68,7 +68,7 @@ cargo build --locked --features desktop
 python scripts/package_application.py --binary target/debug/hawk-scope.exe --output C:\delivery\agent-app
 python scripts/package_agent_skills.py --output C:\delivery\agent-skills
 python -m unittest discover -s tests -p test_agent_skills.py
-cargo test --locked --test cli dispatched_cli_query_retains_starting_interpretation_and_cancel_identity -- --exact
+cargo test --locked --test isolated cli::dispatched_cli_query_retains_starting_interpretation_and_cancel_identity -- --exact
 python scripts/verify_agent_skills.py --application C:\delivery\agent-app --skills C:\delivery\agent-skills --output C:\delivery\agent-evidence
 ```
 

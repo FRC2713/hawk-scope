@@ -1,11 +1,10 @@
+use crate::common::throughput_fixture;
 use base64::Engine;
 use hawk_scope::core::{Control, Library, query::Limits};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 use wpilog_polars::datalog::{DataLogReader, DataLogRecord};
-#[path = "common/throughput_fixture.rs"]
-mod throughput_fixture;
 // This oracle deliberately does not call the importer or production result
 // encoder: expected values come directly from the pinned decoder's record API.
 fn expected_value(record: &DataLogRecord<'_>, kind: &str) -> Value {

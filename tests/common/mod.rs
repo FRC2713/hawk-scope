@@ -18,3 +18,9 @@ pub mod alignment_fixture;
 pub mod query_consistency_fixture;
 
 pub mod readable_consumer_fixture;
+
+pub mod backup;
+pub mod maintenance;
+pub mod native;
+pub mod publication;
+pub mod throughput_fixture;

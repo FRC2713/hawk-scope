@@ -10,8 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "common/throughput_fixture.rs"]
-mod throughput_fixture;
+use crate::common::throughput_fixture;
 
 struct KillOnDrop(Child);
 impl Drop for KillOnDrop {
@@ -23,6 +22,7 @@ impl Drop for KillOnDrop {
 
 #[test]
 fn recovery_child() {
+    let _alone = crate::alone();
     let Some(root) = std::env::var_os("HAWK_TEST_WRITER_ROOT") else {
         return;
     };
@@ -69,6 +69,7 @@ fn count(library: &Library, sql: &str) -> u64 {
 
 #[test]
 fn killed_writer_retries_exactly_once_and_preserves_held_snapshot() {
+    let _alone = crate::alone();
     for phase in [
         "before_write",
         "mid_batch",
@@ -95,7 +96,7 @@ fn killed_writer_retries_exactly_once_and_preserves_held_snapshot() {
         let error_log = std::fs::File::create(root.join("worker.stderr")).unwrap();
         let mut child = KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "recovery_child", "--nocapture"])
+                .args(["--exact", "writer_recovery::recovery_child", "--nocapture"])
                 .env("HAWK_TEST_WRITER_ROOT", root)
                 .env("HAWK_TEST_WRITER_ROBOT", &robot)
                 .env("HAWK_TEST_WRITER_STOP", phase)

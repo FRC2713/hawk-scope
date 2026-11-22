@@ -137,7 +137,7 @@ fn explicit_runs_replays_destinations_duplicates_and_cancellation() {
     let other = library.create_robot("B", 2026, None, &c).unwrap();
     let run = directory.path().join("run-a");
     std::fs::create_dir(&run).unwrap();
-    let bytes = include_bytes!("fixtures/synthetic-two-double.hoot");
+    let bytes = include_bytes!("../fixtures/synthetic-two-double.hoot");
     std::fs::write(run.join("rio.hoot"), bytes).unwrap();
     let mut bus = bytes.to_vec();
     bus[..64].fill(0);
@@ -296,7 +296,7 @@ fn partial_run_retry_recovers_assignment_before_repaired_first_file() {
         std::fs::create_dir(&run).unwrap();
         let first = run.join("a-repaired.hoot");
         let anchor = run.join("z-anchor.hoot");
-        let bytes = include_bytes!("fixtures/synthetic-two-double.hoot");
+        let bytes = include_bytes!("../fixtures/synthetic-two-double.hoot");
         std::fs::write(&first, b"invalid").unwrap();
         std::fs::write(&anchor, bytes).unwrap();
         let inputs = run_files(&run).unwrap();
@@ -396,7 +396,7 @@ fn loose_create_repaired_first_retry_requires_explicit_attachment() {
     let robot = library.create_robot("Loose", 2026, None, &c).unwrap();
     let first = directory.path().join("a-repaired.hoot");
     let anchor = directory.path().join("z-anchor.hoot");
-    let mut bytes = include_bytes!("fixtures/synthetic-two-double.hoot").to_vec();
+    let mut bytes = include_bytes!("../fixtures/synthetic-two-double.hoot").to_vec();
     std::fs::write(&first, b"invalid").unwrap();
     std::fs::write(&anchor, &bytes).unwrap();
     let inputs = vec![first.clone(), anchor];

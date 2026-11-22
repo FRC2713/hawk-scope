@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::interpretation_fixture as fixture;
 use hawk_scope::core::{
     Control, Error, Library, import::ImportDestination, recovery::RecoveryPhase,

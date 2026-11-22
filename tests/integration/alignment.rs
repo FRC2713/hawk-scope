@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::{alignment_fixture as fixture, interpretation_fixture as base};
 use hawk_scope::core::{Library, import::ImportDestination};
 use serde_json::{Value, json};
@@ -45,7 +45,7 @@ fn anchors_exact_rejected_and_reference_snapshot() {
         },
     );
     let expected: Value =
-        serde_json::from_str(include_str!("fixtures/alignment-expected.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/alignment-expected.json")).unwrap();
     assert_eq!(
         rows(
             &lib,

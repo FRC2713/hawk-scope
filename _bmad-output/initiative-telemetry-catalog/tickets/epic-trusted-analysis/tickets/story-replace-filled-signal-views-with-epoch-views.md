@@ -14,7 +14,7 @@ risk: high
 
 ## Description
 
-Today's `signals` views fill every column for every recorded value, so a two-column query over ten matches takes about 80 seconds. Replace them with an `epochs` view that has one row per timestamp and an ordinary `signals` view over it that fills each signal forward and records when it was logged. DuckDB 2.0 computes only the columns a query uses. Telemetry stays as imported, with no second copy, and sampling stays in the query. The story starts with a test of both views and of DuckDB's own SQL parser in Hawk Scope's bundled DuckDB and DuckLake. Nothing else is built until that test passes. The first work after it is making the test suite faster (criteria 13–15), so the replacement can be checked without a 40-minute run each time.
+Today's `signals` views fill every column for every recorded value, so a two-column query over ten matches takes about 80 seconds. Replace them with an `epochs` view that has one row per timestamp and an ordinary `signals` view over it that fills each signal forward and records when it was logged. DuckDB 2.0 computes only the columns a query uses. Telemetry stays as imported, with no second copy, and sampling stays in the query. The story starts with a test of both views and of DuckDB's own SQL parser in Hawk Scope's bundled DuckDB and DuckLake. Nothing else is built until that test passes. The first work after it is making the test suite faster (criteria 13 and 14), so the replacement can be checked without a 40-minute run each time.
 
 The published shape, with metadata columns shortened:
 
@@ -158,11 +158,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
     **And** tests that change process-wide state, or are timing-sensitive cancellation tests, still run in isolation.
     **And** build time, suite time and peak memory are recorded against the previous step.
 
-15. **Shared fixtures** (R5)
-    **Given** tests that build identical libraries,
-    **When** their setup is shared,
-    **Then** only tests that write nothing, including query history, share a live library. A test that writes gets its own copy or its own library.
-    **And** tests pass alone, together and in any order, with no assertion removed or weakened, and suite time is recorded against the previous step.
+15. **Shared fixtures** (R5) — dropped on 2026-11-22. See Notes.
 
 ## Boundaries
 
@@ -192,6 +188,8 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 - Decision: 2026-11-22 - 3.12's human acceptance waits for this story. These decisions settle both source conflicts above. The contracts are amended under criterion 12.
 - Decision: 2026-11-22 - The user added three test-speed changes to this story: optimized DuckDB in dev builds, combined integration test programs and shared fixtures. Raising the thread count was not added.
 - Evidence: 2026-11-22 baseline from a full debug run under a 4 GiB cap: about 40 minutes and 562 MiB peak for 291 tests, after a 5-minute build peaking at 3.4 GiB. 27 tests ran over a minute each. The gain from criteria 13–15 has not been measured.
+- Evidence: 2026-11-22 criteria 13 and 14: the suite took 1,051 s with optimized DuckDB and 894 s (about 15 minutes) with two test programs, with the same 291 tests passing and 2 ignored. Peak memory was 565 and 636 MiB.
+- Decision: 2026-11-22 - The user dropped criterion 15. Few tests write nothing, an empty library with a robot takes about 1 s to set up, and copies of template libraries would save an estimated 30–60 s of 894 s while needing every absolute DuckLake path rewritten, or a test could write into the template.
 - Decision: 2026-11-22 - After the first runtime test failed, the user replaced the table macro with an ordinary filled `signals` view, and asked for DuckDB's own parser to be tested as the query checker. Macros bind to the caller's current library, so one could silently return another library's values, and external readers needed `USE`.
 - Evidence: 2026-11-22 first runtime test, _bmad-output/verification/story-3.17/results.md. DuckDB 2.0 removes unused windows. The earlier prototypes used DuckDB CLI 1.4.0, which does not, and their macro design followed from that.
   - A filled view with 622 signals and origin times took 0.58 s and 163 MiB for a three-signal summary over ten matches, in Python DuckDB 2.0 and DuckLake.

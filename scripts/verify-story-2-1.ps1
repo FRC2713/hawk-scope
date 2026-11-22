@@ -8,5 +8,5 @@ Check { cargo fmt --all -- --check }
 Check { cargo test --locked --no-default-features }
 Check { cargo check --locked --features desktop }
 Check { cargo test --locked --features desktop --lib }
-Check { cargo test --locked --no-default-features --test real_fixtures -- --ignored --nocapture }
+Check { cargo test --locked --no-default-features --test integration real_fixtures:: -- --ignored --nocapture }
 Write-Output 'Automated Windows verification passed. Human desktop and independent clean-host checks remain separate; Linux/macOS checks are deferred to release preparation.'

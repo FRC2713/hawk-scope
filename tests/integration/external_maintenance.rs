@@ -1,83 +1,14 @@
-mod common;
+use crate::common;
+use crate::common::native::Native;
 use common::{interpretation_fixture as fixture, query_consistency_fixture::Fixture};
 use hawk_scope::core::Library;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc,
-    time::{Duration, Instant},
 };
 
-struct Native {
-    child: Child,
-    input: Option<ChildStdin>,
-    output: mpsc::Receiver<String>,
-}
-impl Native {
-    fn new(root: &Path) -> Self {
-        let mut child = Command::new("python")
-            .args([
-                "scripts/probe_external_raw.py",
-                "--session",
-                root.to_str().unwrap(),
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap();
-        let input = child.stdin.take();
-        let output = child.stdout.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(output).lines() {
-                if tx.send(line.unwrap()).is_err() {
-                    break;
-                }
-            }
-        });
-        Self {
-            child,
-            input,
-            output: rx,
-        }
-    }
-    fn request(&mut self, command: Value) -> Value {
-        let input = self.input.as_mut().unwrap();
-        writeln!(input, "{command}").unwrap();
-        input.flush().unwrap();
-        let line = self
-            .output
-            .recv_timeout(Duration::from_secs(60))
-            .expect("native response deadline");
-        serde_json::from_str(&line).unwrap()
-    }
-    fn sql(&mut self, sql: &str) -> Value {
-        self.request(json!(sql))
-    }
-    fn close(&mut self) {
-        self.input.take();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                assert!(status.success());
-                return;
-            }
-            assert!(Instant::now() < deadline, "native close deadline");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-impl Drop for Native {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 fn encoded(value: Value) -> Value {
     match value {
         Value::Number(n) => json!(n.to_string()),
@@ -219,37 +150,4 @@ fn held_native_reader_survives_publication_and_maintenance() {
     library
         .create_robot("After", 2026, None, &fixture::control())
         .unwrap();
-}
-
-#[test]
-fn native_interrupt_requires_explicit_rollback_and_disconnect_releases_resources() {
-    let dir = tempfile::tempdir().unwrap();
-    let library = Library::open(dir.path().join("library")).unwrap();
-    library
-        .create_robot("Robot", 2026, None, &fixture::control())
-        .unwrap();
-    let mut reader = Native::new(&library.root);
-    reader.sql("BEGIN");
-    assert_eq!(
-        reader.sql("SELECT count(*) FROM catalog.robots"),
-        json!([[1]])
-    );
-    assert_eq!(
-        reader.request(json!({"action":"interrupt"})),
-        json!({"interrupted":true,"rollback_performed":false})
-    );
-    reader.sql("ROLLBACK");
-    assert_eq!(reader.sql("SELECT 42"), json!([[42]]));
-    reader.sql("BEGIN");
-    reader.sql("SELECT * FROM catalog.robots");
-    reader.close(); // Connection close releases an uncommitted transaction too.
-    library
-        .create_robot("After", 2026, None, &fixture::control())
-        .unwrap();
-    let mut fresh = Native::new(&library.root);
-    assert_eq!(
-        fresh.sql("SELECT count(*) FROM catalog.robots"),
-        json!([[2]])
-    );
-    fresh.close();
 }

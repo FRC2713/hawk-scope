@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::{interpretation_fixture as base, readable_consumer_fixture as fixture};
 use hawk_scope::core::{Library, query::Limits};
 use serde_json::{Value, json};

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::interpretation_fixture as fixture;
 use hawk_scope::core::{Library, import::ImportDestination, query::Limits};
 use serde_json::Value;
@@ -34,7 +34,7 @@ fn readable_raw_manifest_and_durable_parity() {
         },
     );
     let expected: Value =
-        serde_json::from_str(include_str!("fixtures/readable-sql-expected.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/readable-sql-expected.json")).unwrap();
     let discovery = library
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();

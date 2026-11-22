@@ -251,7 +251,7 @@ Regeneration preserves bindings; backup and restore validate relationships and
 semantic/namespace compatibility. Desktop retains failed/conflicting drafts and
 requires explicit reruns; it does not refresh existing query results automatically.
 
-Bounded synthetic acceptance lives in `tests/mappings.rs`, the CLI shared-name
+Bounded synthetic acceptance lives in `tests/integration/mappings.rs`, the CLI shared-name
 journey and the rendered desktop shared-name interaction test. These cover exact
 integers, ten alias origins, two sessions, competing bindings/reset, stale edits,
 confirmed removal and recovery. Human installed delivery remains story 3.7.

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use hawk_scope::core::{Control, import::ImportPhase};
 

@@ -39,7 +39,7 @@ Retry identities, confirmation and exact captured evidence survive without exter
 ```powershell
 cargo test --locked knowledge
 cargo test --locked backup
-cargo test --locked --test cli
+cargo test --locked --test integration --test isolated cli::
 python -m unittest discover -s tests -p test_agent_skills.py
 python scripts/verify_knowledge.py --help
 python scripts/package_application.py --binary target/debug/hawk-scope.exe --output C:\delivery\knowledge-app

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use hawk_scope::core::{
     Control, Error, Library,
     import::{
@@ -31,12 +31,16 @@ fn mixed_review_is_nonpublishing_and_never_assigns_unresolved_inputs() {
     let log = dir.path().join("input.wpilog");
     common::fixture(&log, false);
     let hoot = dir.path().join("loose.hoot");
-    std::fs::write(&hoot, include_bytes!("fixtures/synthetic-two-double.hoot")).unwrap();
+    std::fs::write(
+        &hoot,
+        include_bytes!("../fixtures/synthetic-two-double.hoot"),
+    )
+    .unwrap();
     let run = dir.path().join("declared-run");
     std::fs::create_dir(&run).unwrap();
     std::fs::write(
         run.join("bus.hoot"),
-        include_bytes!("fixtures/synthetic-two-double.hoot"),
+        include_bytes!("../fixtures/synthetic-two-double.hoot"),
     )
     .unwrap();
     let request = ImportBatchRequest {
@@ -195,7 +199,7 @@ fn declared_run_retry_recovers_anchor_and_loose_replay_stays_separate() {
     std::fs::create_dir(&run).unwrap();
     let first = run.join("a.hoot");
     let anchor = run.join("z.hoot");
-    let bytes = include_bytes!("fixtures/synthetic-two-double.hoot");
+    let bytes = include_bytes!("../fixtures/synthetic-two-double.hoot");
     std::fs::write(&first, b"invalid").unwrap();
     std::fs::write(&anchor, bytes).unwrap();
     let request = ImportBatchRequest {
@@ -427,7 +431,7 @@ fn explicitly_excluded_run_is_not_expanded_and_nonregular_input_is_rejected() {
 }
 
 fn hoot_file(path: &std::path::Path, marker: u8) {
-    let mut bytes = include_bytes!("fixtures/synthetic-two-double.hoot").to_vec();
+    let mut bytes = include_bytes!("../fixtures/synthetic-two-double.hoot").to_vec();
     bytes[0] = marker;
     std::fs::write(path, bytes).unwrap();
 }

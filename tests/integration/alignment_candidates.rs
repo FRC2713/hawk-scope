@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::{alignment_fixture as fixture, interpretation_fixture as base};
 use hawk_scope::core::{Library, alignment_candidates::*, import::ImportDestination};
 use serde_json::{Value, json};
