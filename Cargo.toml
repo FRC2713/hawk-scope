@@ -40,3 +40,7 @@ parquet = { version = "60", default-features = false, features = ["arrow", "zstd
 
 [profile.dev]
 debug = 0
+
+# Tests spend most of their time inside DuckDB, so optimize only that package.
+[profile.dev.package.libduckdb-sys]
+opt-level = 2
