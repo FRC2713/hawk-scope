@@ -3304,7 +3304,7 @@ fn readable_consumer_rendered_drafts_copy_and_oracle() {
     }
     for analytical in [false, true] {
         let sql = model::session_sql(&app.catalog, &selected, analytical).unwrap();
-        assert!(sql.contains("session_key='old_speed'"));
+        assert!(sql.contains("session_key='old speed'"));
         assert!(!sql.contains("SELECT *"));
         let result = app
             .library
@@ -3315,12 +3315,12 @@ fn readable_consumer_rendered_drafts_copy_and_oracle() {
             result
                 .rows
                 .iter()
-                .all(|r| r[1] == "old_speed" && r[2] == "old_speed")
+                .all(|r| r[1] == "old speed" && r[2] == "old speed")
         );
         let column = result
             .columns
             .iter()
-            .position(|c| c.name == "old_speed")
+            .position(|c| c.name == "old speed")
             .unwrap();
         assert_eq!(result.rows[0][column], "10");
         assert_eq!(
@@ -3481,7 +3481,7 @@ fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
     );
     assert_eq!(
         app.query.sql,
-        "SELECT robot_key, session_key, avg(\"speed \"\"quoted\"\"\") AS sample_row_aggregate FROM signals.\"readable_robot\" WHERE session_key IN ('new_speed','z_last') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
+        "SELECT robot_key, session_key, avg(\"speed \"\"quoted\"\"\") AS sample_row_aggregate FROM signals.\"Readable robot\" WHERE session_key IN ('Z last','new speed') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
     );
     let output = frame(&context, vec![], |ui| app.query_view(ui));
     click(&context, text_rect(&output, "Run").center(), |ui| {
@@ -3491,8 +3491,8 @@ fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
     assert_eq!(
         json!(app.query.result.as_ref().unwrap().rows),
         json!([
-            ["readable_robot", "new_speed", 30.0],
-            ["readable_robot", "z_last", 90.0]
+            ["Readable robot", "Z last", 90.0],
+            ["Readable robot", "new speed", 30.0]
         ])
     );
 }

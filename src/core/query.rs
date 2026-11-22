@@ -593,7 +593,7 @@ mod tests {
                 let c = Control::new(Duration::from_secs(30));
                 let snapshot = library.snapshot(&c).unwrap();
                 let sql = if readable {
-                    "SELECT source_sequence, \"signal:session_key\" FROM signals.robot_0 ORDER BY source_sequence, \"signal:session_key\" NULLS LAST".to_owned()
+                    "SELECT source_sequence, \"signal:session_key\" FROM signals.\"Robot 0\" ORDER BY source_sequence, \"signal:session_key\" NULLS LAST".to_owned()
                 } else {
                     format!(
                         "SELECT _hs_source_sequence,session_key FROM analytical.robot_{robot} ORDER BY _hs_source_sequence,session_key NULLS LAST"
@@ -677,7 +677,7 @@ mod tests {
                 assert_eq!(
                     library
                         .query(
-                            "SELECT count(*) FROM signals.robot_0",
+                            "SELECT count(*) FROM signals.\"Robot 0\"",
                             Limits::default(),
                             &c
                         )
@@ -688,7 +688,7 @@ mod tests {
                 assert_eq!(
                     library
                         .query(
-                            "SELECT count(*) FROM observations.robot_0",
+                            "SELECT count(*) FROM observations.\"Robot 0\"",
                             Limits::default(),
                             &c
                         )

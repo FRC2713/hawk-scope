@@ -113,7 +113,8 @@ pub(super) fn resolve(
                 columns.append_row(params![key, field.id, field.sql_type])?;
                 ordering.append_row(params![field.id, robot, ordinal])?;
                 ordinal += 1;
-                let suffix = (!first).then(|| field.sql_type.replace("[]", "_list"));
+                let suffix =
+                    (!first).then(|| field.sql_type.to_ascii_lowercase().replace("[]", "_list"));
                 let candidates = name_candidates(bus, device, &field.name, suffix.as_deref());
                 added.push((field.id.clone(), candidates));
                 vacant.insert(field.id.clone())
@@ -151,11 +152,14 @@ mod tests {
 
     #[test]
     fn same_bus_devices_fall_back_to_a_device_qualified_name() {
-        assert_eq!(name_candidates("", "", "/Drive/Speed", None), ["/Drive/Speed"]);
+        assert_eq!(
+            name_candidates("", "", "/Drive/Speed", None),
+            ["/Drive/Speed"]
+        );
         assert_eq!(name_candidates("rio", "", "voltage", None), ["rio_voltage"]);
         assert_eq!(
-            name_candidates("rio", "TalonFX-3", "velocity", Some("BIGINT")),
-            ["rio_velocity_BIGINT", "rio_TalonFX-3_velocity_BIGINT"]
+            name_candidates("rio", "TalonFX-3", "velocity", Some("bigint")),
+            ["rio_velocity_bigint", "rio_TalonFX-3_velocity_bigint"]
         );
     }
 

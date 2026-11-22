@@ -17,10 +17,10 @@ from verify_readable_delivery import check_result, check_statement, hide_origina
 class ReadableConsumers(unittest.TestCase):
     def test_delivery_rejects_unscoped_or_unordered_sql(self):
         bad_sql = {
-            'raw': """SELECT source_time_us, "old_speed" FROM observations."readable_robot" WHERE session_key='duplicate' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
-            'session': """SELECT "speed" FROM signals."readable_robot" ORDER BY source_key, source_sequence LIMIT 1000""",
-            'comparison': """SELECT avg("speed") AS sample_row_aggregate FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') GROUP BY robot_key, session_key LIMIT 1000""",
-            'rename': """SELECT "speed" FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') ORDER BY session_key LIMIT 1000""",
+            'raw': """SELECT source_time_us, "old_speed" FROM observations."Readable robot" WHERE session_key='Duplicate' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
+            'session': """SELECT "speed" FROM signals."Readable robot" ORDER BY source_key, source_sequence LIMIT 1000""",
+            'comparison': """SELECT avg("speed") AS sample_row_aggregate FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key LIMIT 1000""",
+            'rename': """SELECT "speed" FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key LIMIT 1000""",
         }
         for task, statement in bad_sql.items():
             with self.subTest(task=task), self.assertRaisesRegex(ValueError, 'scope or ordering'):
@@ -108,10 +108,10 @@ class ReadableConsumers(unittest.TestCase):
                     return value['response']['data']
                 names = helper(['names', 'discover', '--robot', robot])
                 candidates = [s for s in names['sessions'] if s['label'] == 'Duplicate']
-                self.assertEqual({s['key'] for s in candidates}, {'duplicate', 'duplicate_2'})
+                self.assertEqual({s['key'] for s in candidates}, {'Duplicate', 'Duplicate_2'})
                 raw = next(f for f in names['fields'] if f['original_path'] == 'old_speed')
                 self.assertEqual(raw['preferred'], 'old_speed')
-                self.assertEqual(next(s['key'] for s in candidates if s['entity_id'] == raw['session_id']), 'duplicate')
+                self.assertEqual(next(s['key'] for s in candidates if s['entity_id'] == raw['session_id']), 'Duplicate')
                 signal = next(b for b in names['analytical'] if b['signal_id'])
                 sql = [raw['raw_example'], signal['session_example'], signal['comparison_example'], signal['rename_example']]
                 emitted.append(sql)

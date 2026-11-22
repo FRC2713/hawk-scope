@@ -59,7 +59,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .unwrap();
     let held = library.snapshot(&fixture::control()).unwrap();
     let lazy = library.snapshot(&fixture::control()).unwrap();
-    let sql = "SELECT source_sequence,source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_sequence\",y_origin_sequence FROM signals.competition_robot WHERE session_key='qualification_test' ORDER BY source_sequence";
+    let sql = "SELECT source_sequence,source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_sequence\",y_origin_sequence FROM signals.\"Competition Robot\" WHERE session_key='Qualification test' ORDER BY source_sequence";
     let actual = held
         .execute(sql, Limits::default(), &fixture::control())
         .unwrap();
@@ -180,7 +180,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
     }
     assert_eq!(
         held.execute(
-            "SELECT \"drive speed\" FROM lake.signals.competition_robot WHERE source_time_us=20",
+            "SELECT \"drive speed\" FROM lake.signals.\"Competition Robot\" WHERE source_time_us=20",
             Limits::default(),
             &fixture::control()
         )
@@ -242,7 +242,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .unwrap();
     library
         .query(
-            "SELECT velocity FROM signals.competition_robot",
+            "SELECT velocity FROM signals.\"Competition Robot\"",
             Limits::default(),
             &fixture::control(),
         )
@@ -295,7 +295,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         });
         let error = held
             .execute(
-                "SELECT sum(r.i) FROM signals.competition_robot CROSS JOIN range(1000000000) r(i)",
+                "SELECT sum(r.i) FROM signals.\"Competition Robot\" CROSS JOIN range(1000000000) r(i)",
                 Limits::default(),
                 &running,
             )
@@ -311,7 +311,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
     assert_eq!(
         library
             .query(
-                "SELECT count(*) FROM signals.competition_robot",
+                "SELECT count(*) FROM signals.\"Competition Robot\"",
                 Limits::default(),
                 &fixture::control()
             )
@@ -541,12 +541,12 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
         .unwrap();
     let public = library
         .query(
-            "SELECT count(*) FROM signals.names WHERE session_key='hoot'",
+            "SELECT count(*) FROM signals.names WHERE session_key='Hoot'",
             Limits::default(),
             &fixture::control(),
         )
         .unwrap();
-    let session = d.sessions.iter().find(|s| s.key == "hoot").unwrap();
+    let session = d.sessions.iter().find(|s| s.key == "Hoot").unwrap();
     let durable = library
         .query(
             &format!(
@@ -618,7 +618,7 @@ fn readable_signals_competing_origins_remain_null() {
             &fixture::control(),
         )
         .unwrap();
-    let actual=library.query("SELECT source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM signals.ambiguous WHERE source_key='anchors_0' ORDER BY source_sequence",Limits::default(),&fixture::control()).unwrap();
+    let actual=library.query("SELECT source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM signals.ambiguous WHERE source_key='anchors-0' ORDER BY source_sequence",Limits::default(),&fixture::control()).unwrap();
     assert_eq!(actual.rows.len(), 5);
     assert_eq!(
         actual.rows[3],
@@ -635,7 +635,7 @@ fn readable_signals_competing_origins_remain_null() {
     let d = library
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();
-    let src = d.sources.iter().find(|s| s.key == "anchors_0").unwrap();
+    let src = d.sources.iter().find(|s| s.key == "anchors-0").unwrap();
     let durable=library.query(&format!("SELECT _hs_source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",src.entity_id),Limits::default(),&fixture::control()).unwrap();
     assert_eq!(actual.rows, durable.rows);
 }
@@ -718,8 +718,8 @@ fn readable_signals_explicit_rename_mapping_and_session_comparison() {
     assert_eq!(mapped_sessions.len(), 2);
     assert_ne!(mapped_sessions[0].key, mapped_sessions[1].key);
     for sql in [&b.session_example, &b.comparison_example, &b.rename_example] {
-        assert!(!sql.contains("a_unrelated"), "{sql}");
-        assert!(!sql.contains("b_unrelated"), "{sql}");
+        assert!(!sql.contains("A unrelated"), "{sql}");
+        assert!(!sql.contains("B unrelated"), "{sql}");
     }
     let selected = library
         .query(&b.session_example, Limits::default(), &fixture::control())
@@ -795,7 +795,7 @@ fn readable_signals_explicit_rename_mapping_and_session_comparison() {
     assert_eq!(means, vec![3., 5.]);
     let rows = library
         .query(
-            "SELECT speed,\"old speed\",old_speed,new_speed FROM signals.renamed WHERE speed IS NOT NULL ORDER BY speed",
+            "SELECT speed,\"old speed\",\"Old/Speed\",\"New/Speed\" FROM signals.renamed WHERE speed IS NOT NULL ORDER BY speed",
             Limits::default(),
             &fixture::control(),
         )

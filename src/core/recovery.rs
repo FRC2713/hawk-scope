@@ -375,7 +375,7 @@ mod tests {
                 .unwrap(),
             42
         );
-        conn.execute_batch("DELETE FROM catalog.published_columns WHERE relation_name='observations.\"robot\"'; CREATE OR REPLACE VIEW observations.robot AS SELECT 42 AS preserved").unwrap();
+        conn.execute_batch("DELETE FROM catalog.published_columns WHERE relation_name='observations.\"Robot\"'; CREATE OR REPLACE VIEW observations.robot AS SELECT 42 AS preserved").unwrap();
         assert_eq!(
             library.repair_publication(&c).unwrap_err().code,
             "publication_conflict"

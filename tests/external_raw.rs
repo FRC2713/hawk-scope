@@ -178,7 +178,7 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
     let empty = external(
         &root,
         "first_reader",
-        "SELECT * FROM observations.competition_robot",
+        "SELECT * FROM observations.\"Competition Robot\"",
     );
     assert_eq!(empty["rows"], json!([]));
     assert_eq!(
@@ -227,9 +227,9 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
         external(
             &root,
             "identity_reader",
-            "SELECT DISTINCT robot_key,session_key,source_key FROM observations.competition_robot"
+            "SELECT DISTINCT robot_key,session_key,source_key FROM observations.\"Competition Robot\""
         )["rows"],
-        json!([["competition_robot", "qualification_test", "sensor_samples"]])
+        json!([["Competition Robot", "Qualification test", "sensor-samples"]])
     );
     assert_eq!(
         external(
@@ -245,7 +245,7 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
         .map(|f| hawk_scope::core::names::quote_identifier(&f.preferred))
         .collect::<Vec<_>>();
     let sql = format!(
-        "SELECT source_sequence,source_time_us,{} FROM observations.competition_robot ORDER BY source_sequence",
+        "SELECT source_sequence,source_time_us,{} FROM observations.\"Competition Robot\" ORDER BY source_sequence",
         fields.join(",")
     );
     let expected = json!([[0,10,9007199254740993i64,null,null],[1,10,42,null,null],[2,10,42,null,null],[3,15,null,[9007199254740993i64,-2],null],[4,20,null,null,{"hex":"00ff11"}]]);
@@ -402,14 +402,14 @@ fn wider_publication_keeps_unrelated_robots_stable() {
     let result = external(
         &root,
         "reader_c",
-        "SELECT field_0,field_23 FROM observations.robot_0 ORDER BY source_sequence",
+        "SELECT \"field 0\",\"field 23\" FROM observations.\"Robot 0\" ORDER BY source_sequence",
     );
     assert_eq!(result["rows"], json!([[7, null], [null, 9]]));
     println!(
         "24 fields / 4 robots fresh attach, bind, query: {:?}",
         start.elapsed()
     );
-    let sql = "SELECT field_0,field_23 FROM signals.robot_0 ORDER BY source_sequence";
+    let sql = "SELECT \"field 0\",\"field 23\" FROM signals.\"Robot 0\" ORDER BY source_sequence";
     let start = std::time::Instant::now();
     assert_eq!(
         external(&root, "analytical_reader", sql)["rows"],

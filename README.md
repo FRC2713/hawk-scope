@@ -424,6 +424,10 @@ Edits replace the full name, aliases and field membership. Each typed column can
 Case-insensitive duplicate names, generated provenance collisions, reserved
 `_hs_`, `f_`, `carried_` prefixes and cross-robot fields are rejected atomically.
 
+Generated robot, session, source and field names keep their recorded spelling,
+including case and punctuation such as `/Drive/Speed`. Only control characters
+and surrounding spaces are removed. Names that differ only in case collide.
+
 `schema --robot ID` includes `signal_names`. Each entry supplies its analytical
 relation, canonical signal ID and exact value/origin column names. Quote column
 names as SQL identifiers, doubling embedded double quotes. For example:

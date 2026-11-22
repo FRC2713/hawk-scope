@@ -1588,8 +1588,8 @@ fn cli_readable_discovery_executes_emitted_sql_and_retains_aliases() {
     let fields = discovery["data"]["fields"].as_array().unwrap();
     let field = fields.iter().find(|f| f["original_path"] == "x").unwrap();
     let sql = field["raw_example"].as_str().unwrap();
-    assert!(sql.contains("observations.\"tracer\""));
-    assert!(sql.contains("session_key='exact_session'"));
+    assert!(sql.contains("observations.\"Tracer\""));
+    assert!(sql.contains("session_key='Exact session'"));
     assert!(sql.contains("source_key='trace'"));
     for forbidden in [&robot, "SELECT *", "_hs_", "raw.robot_"] {
         assert!(!sql.contains(forbidden));
@@ -1689,7 +1689,7 @@ fn cli_readable_competing_writers_allocate_unique_names() {
         .collect::<std::collections::HashSet<_>>();
     assert_eq!(
         keys,
-        std::collections::HashSet::from(["competing", "competing_2026"])
+        std::collections::HashSet::from(["Competing", "Competing_2026"])
     );
 }
 
@@ -1747,7 +1747,7 @@ fn readable_consumer_cli_examples_history_and_native_recipe() {
     let raw = names
         .fields
         .iter()
-        .find(|f| f.preferred == "old_speed")
+        .find(|f| f.preferred == "old speed")
         .unwrap();
     let old = format!(
         "SELECT _hs_source_time_us, f_{} FROM raw.robot_{} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",

@@ -17,7 +17,7 @@ The verifier leaves a small current-format library, a relocated restore, the fou
 |---|---|---|
 | Raw | Inspect the raw old_speed samples for Readable robot in the Duplicate session containing old_speed.wpilog. | One sample at 10 µs with value 10. |
 | Session | Inspect analytical speed in that session in source order. | At 10 and 20 µs the values are 10 and 10. The second row carries the observation at 10 µs. |
-| Comparison | Compare the sample-row average speed for both Duplicate sessions. | duplicate = 10.0, duplicate_2 = 30.0. |
+| Comparison | Compare the sample-row average speed for both Duplicate sessions. | Duplicate = 10.0, Duplicate_2 = 30.0. |
 | Rename | Follow speed from old_speed to new_speed across both sessions. | Two rows in each session. The old field gives 10, then 10 carried. The new field gives 30, then 30 carried. |
 
 The full ordered row oracle is `verification/tests/fixtures/readable-expected.json` in the app. Integers are encoded as decimal strings in JSON. This table and the oracle are for the operator. Give the agents the task questions and package and library paths. For the unfamiliar reviewer use only the neutral prompt below.

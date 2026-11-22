@@ -57,23 +57,21 @@ pub(crate) fn session_title_sql(prefix: &str) -> String {
         "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN {explicit} THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END"
     )
 }
+/// Keep the recorded spelling. Published names are always quoted, so only
+/// control characters, surrounding spaces and overlong names need handling.
 fn normalize(value: &str, kind: &str) -> String {
-    let mut name = String::new();
-    for ch in value.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
-            name.push(ch.to_ascii_lowercase());
-        } else if !name.ends_with('_') {
-            name.push('_');
-        }
+    let name: String = value
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(256)
+        .collect();
+    match name.trim_end() {
+        "" => kind.to_owned(),
+        name => name.to_owned(),
     }
-    let mut name = name.trim_matches('_').to_owned();
-    if name.is_empty() {
-        name = kind.to_owned();
-    }
-    if name.as_bytes()[0].is_ascii_digit() {
-        name = format!("{kind}_{name}");
-    }
-    name
 }
 /// Include retired raw names and active canonical names and all origin columns.
 pub(crate) fn column_reservations(
@@ -162,13 +160,15 @@ fn allocate(
     }
     let used = allocations.reserved.get_mut(&namespace).unwrap();
     let candidates: Vec<_> = candidates.iter().map(|s| normalize(s, kind)).collect();
+    // DuckDB identifiers are case-insensitive, so collisions compare folded names.
     let available = |name: &str| {
+        let folded = name.to_ascii_lowercase();
         if kind == "field" {
             SUFFIXES
                 .iter()
-                .all(|suffix| !used.contains(&format!("{name}{suffix}")))
+                .all(|suffix| !used.contains(&format!("{folded}{suffix}")))
         } else {
-            !used.contains(name)
+            !used.contains(&folded)
         }
     };
     let mut chosen = candidates.iter().find(|s| available(s)).cloned();
@@ -191,12 +191,13 @@ fn allocate(
         entity.to_owned(),
         name.clone(),
     ));
+    let folded = name.to_ascii_lowercase();
     if kind == "field" {
         for suffix in SUFFIXES {
-            used.insert(format!("{name}{suffix}"));
+            used.insert(format!("{folded}{suffix}"));
         }
     } else {
-        used.insert(name);
+        used.insert(folded);
     }
     allocations.bound.insert(identity);
     Ok(())
@@ -207,12 +208,28 @@ impl Allocation {
         let mut aliases = conn.appender_to_catalog_and_db("name_aliases", "lake", "catalog")?;
         for (kind, scope, entity, name) in self.pending {
             bindings.append_row(params![kind, scope, entity, name, name, 1])?;
-            aliases.append_row(params![kind, scope, entity, name, name])?;
+            aliases.append_row(params![
+                kind,
+                scope,
+                entity,
+                name,
+                name.to_ascii_lowercase()
+            ])?;
         }
         bindings.flush()?;
         aliases.flush()?;
         Ok(())
     }
+}
+
+/// Join the non-empty parts of a qualified name candidate.
+fn qualified(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .filter(|part| !part.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("_")
 }
 
 pub(crate) fn publish_import(
@@ -242,7 +259,7 @@ pub(crate) fn publish_import(
             "session",
             robot,
             session,
-            &[title.clone(), format!("{event}_{title}")],
+            &[title.clone(), qualified(&[&event, &title])],
         )?;
     }
     let (path,decoder,bus): (String,String,String) = conn.query_row("SELECT s.original_path,s.decoder,coalesce(p.bus,'') FROM catalog.sources s LEFT JOIN catalog.source_provenance p ON p.source_id=s.id WHERE s.id=?", [source], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
@@ -254,7 +271,7 @@ pub(crate) fn publish_import(
         "source",
         session,
         source,
-        &[stem.to_owned(), format!("{stem}_{decoder}_{bus}")],
+        &[stem.to_owned(), qualified(&[stem, &decoder, &bus])],
     )?;
     for (id, candidates) in fields {
         c.check()?;
@@ -1246,11 +1263,13 @@ mod tests {
     #[test]
     fn normalization_and_display_titles_are_explicit() {
         for (input, kind, expected) in [
-            ("  Drive///Speed  ", "field", "drive_speed"),
-            ("机器人", "robot", "robot"),
-            ("123 Test", "session", "session_123_test"),
-            ("SELECT", "field", "select"),
-            ("a\"b';--c", "field", "a_b_c"),
+            ("  /Drive/Speed  ", "field", "/Drive/Speed"),
+            ("机器人", "robot", "机器人"),
+            ("123 Test", "session", "123 Test"),
+            ("SELECT", "field", "SELECT"),
+            ("a\"b';--c", "field", "a\"b';--c"),
+            ("tab\there", "field", "tabhere"),
+            (" \n ", "source", "source"),
         ] {
             assert_eq!(normalize(input, kind), expected);
         }

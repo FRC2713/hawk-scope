@@ -63,8 +63,8 @@ pub fn examples(names: &Discovery) -> Vec<String> {
 }
 
 pub fn inspect(names: &Discovery) {
-    assert_eq!(names.robots[0].key, "readable_robot");
-    for (path, key) in [("old speed", "old_speed"), ("new speed", "new_speed")] {
+    assert_eq!(names.robots[0].key, "Readable robot");
+    for (path, key) in [("old speed", "old speed"), ("new speed", "new speed")] {
         let field = names
             .fields
             .iter()
@@ -111,18 +111,18 @@ pub fn expected() -> Vec<Value> {
         json!([["10", "10"]]),
         json!([
             [
-                "readable_robot",
-                "new_speed",
-                "new_speed",
+                "Readable robot",
+                "new speed",
+                "new speed",
                 "10",
                 "10",
                 "0",
                 "30"
             ],
             [
-                "readable_robot",
-                "new_speed",
-                "new_speed",
+                "Readable robot",
+                "new speed",
+                "new speed",
                 "20",
                 "20",
                 "1",
@@ -130,14 +130,14 @@ pub fn expected() -> Vec<Value> {
             ]
         ]),
         json!([
-            ["readable_robot", "new_speed", 30.0],
-            ["readable_robot", "old_speed", 10.0]
+            ["Readable robot", "new speed", 30.0],
+            ["Readable robot", "old speed", 10.0]
         ]),
         json!([
-            ["readable_robot", "new_speed", "10", "10", "0", "30"],
-            ["readable_robot", "new_speed", "20", "20", "1", "30"],
-            ["readable_robot", "old_speed", "10", "10", "0", "10"],
-            ["readable_robot", "old_speed", "20", "20", "1", "10"]
+            ["Readable robot", "new speed", "10", "10", "0", "30"],
+            ["Readable robot", "new speed", "20", "20", "1", "30"],
+            ["Readable robot", "old speed", "10", "10", "0", "10"],
+            ["Readable robot", "old speed", "20", "20", "1", "10"]
         ]),
     ]
 }

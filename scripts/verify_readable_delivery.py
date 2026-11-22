@@ -22,10 +22,10 @@ def require(condition, message):
 # Literal clauses from the task contract. A single-source fixture can return the
 # same rows even when a predicate or ordering clause has disappeared.
 TASK_CLAUSES = {
-    'raw': """FROM observations."readable_robot" WHERE session_key='duplicate' AND source_key='old_speed' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
-    'session': """FROM signals."readable_robot" WHERE session_key='duplicate' ORDER BY source_key, source_sequence LIMIT 1000""",
-    'comparison': """FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000""",
-    'rename': """FROM signals."readable_robot" WHERE session_key IN ('duplicate','duplicate_2') ORDER BY session_key, source_key, source_sequence LIMIT 1000""",
+    'raw': """FROM observations."Readable robot" WHERE session_key='Duplicate' AND source_key='old_speed' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
+    'session': """FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, source_sequence LIMIT 1000""",
+    'comparison': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000""",
+    'rename': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, source_sequence LIMIT 1000""",
 }
 
 
@@ -58,9 +58,9 @@ def hide_originals(paths):
 
 def examples(names):
     sessions = {s['entity_id']: s['key'] for s in names['sessions'] if s['label'] == 'Duplicate'}
-    require(sorted(sessions.values()) == ['duplicate', 'duplicate_2'], 'Unexpected session bindings')
+    require(sorted(sessions.values()) == ['Duplicate', 'Duplicate_2'], 'Unexpected session bindings')
     fields = {f['original_path']: f for f in names['fields'] if f['original_path'] in ('old_speed', 'new_speed')}
-    for path, key in [('old_speed', 'duplicate'), ('new_speed', 'duplicate_2')]:
+    for path, key in [('old_speed', 'Duplicate'), ('new_speed', 'Duplicate_2')]:
         field = fields[path]
         require(field['preferred'] == path and sessions[field['session_id']] == key, f'Wrong binding for {path}')
     signal, = [s for s in names['analytical'] if s['signal_id']]
@@ -165,8 +165,8 @@ def verify(app, skills, output):
                 '--runtime', app / 'runtime/windows_amd64', '--file', sql_dir / (task + '.sql')])
             columns = result['discovery']['columns']
             bindings = {(r['relation_name'], r['column_name']) for r in objects(columns)}
-            require(columns['complete'] and {('observations."readable_robot"', 'old_speed'),
-                    ('signals."readable_robot"', 'speed')} <= bindings, 'Missing native discovery bindings')
+            require(columns['complete'] and {('observations."Readable robot"', 'old_speed'),
+                    ('signals."Readable robot"', 'speed')} <= bindings, 'Missing native discovery bindings')
             require(result['sql'] == statement, 'Native SQL differs')
             compare('native-' + stage, task, result['result'])
     native('original', library)

@@ -580,7 +580,7 @@ mod tests {
             library.readable_names(Some(&robot), &c).unwrap_err().code,
             "publication_incompatible"
         );
-        assert_eq!(conn.query_row("SELECT column_type FROM catalog.published_columns WHERE relation_name='signals.\"robot\"' AND column_name='robot_key'", [], |r| r.get::<_,String>(0)).unwrap(), "BLOB");
+        assert_eq!(conn.query_row("SELECT column_type FROM catalog.published_columns WHERE relation_name='signals.\"Robot\"' AND column_name='robot_key'", [], |r| r.get::<_,String>(0)).unwrap(), "BLOB");
     }
 
     #[test]
@@ -636,7 +636,7 @@ mod tests {
             42
         );
         assert_eq!(conn.query_row("SELECT count(*) FROM catalog.name_aliases WHERE kind='robot' AND entity_id=? AND folded='report'", [&robot], |r|r.get::<_,i64>(0)).unwrap(), 0);
-        assert_eq!(conn.query_row("SELECT preferred,revision FROM catalog.name_bindings WHERE kind='robot' AND entity_id=?", [&robot], |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).unwrap(), ("robot".to_owned(),1));
+        assert_eq!(conn.query_row("SELECT preferred,revision FROM catalog.name_bindings WHERE kind='robot' AND entity_id=?", [&robot], |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).unwrap(), ("Robot".to_owned(),1));
         assert_eq!(
             conn.query_row("SELECT modified_sequence FROM catalog.library", [], |r| r
                 .get::<_, i64>(

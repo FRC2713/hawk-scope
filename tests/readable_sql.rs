@@ -45,7 +45,7 @@ fn readable_raw_manifest_and_durable_parity() {
         expected["columns"]
     );
     let sql = format!(
-        "SELECT source_sequence,source_time_us,{},{} FROM observations.competition_robot WHERE session_key='qualification_test' AND source_key='sensor_samples' ORDER BY source_sequence",
+        "SELECT source_sequence,source_time_us,{},{} FROM observations.\"Competition Robot\" WHERE session_key='Qualification test' AND source_key='sensor-samples' ORDER BY source_sequence",
         hawk_scope::core::names::quote_identifier(&fields[0].preferred),
         hawk_scope::core::names::quote_identifier(&fields[1].preferred)
     );
@@ -197,7 +197,7 @@ fn readable_aliases_labels_and_held_snapshot_are_stable() {
     assert_eq!(
         query(
             &library,
-            "SELECT count(*) FROM observations.test WHERE session_key='duplicate'"
+            "SELECT count(*) FROM observations.test WHERE session_key='Duplicate'"
         )
         .rows[0][0],
         "2"
@@ -357,7 +357,7 @@ fn readable_scopes_collisions_isolation_and_mapping_reservations() {
             .unwrap()
             .robots[0]
             .key,
-        "robot"
+        "机器人"
     );
 }
 
@@ -522,7 +522,7 @@ fn readable_backup_regeneration_and_bounded_hoot_preserve_bindings() {
             .unwrap()
             .robots[0]
             .key,
-        "gone_2026"
+        "Gone_2026"
     );
 }
 
@@ -638,7 +638,7 @@ fn readable_import_rollback_limits_and_cancellation() {
     let names = library
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();
-    assert_eq!(names.sessions[0].key, "cancelled");
+    assert_eq!(names.sessions[0].key, "Cancelled");
     let sql = names.fields[0].full_history_example.as_ref().unwrap();
     let limited = library
         .query(
