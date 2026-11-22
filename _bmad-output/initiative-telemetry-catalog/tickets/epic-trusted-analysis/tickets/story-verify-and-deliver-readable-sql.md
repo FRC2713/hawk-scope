@@ -4,7 +4,7 @@ type: story
 title: "Verify and deliver readable SQL"
 parent: epic-trusted-analysis
 covers: [R1, R2, R3, R4, R5, R6, R7, R8]
-after: [11, 7]
+after: [11, 7, 17]
 refined: true
 hitl: true
 risk: high
@@ -71,3 +71,4 @@ Verify: On an installed Windows build a person completes all four tasks in deskt
 - Verification: Follow the contract evidence policy: exact commands, tested source state, actual test counts and outputs; no zero-match pass or inferred human acceptance.
 
 - Decision: 2026-11-16 - Extend unstarted installed acceptance to direct read-only external clients; preserve 3.7 and all Epic 5 completion records.
+- Decision: 2026-11-22 - Human acceptance waits for 3.17, which replaces the filled `signals` views. Test the epoch views and `signals` macro under the contracts that 3.17 amends.

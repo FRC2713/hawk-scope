@@ -16,6 +16,16 @@ After a fix, rerun checks affected by the changed behavior and its callers. Repe
 
 Use one build/test coordinator per shared Cargo target directory. Avoid overlapping Cargo invocations and rebuilding executables still in use. Use bounded test parallelism for independent fixtures; run timing-sensitive cancellation tests alone.
 
+## Heavy commands
+
+Experimental queries, benchmarks and full test suites can exhaust the machine's memory. Run one at a time under an OS-enforced memory cap, such as a Windows Job Object. If no cap is available, ask before running. DuckDB's `memory_limit` does not cover all allocations, and a timeout does not limit memory.
+
+Start generated or experimental SQL with one source and about 10 columns. Increase one dimension at a time, and only after measuring peak process memory and estimating the next step from it; costs can grow with the square of the column count. Do not generate one aggregate `FILTER` clause per column: DuckDB allocates untracked buffers for every aggregate's inputs for each clause.
+
+After an out-of-memory error or crash, stop and find the cause in the tool output and system logs, then report it. Do not retry or raise limits without approval.
+
+Run experiments against a copy of the library, since CLI queries write history. Set `max_temp_directory_size` and remove the experiment's spill files afterwards.
+
 # UI Writing
 
 Use short, familiar labels that name the user's action or data: "Import logs", "New session", "Session name", "Remove from import". Use sentence case and consistent names across screens.

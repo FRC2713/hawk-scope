@@ -82,6 +82,12 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 ## Notes
 
+- Source conflict: 2026-11-22 - R6, R4, R7 and R8 as built require a row per recorded value, cross-source carry and origins in the analytical view, and unchanged legacy SQL. The filled view is too slow (about 80 s over ten matches). Proposed 3.17 uses epoch rows, selected-column filling and documented provenance and cross-source queries, with no legacy wrappers. 3.17 stays unrefined until the user confirms its assumptions; Requirements are unchanged until then.
+
+- Decision: 2026-11-22 - The user settled that conflict for 3.17: per-epoch rows and averages, filling only requested signals with their origin time, documented queries for cross-source carry and the other provenance, segment sequence bounds with re-import, and no legacy wrappers. 3.12's human acceptance waits for 3.17. 3.17 amends R6, R7, R8 and the three contracts after its runtime test passes.
+
+- Decision: 2026-11-22 - The user added test-speed work to 3.17 rather than a separate story: optimized DuckDB in dev builds, combined integration test programs and shared fixtures, after its runtime test.
+
 - Decision: 2026-11-16 - Strengthen planned 3.14 to route desktop, CLI and external queries through the same durable raw/analytical definitions, remove redundant per-query semantic generation/registration and retain only thin legacy aliases/projections. Require shared-binding evidence, exact parity and starting-snapshot behavior across all three paths. This belongs to 3.14 rather than cleanup or later consumer templates; preserve publisher-side generation, existing semantics, lifecycle gates and all other story scopes/statuses. See external-ducklake-contract.md, Story 3.14: one durable view implementation.
 
 - Source conflict: 2026-11-16 - Existing readable SQL delivery registers views in memory per query; existing lifecycle locks cover cooperative application readers only. Neither meets new R8.
