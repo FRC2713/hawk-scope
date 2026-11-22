@@ -1,15 +1,15 @@
 {
-  "entries": 23,
+  "entries": 34,
   "by_type": {
     "assumption": 1,
-    "claim": 16,
-    "decision": 1,
-    "event": 2,
-    "source": 3
+    "claim": 22,
+    "decision": 2,
+    "event": 5,
+    "source": 4
   },
   "claims": {
-    "unverified": 13,
+    "unverified": 19,
     "verified": 2
   },
-  "claims_total": 15
+  "claims_total": 21
 }

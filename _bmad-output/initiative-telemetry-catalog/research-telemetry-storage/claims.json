@@ -73,5 +73,35 @@
     "claim": "ClickHouse packages list stable 26.10.3.7; no operational test",
     "class": "compatibility",
     "pub_date": "2026-10-25"
+  },
+  {
+    "claim": "SQLite and PostgreSQL DuckLake catalogs support different deployment topologies.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "Direct native DuckDB read-write file ownership is process scoped.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "ClickHouse Cloud offers isolated reader compute and retains a bounded insert deduplication log.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "AWS supports conditional S3 object creation for multipart completion.",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "S3 cost depends on storage, request and transfer usage.",
+    "class": "pricing",
+    "pub_date": null
+  },
+  {
+    "claim": "Q72 preview took more than a minute on both formats in the recorded local A/B.",
+    "class": "performance",
+    "pub_date": "2026-11-19"
   }
 ]

@@ -1,5 +1,5 @@
 {
-  "today": "2026-11-08",
+  "today": "2026-11-19",
   "claims": [
     {
       "claim": "SQLite readers and one writer across processes corroborated SQLite and DuckDB SQLite docs",
@@ -34,6 +34,13 @@
       "class": "compatibility",
       "pub_date": "2026-10-25",
       "recheck": "2026-11-25",
+      "stale": false
+    },
+    {
+      "claim": "Q72 preview took more than a minute on both formats in the recorded local A/B.",
+      "class": "performance",
+      "pub_date": "2026-11-19",
+      "recheck": "2027-05-19",
       "stale": false
     }
   ],

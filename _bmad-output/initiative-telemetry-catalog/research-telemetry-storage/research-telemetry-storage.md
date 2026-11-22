@@ -2,20 +2,52 @@
 title: 'Telemetry storage: file formats and table management'
 type: technical
 topic: telemetry-storage
-decision: Select local storage candidates before architecture commitment
+decision: Select a cloud-primary and offline telemetry architecture with one designated uploader
 source: native-web-research
 status: complete
 claims_verified: 2
-claims_unverified: 13
+claims_unverified: 19
 preset: standard
 validation: normal
 created: 2026-11-08
-updated: 2026-11-08
+updated: 2026-11-19
 ---
 
 # Telemetry storage: file formats and table management
 
 ## Executive summary
+
+**For HawkScope as specified, keep DuckLake locally and use DuckLake behind the cloud query API. Start with one cloud importer and one query service.** The deciding factor is a local feature: engineers can attach an ordinary DuckDB client to the live library and keep reading while the desktop imports. Native DuckDB is the simpler target if the product explicitly accepts immutable exports or queries through an owning process instead. ClickHouse Cloud becomes a contender if representative concurrent queries exceed the DuckDB service's latency or cost target. One uploader makes the upload protocol simpler in all three designs. [6][31][32][33]
+
+### Cloud selection, November 19
+
+All three candidates can offer offline queries and avoid a local server for ordinary desktop use. The following scores are engineering judgments on a 1–5 scale. Cloud performance scores reflect available deployment options and remain provisional until measured. Hard product requirements take precedence over the weighted total. The original local-only study follows below.
+
+| Deployment | Cloud concurrency and performance 35% | Operations and sync 30% | SQL compatibility 20% | Cost and migration 15% | Weighted / 5 |
+|---|---|---|---|---|---:|
+| DuckLake locally and in cloud | 4 · independent cloud readers | 3 · catalog, files, backups and retention | 5 · shared DuckDB definitions | 4 · reuses published layout | 3.90 |
+| Native DuckDB locally and in cloud | 3 · one owner shares CPU, memory and disk | 5 · simplest service if one owner suffices | 5 · shared DuckDB definitions | 3 · local access and recovery changes | 4.00 |
+| Native DuckDB locally, ClickHouse Cloud | 5 · managed scale and isolation options | 2 · two engines, publication and parity | 2 · saved SQL and alignment need validation | 2 · managed compute plus engineering | 3.05 |
+
+Native leads on preferences and fails the current independent **live** local reader requirement with ordinary direct file attachment. The ClickHouse candidate shares that laptop limitation. If direct reads of a published event snapshot are enough, native DuckDB becomes the first choice. A local query broker also permits concurrent clients but changes the external access contract. No option requires a cloud-shared writable database file mounted by laptops. [6][31][32][33]
+
+**Choose each end independently.** The live-reader constraint selects the laptop layout only. One uploader makes **DuckLake on the laptop plus native DuckDB in the cloud** the strongest additional pilot: a single service could own a durable volume and serialize publishing while serving cloud readers. This removes the hosted lake catalog and its file lifecycle, at the cost of implementing a second persistence path, validating shared views against both layouts, and operating single-owner backup and failover. Among the three requested choices, DuckLake throughout reuses the current publisher and permits independent cloud readers. Keep that as the starting design. Prefer the hybrid if its measured operating savings and recovery behavior justify the second storage path. Cloud ClickHouse could likewise be paired with the existing DuckLake laptop. [6][31][32][33]
+
+**Deployment.** Keep the local SQLite-backed DuckLake and published views. In cloud, use a transactional catalog (PostgreSQL for independently deployed workers), object storage for data, and DuckDB for SQL. Put authentication and query resource limits at the service. Start with a single serialized publisher for imports and metadata edits. Operate additional query workers when reader demand warrants them. Test backup and restore of the catalog together with every referenced object. Retain files required by active readers when compacting or expiring snapshots. A single uploader simplifies write coordination while query isolation, long readers, recovery and safe cleanup remain operating costs. [3][4][31]
+
+**What crosses the network.** Before an event, a laptop downloads a complete, versioned event package including source identities, readings, mappings, units and alignment revisions. Verify it before switching the local event to that version. At the field, the designated laptop imports and analyzes new originals immediately and records a pending upload. On reconnect it sends each original under a team-scoped content hash plus a stable import request ID and its robot/session assignment. Keep upload authorization on the service. A single publisher serializes requests, checks the receipt, and commits telemetry membership, interpretation revision and the completed receipt together before acknowledging. If the acknowledgment disappears, retrying returns the same receipt. An existing object alone means only that the bytes arrived. Reject reuse of a request ID with changed bytes or assignment. If a replacement uploader submits a new ID for the same original and assignment, return the existing membership. Require an explicit operation for reassignment. The team can replace a lost uploader by revoking its upload authority before assigning another. [3][31][34]
+
+**Corrections and recovery.** Let readers use their pinned interpretation offline. For v1, publish unit and alignment corrections in cloud through the same publisher. Keep pending originals and local memberships in a separate local queue across refresh. Replace only the downloaded revision and reconcile the queue against acknowledged memberships. Distinguish an import from a correction so replaying an upload never restores old units. Keep original logs separately from query storage, plus a recoverable catalog of manual mappings, assignments and revisions. Originals alone cannot reconstruct user decisions.
+
+**Cost and exit.** For native, budget the owner host, durable disk, snapshots, restore time and the standby needed for the availability target. For DuckLake, add a catalog, its backups, object requests, retained historical files and query-worker hours. For ClickHouse Cloud, price the selected tier's compute, storage, backups and transfer, plus maintaining one analytical contract across two engines. All three incur original retention and offline download traffic. Compare an event weekend and an idle month at the same region, concurrency and restore target. No usage trace or budget supports a monthly total yet. Keep immutable inputs, revisioned interpretation metadata and exact result fixtures as the exit path. [32][33][35]
+
+**What could overturn the selection.** First verify the local external-reader requirement with the team. Then run optimized, equivalent queries against a 10+ GiB representative season on equal cloud resources. Push session filtering into the telemetry scan before alignment. Use the 20-row preview, the full Q72 correlation and a season aggregate. Run one importer with 1, 4 and 16 concurrent readers as test points. Record p50/p95, scanned rows/bytes, spill, peak memory, import duration and cost per event. These concurrency levels are experiments, not usage forecasts. Include direct reader held across a write, loss of acknowledgment after commit, a correction made while a laptop is offline, and restoring onto a fresh host. Use an explicit stable ordering or a full aggregate for correctness checks. The unordered preview can return different valid samples. Compare counts, nulls, tie behavior and signal origins before ranking speed. Agree on a p95 and monthly budget before the test. Prototype ClickHouse if the optimized DuckDB deployment misses them, and select it only if the measured improvement pays for SQL compatibility and operations.
+
+For indicative pricing, the [native service digest](digests/cloud-native.md), [DuckLake digest](digests/cloud-lake.md) and [ClickHouse digest](digests/cloud-click.md) show the dated prices, assumptions and excluded costs. Their example bills cover different resources and cannot establish which deployment costs least.
+
+The existing local A/B already reproduced the slow Q72 preview on both layouts, 104.40 seconds native and 85.04 seconds DuckLake. Only one trial per layout ran on a 289 MiB native copy. These measurements identify an expensive view and cannot rank cloud capacity. [36]
+
+### Earlier local-only selection, November 8
 
 **Keep Parquet as the leading durable physical format, but do not yet commit to a custom SQLite manifest. Pilot DuckLake with a SQLite catalog against that simpler-looking baseline.** DuckLake is the preferred candidate if its offline packaging, build burden and failure tests pass: current documentation explicitly supports multiple local processes, data/catalog snapshot isolation and multi-change transactions. That addresses this application's actual correctness problem better than merely choosing a columnar file. This is a conditional research recommendation, not an adopted architecture. [1][2][3]
 
@@ -146,7 +178,7 @@ Open questions: actual corpus distribution and retention duration; OS/CPU target
 
 ## Source appendix
 
-All sources accessed **2026-11-08**. “Undated” is not an invented publication date. M/U = medium confidence, independently unverified; H/V = corroborated claim scope only. Digests retain screening corrections and omitted leads.
+Sources 1–30 were accessed November 8. Sources 31–36 were checked November 19. Undated sources are living documentation. M/U = medium confidence, independently unverified; H/V = corroborated claim scope only. Digests retain screening corrections and omitted leads.
 
 | Ref | Supports | Publisher / source | Publication | Confidence |
 |---|---|---|---|---|
@@ -181,6 +213,17 @@ All sources accessed **2026-11-08**. “Undated” is not an invented publicatio
 | [29] | Joins/windows | [ClickHouse feature journey](https://clickhouse.com/clickhouse/feature-journey); [26.8 presentation](https://presentations.clickhouse.com/2026-release-26.8/) | Undated / 2026-08 | M/U |
 | [30] | Available versions/license | [ClickHouse packages](https://packages.clickhouse.com/); [26.10 announcement](https://clickhouse.com/blog/clickhouse-release-26-10); [engine repository](https://github.com/ClickHouse/ClickHouse) | Packages 2026-10-25/26; announcement 2026-11-06 | M/U |
 
+| Ref | Cloud selection evidence | Publisher / source | Publication | Confidence |
+|---|---|---|---|---|
+| [31] | Local and cloud catalog ownership, compatible concurrent writes and constraints | [DuckLake catalog choices](https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database), [conflict resolution](https://ducklake.select/docs/stable/duckdb/advanced_features/conflict_resolution), [unsupported features](https://ducklake.select/docs/stable/duckdb/unsupported_features) | Undated | Primary documentation |
+| [32] | Native process ownership and hosting cost model | [DuckDB concurrency](https://duckdb.org/docs/current/connect/concurrency), [AWS Lightsail pricing](https://aws.amazon.com/lightsail/pricing/) | Undated | Primary documentation |
+| [33] | ClickHouse compute isolation, cost and finite insert retry window | [ClickHouse warehouses](https://clickhouse.com/docs/products/cloud/features/infrastructure/warehouses), [pricing](https://clickhouse.com/pricing), [insert retries](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries) | Undated | Primary documentation |
+| [34] | Conditional creation of immutable uploads | [AWS S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) | Undated | Primary documentation |
+| [35] | Object storage and request charges | [AWS S3 pricing](https://aws.amazon.com/s3/pricing/) | Undated | Primary documentation |
+| [36] | Local benchmark, cloud requirements and external-reader contract | [HawkScope workload import](imports/cloud-workload.md) | November 19, 2026 | Local observation and product requirements |
+
 ## Staleness map
+
+Check cloud prices for the chosen region before provisioning. Revisit this selection if live external reads, concurrency, offline edit ownership or availability targets change. Recheck the cloud comparison by May 19, 2027.
 
 Generated re-check schedule is recorded in `staleness.json`, from the dated ledger subset in `dated-claims.json`; `claims.json` retains the complete ledger and `undated-claims.json` the unschedulable subset. Undated living docs require checking again at dependency pinning, not treating access date as publication. Dated release claims re-check **2026-11-21**; SQLite's dated pattern/issue source re-checks 2028-08-25 under the pack's 24-month pattern window, but runtime version checks apply before every release. Selection expires for action after 2027-05-08 without refresh. chDB Rust re-checks 2026-12-05; ClickHouse package claim re-checks 2026-11-25. Earliest dated re-check: 2026-11-21. Confirm all version/platform claims again before pinning.

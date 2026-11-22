@@ -16,3 +16,7 @@ Never conclude from training data alone. Project context shapes questions only. 
 
 ## Scope addition 2026-11-08
 User explicitly adds ClickHouse: evaluate server, clickhouse-local and chDB separately, native Rust/client boundaries, Windows/Linux/macOS offline deployment, snapshot and maintenance semantics. Retain no mandatory external service gate; daemon-free is a preferred proposed architecture, not a user prohibition on all local subprocesses. ClickHouse may reopen the deployment tradeoff if evidence warrants.
+
+## November 19 cloud selection
+
+Approved technical deepening with one designated uploader per team library and many readers. Compare native DuckDB in both locations, native DuckDB plus ClickHouse Cloud, and DuckLake in both locations. Preserve offline import and analysis, retry safety, consistent units and server-free local use. Score cloud performance and concurrency 35%, operations and transfer reliability 30%, SQL compatibility 20%, and cost and migration 15%. Preserve the independent live-reader requirement unless explicitly revised.

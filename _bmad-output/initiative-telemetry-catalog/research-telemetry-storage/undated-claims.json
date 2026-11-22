@@ -48,5 +48,30 @@
     "claim": "MergeTree reads query-time part set; not evidence of global application snapshot",
     "class": "patterns",
     "pub_date": null
+  },
+  {
+    "claim": "SQLite and PostgreSQL DuckLake catalogs support different deployment topologies.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "Direct native DuckDB read-write file ownership is process scoped.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "ClickHouse Cloud offers isolated reader compute and retains a bounded insert deduplication log.",
+    "class": "compatibility",
+    "pub_date": null
+  },
+  {
+    "claim": "AWS supports conditional S3 object creation for multipart completion.",
+    "class": "patterns",
+    "pub_date": null
+  },
+  {
+    "claim": "S3 cost depends on storage, request and transfer usage.",
+    "class": "pricing",
+    "pub_date": null
   }
 ]
