@@ -773,16 +773,24 @@ fn repeated_declarations_and_type_changes_preserve_measurements() {
         )),
         serde_json::json!([[2.5, null], [3.5, null], [null, "stopped"], [null, "{}"]])
     );
+    // Both double declarations log at time 1, so the later one by sequence fills the epoch.
+    assert_eq!(origin.len(), 2);
     assert_eq!(
         serde_json::json!(query(
-            "SELECT speed_origin_field_id FROM signals.test ORDER BY source_sequence"
+            "SELECT source_time_us,speed,speed_origin_time_us,speed_varchar,speed_varchar_origin_time_us FROM signals.test ORDER BY source_time_us"
         )),
         serde_json::json!([
-            [origin[0].id],
-            [origin[1].id],
-            [origin[1].id],
-            [origin[1].id]
+            ["1", 3.5, "1", null, null],
+            ["2", 3.5, "1", "stopped", "2"],
+            ["3", 3.5, "1", "{}", "3"]
         ])
+    );
+    // The documented provenance query finds the observation behind a filled value.
+    assert_eq!(
+        serde_json::json!(query(
+            "SELECT source_sequence,speed FROM observations.test WHERE source_time_us=1 AND speed IS NOT NULL ORDER BY source_sequence DESC LIMIT 1"
+        )),
+        serde_json::json!([["1", 3.5]])
     );
     library.regenerate(&source, &fixture::control()).unwrap();
     assert_eq!(

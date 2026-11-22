@@ -53,84 +53,26 @@ pub fn adapter_cases(
     use super::interpretation_core::import::ImportDestination;
     use super::interpretation_fixture as b;
     use serde_json::{Value, json};
+    let name = b::robot_name(library, robot);
     let project = |source: &str, field: &str| {
+        let column = field.replace('"', "\"\"");
         format!(
-            "SELECT _hs_source_sequence,_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us,{field},{field}_origin_field_id,{field}_origin_source_id,{field}_origin_sequence,{field}_origin_time_us,{field}_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+            "SELECT source_time_us,session_time_us,\"{column}\",\"{column}_origin_time_us\" FROM lake.signals.\"{}\" WHERE source_key='{}' ORDER BY segment_id,source_time_us",
+            name.replace('"', "\"\""),
+            b::source_key(library, source)
         )
     };
     let rows = |value: Value| serde_json::from_value::<Vec<Vec<Value>>>(value).unwrap();
-    let x = b::field(library, target, "x");
-    let field_id = b::declaration(library, target, "x");
     let mut cases = vec![AdapterCase {
         session: session.into(),
-        sql: project(target, &x),
+        sql: project(target, "x"),
         status: "Clock anchors",
         rows: rows(json!([
-            [
-                "0",
-                "10",
-                "-100",
-                "clock_anchor",
-                "0",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "1",
-                "11",
-                "-100",
-                "clock_anchor",
-                "0",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "2",
-                "15",
-                "-100",
-                "clock_anchor",
-                "0",
-                "42",
-                field_id,
-                target,
-                "2",
-                "115",
-                "15"
-            ],
-            [
-                "3",
-                "20",
-                "-100",
-                "clock_anchor",
-                "0",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "4",
-                "30",
-                "-100",
-                "clock_anchor",
-                "0",
-                "43",
-                field_id,
-                target,
-                "4",
-                "130",
-                "30"
-            ]
+            ["110", "10", null, null],
+            ["111", "11", null, null],
+            ["115", "15", "42", "115"],
+            ["120", "20", "42", "115"],
+            ["130", "30", "43", "130"]
         ])),
     }];
     let path = directory.join("alignment-adapter-rejected-one-microsecond.wpilog");
@@ -143,28 +85,16 @@ pub fn adapter_cases(
             session_id: session.into(),
         },
     );
-    let x = b::field(library, &rejected, "x");
-    let field_id = b::declaration(library, &rejected, "x");
     cases.push(AdapterCase {
         session: session.into(),
-        sql: project(&rejected, &x),
+        sql: project(&rejected, "x"),
         status: "Unknown alignment: Conflicting clock anchors",
         rows: rows(json!([
-            [
-                "0", null, null, null, null, null, null, null, null, null, null
-            ],
-            [
-                "1", null, null, null, null, null, null, null, null, null, null
-            ],
-            [
-                "2", null, null, null, null, "42", field_id, rejected, "2", "215", null
-            ],
-            [
-                "3", null, null, null, null, "42", field_id, rejected, "2", "215", null
-            ],
-            [
-                "4", null, null, null, null, "43", field_id, rejected, "4", "230", null
-            ]
+            ["210", null, null, null],
+            ["211", null, null, null],
+            ["215", null, "42", "215"],
+            ["220", null, "42", "215"],
+            ["230", null, "43", "230"]
         ])),
     });
     let path = directory.join("alignment-adapter-staggered-overlap.wpilog");
@@ -184,7 +114,7 @@ pub fn adapter_cases(
             (2, 325, 1000025i64.to_le_bytes().to_vec()),
         ],
     );
-    let overlap = b::import(
+    b::import(
         library,
         &path,
         robot,
@@ -192,78 +122,34 @@ pub fn adapter_cases(
             session_id: session.into(),
         },
     );
-    let x = b::field(library, &overlap, "value");
-    let field_id = b::declaration(library, &overlap, "value");
+    // The documented cross-source query: the reference takes the overlapping source's
+    // value at aligned 16, only at a later epoch and inside the overlap (13–25).
+    let session_key = library
+        .query(
+            &format!("SELECT session_key FROM discovery.sessions WHERE session_id='{session}'"),
+            Default::default(),
+            &b::control(),
+        )
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
     cases.push(AdapterCase {
         session: session.into(),
-        sql: project(reference, &x),
+        sql: b::cross_source_sql(
+            &name,
+            &session_key,
+            &b::source_key(library, reference),
+            "value",
+        ),
         status: "Clock anchors",
         rows: rows(json!([
-            [
-                "0",
-                "10",
-                "0",
-                "source_reference",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "1",
-                "11",
-                "0",
-                "source_reference",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "2",
-                "15",
-                "0",
-                "source_reference",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ],
-            [
-                "3",
-                "20",
-                "0",
-                "source_reference",
-                null,
-                "8",
-                field_id,
-                overlap,
-                "3",
-                "316",
-                "16"
-            ],
-            [
-                "4",
-                "30",
-                "0",
-                "source_reference",
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            ]
+            ["0", "10", "10", null, null],
+            ["0", "11", "11", null, null],
+            ["0", "15", "15", null, null],
+            ["0", "20", "20", "8", "16"],
+            ["0", "30", "30", null, null]
         ])),
     });
     let path = directory.join("alignment-adapter-transition-reference.wpilog");
@@ -287,65 +173,15 @@ pub fn adapter_cases(
             session_id: edge_session.clone(),
         },
     );
-    let x = b::field(library, &edge, "/DriverStation/Enabled");
-    let field_id = b::declaration(library, &edge, "/DriverStation/Enabled");
     cases.push(AdapterCase {
         session: edge_session,
-        sql: project(&edge, &x),
+        sql: project(&edge, "/DriverStation/Enabled"),
         status: "Repeated transitions",
         rows: rows(json!([
-            [
-                "0",
-                "0",
-                "-100",
-                "state_transitions",
-                "0",
-                false,
-                field_id,
-                edge,
-                "0",
-                "100",
-                "0"
-            ],
-            [
-                "1",
-                "10",
-                "-100",
-                "state_transitions",
-                "0",
-                true,
-                field_id,
-                edge,
-                "1",
-                "110",
-                "10"
-            ],
-            [
-                "2",
-                "25",
-                "-100",
-                "state_transitions",
-                "0",
-                false,
-                field_id,
-                edge,
-                "2",
-                "125",
-                "25"
-            ],
-            [
-                "3",
-                "50",
-                "-100",
-                "state_transitions",
-                "0",
-                true,
-                field_id,
-                edge,
-                "3",
-                "150",
-                "50"
-            ]
+            ["100", "0", false, "100"],
+            ["110", "10", true, "110"],
+            ["125", "25", false, "125"],
+            ["150", "50", true, "150"]
         ])),
     });
     cases

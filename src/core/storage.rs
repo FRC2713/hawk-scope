@@ -1,6 +1,9 @@
 use super::*;
 use duckdb::{Connection, params};
 use locking::Lock;
+
+/// Library metadata version. Libraries in another version are recreated and reimported.
+pub(crate) const SCHEMA_VERSION: i64 = 13;
 /// The raw SQL star projection is a durable part of the catalog contract.
 pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
     let invalid: i64 = conn.query_row("SELECT
@@ -330,13 +333,13 @@ impl Library {
                 q.query_map([], |r| r.get::<_, i64>(0))?
                     .collect::<std::result::Result<Vec<_>, _>>()
             });
-        if !matches!(&versions,Ok(v) if v.as_slice()==[12]) {
+        if !matches!(&versions,Ok(v) if v.as_slice()==[SCHEMA_VERSION]) {
             let mut error = Error::new(
                 "unsupported_schema",
                 "This library uses an unsupported metadata version. Create a new library and reimport the original logs.",
             );
             error.details = Some(
-                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[12]}),
+                serde_json::json!({"path":self.root,"metadata_version":format!("{versions:?}"),"supported":[SCHEMA_VERSION]}),
             );
             return Err(error);
         }
@@ -409,7 +412,7 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.session_references (session_id VARCHAR, source_id VARCHAR, method VARCHAR, version INTEGER);
- CREATE TABLE IF NOT EXISTS catalog.source_segments (source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT);
+ CREATE TABLE IF NOT EXISTS catalog.source_segments (source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT, first_sequence BIGINT, last_sequence BIGINT, session_key VARCHAR, source_key VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.alignment_settings (session_id VARCHAR, segment_id BIGINT, revision BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.alignments (session_id VARCHAR, source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT, offset_us BIGINT, method VARCHAR, residual_us BIGINT, uncertainty_us BIGINT, anchor_count BIGINT, warning VARCHAR, evidence_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
@@ -434,8 +437,8 @@ impl Library {
                 "BEGIN; INSERT INTO catalog.storage_layout VALUES ('typed_payload',1)",
             )?;
             conn.execute(
-                "INSERT INTO catalog.library VALUES (?,12,?)",
-                params![library_id, modified_sequence],
+                "INSERT INTO catalog.library VALUES (?,?,?)",
+                params![library_id, SCHEMA_VERSION, modified_sequence],
             )?;
             conn.execute_batch(super::names::SCHEMA)?;
             super::publication::initialize(&conn)?;
@@ -1081,7 +1084,7 @@ pub(crate) fn validate_session_references(conn: &Connection) -> Result<()> {
 
 /// Shared snapshot-bound field discovery for CLI and desktop.
 pub(crate) fn fields_selection() -> &'static str {
-    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'lake.raw.robot_' || f.robot_id AS relation, 'lake.analytical.robot_' || f.robot_id AS analytical_relation, f.column_name || '_origin_sequence' AS origin_sequence_column, f.column_name || '_origin_time_us' AS origin_time_column, 'BIGINT' AS origin_logical_type, f.column_name || '_origin_field_id' AS origin_field_column, f.column_name || '_origin_source_id' AS origin_source_column, f.column_name || '_origin_session_time_us' AS origin_session_time_column, sc.signal_id FROM catalog.fields f LEFT JOIN catalog.signal_columns sc ON f.column_name='f_' || sc.field_id"
+    "SELECT f.*, CASE declared_type WHEN 'boolean' THEN 'BOOLEAN' WHEN 'int64' THEN 'BIGINT' WHEN 'float' THEN 'FLOAT' WHEN 'double' THEN 'DOUBLE' WHEN 'string' THEN 'VARCHAR' WHEN 'json' THEN 'VARCHAR' WHEN 'boolean[]' THEN 'BOOLEAN[]' WHEN 'int64[]' THEN 'BIGINT[]' WHEN 'float[]' THEN 'FLOAT[]' WHEN 'double[]' THEN 'DOUBLE[]' WHEN 'string[]' THEN 'VARCHAR[]' ELSE 'BLOB' END AS logical_type, 'lake.raw.robot_' || f.robot_id AS relation, sc.signal_id FROM catalog.fields f LEFT JOIN catalog.signal_columns sc ON f.column_name='f_' || sc.field_id"
 }
 
 #[cfg(test)]

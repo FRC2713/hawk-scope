@@ -16,8 +16,8 @@ The verifier leaves a small current-format library, a relocated restore, the fou
 | Task | Ask the tester to do this | Expected result |
 |---|---|---|
 | Raw | Inspect the raw old_speed samples for Readable robot in the Duplicate session containing old_speed.wpilog. | One sample at 10 µs with value 10. |
-| Session | Inspect analytical speed in that session in source order. | At 10 and 20 µs the values are 10 and 10. The second row carries the observation at 10 µs. |
-| Comparison | Compare the sample-row average speed for both Duplicate sessions. | Duplicate = 10.0, Duplicate_2 = 30.0. |
+| Session | Inspect filled speed in that session in time order. | At 10 and 20 µs the values are 10 and 10. The second row carries the observation at 10 µs. |
+| Comparison | Compare the per-epoch average speed for both Duplicate sessions. | Duplicate = 10.0, Duplicate_2 = 30.0. |
 | Rename | Follow speed from old_speed to new_speed across both sessions. | Two rows in each session. The old field gives 10, then 10 carried. The new field gives 30, then 30 carried. |
 
 The full ordered row oracle is `verification/tests/fixtures/readable-expected.json` in the app. Integers are encoded as decimal strings in JSON. This table and the oracle are for the operator. Give the agents the task questions and package and library paths. For the unfamiliar reviewer use only the neutral prompt below.
@@ -77,7 +77,7 @@ LIMIT 20;
 
 To check a storage or view change, run the preview on Q72 alone, then rerun it after importing unrelated sessions for the same robot. Record end-to-end time and the actual rows scanned at the telemetry operator from DuckDB's query profile in both runs. Check that the session restriction reaches the telemetry scan or prunes its input files, and that adding other sessions leaves the scan work approximately constant. A 20-row result alone cannot establish this.
 
-Use this full-session aggregate to check that optimizing the preview preserves the aligned timeline. On the recorded library it returned 935,869 timeline rows, 935,693 paired rows and a correlation of approximately -0.855768. Two release CLI runs took 72.54 and 68.16 seconds. These timings document the original behavior.
+Use this full-session aggregate to check that optimizing the preview preserves the aligned timeline. On the recorded library it returned 935,869 timeline rows, 935,693 paired rows and a correlation of approximately -0.855768. Two release CLI runs took 72.54 and 68.16 seconds. These timings document the original behavior, before story 3.17 replaced the filled views with `epochs` and `signals`. On a copy of the ten-match library, the replacement's three-signal summary over all ten matches took 1.04 s and 192 MiB in DuckDB (`_bmad-output/verification/story-3.17/results-2.md`). Published names now keep their recorded spelling, such as `"SystemStats/BatteryVoltage"`.
 
 ```sql
 SELECT count(*) AS timeline_rows,

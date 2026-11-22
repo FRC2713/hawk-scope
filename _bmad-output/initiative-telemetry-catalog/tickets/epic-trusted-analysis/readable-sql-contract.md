@@ -8,6 +8,8 @@ Adopted for planning on 2026-11-16 from research-readable-sql/research-readable-
 
 ## Published interface
 
+Story 3.17 amendment, 2026-11-22: `epochs.<robot_key>` has one row per session, source, clock segment and source timestamp, and `signals.<robot_key>` fills each signal over it with `<name>_origin_time_us`. Both replace the per-value filled views, with no legacy wrappers. Their metadata is `segment_id` and `session_time_us` instead of `source_sequence`. Comparisons average per epoch. Cross-source values and other provenance are documented queries in the agent guide.
+
 Use native DuckDB `observations.<robot_key>` for raw observations and `signals.<robot_key>` for analytical samples. Register ordinary projections over the existing raw/analytical relations in each query snapshot, including their dependencies. No custom name resolver, SQL rewrite language, materialized telemetry copy, universal wide relation or per-session view fleet. Existing read-only SQL validation remains binding. Clients consume published identifiers, never derive them from display names.
 
 Core discovery is the single authority for exact relation/column spellings, types, original field paths, source bindings, display labels, stable keys, aliases, raw/analytical semantics, time units, null behavior, alignment limitations and advanced provenance access. Desktop, CLI and both agent packages use it. Preserve existing discovery fields and their meanings; new fields are additive. `SELECT *` on legacy relations keeps its existing columns and order.
@@ -40,7 +42,7 @@ All ordinary generated/copied examples must use meaningful FROM and column names
 |---|---|---|
 | Inspect one signal | Raw observations view; source_time_us, readable field, exact session_key and source_key, IS NOT NULL, source_sequence order | Same non-null samples as legacy exact-source preview; a full-history example omits IS NOT NULL |
 | Select one session | Explicit readable fields/time/context; exact session_key; raw versus analytical choice is explicit | Same selected membership, values, nulls and multiplicity; duplicate labels do not select a different session |
-| Compare two sessions | signals view, session_key IN (...), explicit signal aggregate grouped by session_key | Same analytical rows and sample-row average as legacy query; never call it a time-weighted mean |
+| Compare two sessions | signals view, session_key IN (...), explicit signal aggregate grouped by session_key | Per-epoch average of the filled values; never call it a time-weighted mean |
 | Query across a field rename | One explicitly mapped signal across old/new sessions, session_key/time projection | Same values and origins as existing mapping oracle; incompatible fields remain distinct/rejected |
 
 An unfamiliar human reviewer identifies robot, sessions, signal and raw-versus-carried semantics from SQL plus discovery without translating opaque IDs. Record their answers and any correction. A native action remains adjacent to the affected item, using standard egui controls in the current Catalog/SQL layout; use short labels such as Raw samples and Analytical samples. Selection alone never changes or runs SQL. Preparing a draft protects unsaved edits; missing fields, errors, cancellation, limits and Previous result behavior remain truthful. The four tasks must be available as generated or copyable executable examples through discovery/current actions; no new chart/workspace UI.

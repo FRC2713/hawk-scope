@@ -32,11 +32,11 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 - R5 (parent R21): Local import and analysis work offline with the desktop and external agent CLI usable concurrently. Every running query retains its starting view of telemetry membership, schema/field identities, field mappings and alignment; completed imports and edits become visible to subsequent queries. Verify concurrent desktop/CLI work while those inputs change.
 
-- R6 (parent R22): Offer raw observations/source timestamps and robot-scoped, aligned analytical views with last-known-value carry-forward within established continuity. Default views are sample-driven without mandatory per-loop or uniform resampling; explicit sampling remains query logic. Verify both raw access and analytical results at recording/reset boundaries under R17.
+- R6 (parent R22): Offer raw observations/source timestamps and robot-scoped, aligned views with one row per source timestamp and last-known-value carry-forward within established continuity, each value with its origin time. Default views have no uniform resampling; explicit sampling and cross-source values are documented query logic. Verify both raw access and filled results at recording/reset boundaries under R17.
 
-- R7 (parent R32): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation, legacy SQL/discovery and exact history text.
+- R7 (parent R32): Desktop, CLI and both agents expose readable, editable SQL for signal inspection, exact session selection, session comparison and equivalent field renames. Verify meaningful relations, columns and stable readable predicates; preserve result correctness, robot isolation and exact history text. Averages over filled rows are per epoch, and generated SQL names only chosen signals.
 
-- R8 (parent R33): External DuckDB clients can attach read-only directly to the local DuckLake library and discover and query readable raw and analytical views without Hawk Scope registration code. Verify fresh-process parity and atomic publication/updates, concurrent readers, explicit upgrades, backup/restore, regeneration and recovery without weakening existing interpretation or reader safety.
+- R8 (parent R33): External DuckDB clients can attach read-only directly to the local DuckLake library and discover and query readable raw, epoch and filled views without Hawk Scope registration code. Verify fresh-process parity and atomic publication/updates, concurrent readers, explicit upgrades, backup/restore, regeneration and recovery without weakening existing interpretation or reader safety.
 
 ## Constraints
 

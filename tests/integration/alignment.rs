@@ -60,8 +60,10 @@ fn anchors_exact_rejected_and_reference_snapshot() {
             Value::Null
         ]]
     );
+    let _ = &robot;
     let sql = format!(
-        "SELECT _hs_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{second}' ORDER BY _hs_source_sequence"
+        "SELECT session_time_us FROM lake.signals.\"Test\" WHERE source_key='{}' ORDER BY source_time_us",
+        base::source_key(&lib, &second)
     );
     assert_eq!(
         rows(&lib, &sql)
@@ -258,81 +260,64 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             session_id: session.clone(),
         },
     );
-    let x = base::field(&lib, &a, "reference_value");
-    let y = base::field(&lib, &b, "target_value");
-    let sql = format!(
-        "SELECT _hs_source_sequence,{x},{y},{y}_origin_sequence,{y}_origin_time_us,{y}_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
-    );
-    assert_eq!(
-        rows(&lib, &sql),
-        vec![
-            vec![
-                json!("0"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null
-            ],
-            vec![
-                json!("1"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null
-            ],
-            vec![
-                json!("2"),
-                json!("42"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null
-            ],
-            vec![
-                json!("3"),
-                json!("42"),
-                json!("8"),
-                json!("3"),
-                json!("116"),
-                json!("16")
-            ],
-            vec![
-                json!("4"),
-                json!("43"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null
-            ]
-        ]
-    );
+    let session_key = rows(&lib, "SELECT session_key FROM discovery.sessions")[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (a_key, b_key) = (base::source_key(&lib, &a), base::source_key(&lib, &b));
+    // The default relation fills values only from the row's own source.
     assert_eq!(
         rows(
             &lib,
             &format!(
-                "SELECT {x},{y},_hs_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=6"
+                "SELECT source_time_us,reference_value,target_value,reference_value_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY source_time_us"
+            )
+        ),
+        vec![
+            vec![json!("10"), Value::Null, Value::Null, Value::Null],
+            vec![json!("11"), Value::Null, Value::Null, Value::Null],
+            vec![json!("15"), json!("42"), Value::Null, json!("15")],
+            vec![json!("20"), json!("42"), Value::Null, json!("15")],
+            vec![json!("30"), json!("43"), Value::Null, json!("30")]
+        ]
+    );
+    // The documented cross-source query takes B's latest strictly earlier value inside
+    // the overlap of A (10–30) and B (aligned 13–25). Two values at 116 are one epoch.
+    let cross = |signal: &str| {
+        rows(
+            &lib,
+            &base::cross_source_sql("Test", &session_key, &a_key, signal),
+        )
+        .into_iter()
+        .map(|row| (row[2].clone(), row[3].clone(), row[4].clone()))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        cross("target_value"),
+        vec![
+            (json!("10"), Value::Null, Value::Null),
+            (json!("11"), Value::Null, Value::Null),
+            (json!("15"), Value::Null, Value::Null),
+            (json!("20"), json!("8"), json!("16")),
+            (json!("30"), Value::Null, Value::Null)
+        ]
+    );
+    // After B's clock reset, its unaligned segment is separate and fills only itself.
+    assert_eq!(
+        rows(
+            &lib,
+            &format!(
+                "SELECT reference_value,target_value,session_time_us FROM lake.signals.\"Test\" WHERE source_key='{b_key}' AND segment_id=1"
             )
         ),
         vec![vec![Value::Null, json!("99"), Value::Null]]
     );
-    // Unlike the three value paths, this path is shared without an explicit mapping.
-    // At aligned time 20 the latest update is B's validity sample at 13.
+    // This path is shared without an explicit mapping. At aligned time 20 the latest
+    // other-source update is B's validity sample at 13.
     let validity = "/SystemStats/SystemTimeValid";
     let valid_column = base::field(&lib, &a, validity);
     assert_eq!(valid_column, base::field(&lib, &b, validity));
-    let valid_at_20 = format!(
-        "SELECT {valid_column},{valid_column}_origin_source_id,{valid_column}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
-    );
-    assert_eq!(
-        rows(&lib, &valid_at_20),
-        vec![vec![
-            json!(true),
-            json!(b),
-            json!(base::declaration(&lib, &b, validity))
-        ]]
-    );
+    assert_eq!(cross(validity)[3], (json!("20"), json!(true), json!("13")));
     let path = dir.path().join("alignment-competing-target.wpilog");
     base::write(&path, &fields("other_value"), &observations(200, 9, false));
     let d = base::import(
@@ -344,19 +329,11 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         },
     );
     assert_eq!(valid_column, base::field(&lib, &d, validity));
-    // B and D now both contribute at aligned time 13. Even identical payloads
-    // cannot identify a unique origin, so both the carried value and origin are null.
-    assert_eq!(rows(&lib, &valid_at_20), vec![vec![Value::Null; 3]]);
+    // B and D now both log at aligned time 13. Even identical payloads cannot
+    // identify a unique origin, so the value and its origin are null.
+    assert_eq!(cross(validity)[3], (json!("20"), Value::Null, Value::Null));
+    let y = base::field(&lib, &b, "target_value");
     let z = base::field(&lib, &d, "other_value");
-    assert_eq!(
-        rows(
-            &lib,
-            &format!(
-                "SELECT {y}_origin_source_id,{y}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
-            )
-        ),
-        vec![vec![json!(b), json!(&y[2..])]]
-    );
     lib.create_signal(
         &robot,
         &SignalInput {
@@ -367,40 +344,25 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         &base::control(),
     )
     .unwrap();
+    // B and D both supply the mapped signal at aligned time 16: a tie.
+    assert_eq!(cross("shared")[3], (json!("20"), Value::Null, Value::Null));
+    assert_eq!(cross("alias"), cross("shared"));
+    // Within B, the mapping takes B's own last value at that time.
     assert_eq!(
         rows(
             &lib,
             &format!(
-                "SELECT shared,alias,shared_origin_source_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' AND _hs_source_sequence=3"
+                "SELECT shared,alias,shared_origin_time_us,session_time_us FROM lake.signals.\"Test\" WHERE source_key='{b_key}' AND source_time_us=116"
             )
         ),
-        vec![vec![Value::Null, Value::Null, Value::Null]]
+        vec![vec![json!("8"), json!("8"), json!("116"), json!("16")]]
     );
-    assert_eq!(
-        rows(
-            &lib,
-            &format!(
-                "SELECT shared,alias,shared_origin_source_id,shared_origin_field_id,shared_origin_sequence,shared_origin_time_us,shared_origin_session_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}' AND _hs_source_sequence=3"
-            )
-        ),
-        vec![vec![
-            json!("8"),
-            json!("8"),
-            json!(b),
-            json!(&y[2..]),
-            json!("3"),
-            json!("116"),
-            json!("16")
-        ]]
-    );
-    let sql = format!(
-        "SELECT _hs_source_id,_hs_source_sequence,_hs_session_time_us,shared,shared_origin_source_id FROM lake.analytical.robot_{robot} ORDER BY _hs_source_id,_hs_source_sequence"
-    );
-    let before = rows(&lib, &sql);
+    let sql = "SELECT source_key,segment_id,source_time_us,session_time_us,shared,shared_origin_time_us FROM lake.signals.\"Test\" ORDER BY source_key,segment_id,source_time_us";
+    let before = rows(&lib, sql);
     let continuity_sql = "SELECT * FROM catalog.source_segments ORDER BY source_id,segment_id";
     let continuity = rows(&lib, continuity_sql);
     lib.regenerate(&b, &base::control()).unwrap();
-    assert_eq!(rows(&lib, &sql), before);
+    assert_eq!(rows(&lib, sql), before);
     assert_eq!(rows(&lib, continuity_sql), continuity);
     let recovery = tempfile::tempdir().unwrap();
     let archive = recovery.path().join("archive");
@@ -408,7 +370,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     lib.backup(&archive, &base::control()).unwrap();
     Library::restore(&archive, &restored, &base::control()).unwrap();
     let restored = Library::open(&restored).unwrap();
-    assert_eq!(rows(&restored, &sql), before);
+    assert_eq!(rows(&restored, sql), before);
     assert_eq!(rows(&restored, continuity_sql), continuity);
 }
 #[test]
@@ -430,19 +392,16 @@ fn supported_hoot_reference_has_only_relative_identity() {
         &base::control(),
     )
     .unwrap();
+    // A reference has offset 0, so each epoch's session time is its source time.
     let raw = rows(
         &lib,
-        &format!(
-            "SELECT _hs_source_sequence,_hs_source_time_us FROM lake.raw.robot_{robot} ORDER BY _hs_source_sequence"
-        ),
+        &format!("SELECT DISTINCT _hs_source_time_us FROM lake.raw.robot_{robot} ORDER BY 1"),
     );
-    let analytical = rows(
+    let epochs = rows(
         &lib,
-        &format!(
-            "SELECT _hs_source_sequence,_hs_session_time_us FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"
-        ),
+        "SELECT session_time_us FROM lake.epochs.\"Test\" ORDER BY 1",
     );
-    assert_eq!(raw, analytical);
+    assert_eq!(raw, epochs);
     assert_eq!(
         rows(
             &lib,

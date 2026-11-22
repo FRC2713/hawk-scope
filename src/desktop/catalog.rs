@@ -150,20 +150,15 @@ impl Desktop {
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(session.title());
-                        for (label, analytical) in
-                            [("Raw samples", false), ("Analytical samples", true)]
+                        let response = ui.add_enabled(
+                            self.query.job.is_none() && self.catalog.names.is_some(),
+                            egui::Button::new("Raw samples"),
+                        );
+                        if response.clicked()
+                            && let Some(sql) = model::session_sql(&self.catalog, &session)
                         {
-                            let response = ui.add_enabled(
-                                self.query.job.is_none() && self.catalog.names.is_some(),
-                                egui::Button::new(label),
-                            );
-                            if response.clicked()
-                                && let Some(sql) =
-                                    model::session_sql(&self.catalog, &session, analytical)
-                            {
-                                self.dialog_return_focus = Some(response.id);
-                                self.use_sql(sql);
-                            }
+                            self.dialog_return_focus = Some(response.id);
+                            self.use_sql(sql);
                         }
                     });
                     ui.label(format!(
@@ -714,24 +709,9 @@ impl Desktop {
                         }
                     }
                     copy_value(ui, "Raw relation", &field.raw_relation);
-                    copy_value(ui, "Analytical relation", &field.analytical_relation);
                     copy_value(ui, "SQL column", &field.column);
                     copy_value(ui, "SQL type", &field.logical_type);
-                    copy_value(ui, "Origin sequence (BIGINT)", &field.origin_sequence);
-                    copy_value(ui, "Origin time (BIGINT)", &field.origin_time);
-                    copy_value(ui, "Origin field (VARCHAR)", &field.origin_field);
-                    copy_value(ui, "Origin source (VARCHAR)", &field.origin_source);
-                    copy_value(
-                        ui,
-                        "Origin session time (BIGINT)",
-                        &field.origin_session_time,
-                    );
                     copy_value(ui, "Source ID", &field.source);
-                    egui::CollapsingHeader::new("Event columns").show(ui, |ui| {
-                        for (name, kind) in crate::core::query::ANALYTICAL_COLUMNS {
-                            copy_value(ui, kind, name);
-                        }
-                    });
                     if !field.metadata.is_empty() {
                         copy_value(ui, "Recorded metadata", &field.metadata);
                     }

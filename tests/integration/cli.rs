@@ -713,29 +713,20 @@ fn cli_shared_names_across_sessions_and_confirmed_removal() {
     let signal = created["data"]["id"].as_str().unwrap();
     let columns = aliases
         .iter()
-        .flat_map(|a| {
-            [
-                a.clone(),
-                format!("{a}_origin_field_id"),
-                format!("{a}_origin_sequence"),
-                format!("{a}_origin_time_us"),
-            ]
-        })
+        .flat_map(|a| [a.clone(), format!("{a}_origin_time_us")])
         .collect::<Vec<_>>()
         .join(",");
     let sql = format!(
-        "SELECT {columns} FROM lake.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
-        sources[0]
+        "SELECT {columns} FROM lake.signals.\"Test\" ORDER BY CASE WHEN source_key='{}' THEN 0 ELSE 1 END",
+        common::interpretation_fixture::source_key(&library, &sources[0])
     );
     let result = run(&["query", "--sql", &sql]);
     assert_eq!(result["ok"], true, "{result}");
     for (i, value) in ["9007199254740993", "42"].into_iter().enumerate() {
         for alias in 0..10 {
-            let offset = alias * 4;
+            let offset = alias * 2;
             assert_eq!(result["data"]["rows"][i][offset], value);
-            assert_eq!(result["data"]["rows"][i][offset + 1], fields[i]);
-            assert_eq!(result["data"]["rows"][i][offset + 2], "0");
-            assert_eq!(result["data"]["rows"][i][offset + 3], "10");
+            assert_eq!(result["data"]["rows"][i][offset + 1], "10");
         }
     }
     assert_eq!(
@@ -870,7 +861,8 @@ fn cli_alignment_discovery_reference_and_stale_request() {
     assert_eq!(discovery["ok"], true, "{discovery}");
     let revision = discovery["data"]["snapshot_id"].as_str().unwrap();
     let sql = format!(
-        "SELECT _hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_residual_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
+        "SELECT a.session_time_us,g.offset_us,g.method,g.residual_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+        b::source_key(&lib, &target)
     );
     let before = run(&["query", "--sql", &sql]);
     assert_eq!(
@@ -948,8 +940,9 @@ fn cli_candidate_preview_apply_and_exact_rows() {
         );
         let method = ["manual_offset", "manual_event", "correlation"][index];
         let sql = format!(
-            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
-            request.source
+            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+            request.source,
+            b::source_key(&lib, &request.source)
         );
         let expected = serde_json::json!([
             ["10", method, null],
@@ -1251,13 +1244,7 @@ fn cli_readable_discovery_executes_emitted_sql_and_retains_aliases() {
     for binding in discovery["data"]["analytical"].as_array().unwrap() {
         for key in ["session_example", "comparison_example", "rename_example"] {
             let sql = binding[key].as_str().unwrap();
-            for forbidden in [
-                &robot,
-                "SELECT *",
-                "_hs_",
-                "raw.robot_",
-                "analytical.robot_",
-            ] {
+            for forbidden in [&robot, "SELECT *", "_hs_", "raw.robot_", "epochs.robot_"] {
                 assert!(!sql.contains(forbidden), "{sql}");
             }
             let result = run(&["query", "--sql", sql]);

@@ -80,13 +80,7 @@ pub struct Field {
     pub column: String,
     pub metadata: String,
     pub raw_relation: String,
-    pub analytical_relation: String,
     pub logical_type: String,
-    pub origin_sequence: String,
-    pub origin_time: String,
-    pub origin_field: String,
-    pub origin_source: String,
-    pub origin_session_time: String,
 }
 #[derive(Clone, Default)]
 pub struct Catalog {
@@ -244,12 +238,6 @@ impl Catalog {
                 metadata: text(&row[8]),
                 logical_type: text(&row[9]),
                 raw_relation: text(&row[10]),
-                analytical_relation: text(&row[11]),
-                origin_sequence: text(&row[12]),
-                origin_time: text(&row[13]),
-                origin_field: text(&row[15]),
-                origin_source: text(&row[16]),
-                origin_session_time: text(&row[17]),
             })
             .collect();
         Ok(Self {
@@ -358,8 +346,8 @@ pub fn text(v: &Value) -> String {
 pub fn field_sql(catalog: &Catalog, field: &Field) -> Option<String> {
     catalog.names.as_ref()?.raw_sample_sql(&field.id)
 }
-pub fn session_sql(catalog: &Catalog, session: &Session, analytical: bool) -> Option<String> {
-    catalog.names.as_ref()?.session_sql(&session.id, analytical)
+pub fn session_sql(catalog: &Catalog, session: &Session) -> Option<String> {
+    catalog.names.as_ref()?.session_sql(&session.id)
 }
 pub fn bytes_label(bytes: u64) -> String {
     let n = bytes as f64;

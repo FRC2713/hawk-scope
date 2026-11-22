@@ -571,7 +571,7 @@ mod tests {
                 .code,
             "indeterminate"
         );
-        conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=2")
+        conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=3")
             .unwrap();
         library
             .remove_signal(&robot, &signal.id, updated.revision, Some(&signal.id), &c)

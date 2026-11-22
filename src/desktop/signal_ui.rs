@@ -256,21 +256,16 @@ impl Desktop {
             if let Some(signal) = &draft.signal {
                 egui::CollapsingHeader::new("SQL details").show(ui, |ui| {
                     copy_value(ui, "Signal ID", signal);
-                    copy_value(
-                        ui,
-                        "Relation",
-                        &format!("lake.analytical.robot_{}", draft.robot),
-                    );
+                    if let Some(relation) = self.catalog.names.as_ref().and_then(|n| {
+                        n.analytical_relations
+                            .iter()
+                            .find(|r| r.robot_id == draft.robot)
+                    }) {
+                        copy_value(ui, "Relation", &relation.relation);
+                    }
                     if let Some(current) = self.catalog.signals.iter().find(|s| &s.id == signal) {
                         for name in std::iter::once(&current.name).chain(current.aliases.iter()) {
-                            for suffix in [
-                                "",
-                                "_origin_field_id",
-                                "_origin_source_id",
-                                "_origin_session_time_us",
-                                "_origin_sequence",
-                                "_origin_time_us",
-                            ] {
+                            for suffix in ["", "_origin_time_us"] {
                                 copy_value(
                                     ui,
                                     "Column",

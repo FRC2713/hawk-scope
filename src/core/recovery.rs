@@ -47,7 +47,7 @@ pub(crate) fn validate(conn: &Connection, c: &Control) -> Result<()> {
 }
 
 pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
-    let invalid: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM 2 OR generator_version IS DISTINCT FROM 2", [], |r| r.get(0))?;
+    let invalid: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM ? OR generator_version IS DISTINCT FROM ?", [publication::CONTRACT_VERSION, publication::GENERATOR_VERSION], |r| r.get(0))?;
     let owners: i64 = conn.query_row(
         "SELECT count(*) FROM catalog.discovery_publication",
         [],
@@ -71,7 +71,13 @@ pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
             ))
         },
     ) {
-        if (contract, generator) != (2, 2) || metadata != 12 {
+        if (contract, generator)
+            != (
+                publication::CONTRACT_VERSION,
+                publication::GENERATOR_VERSION,
+            )
+            || metadata != storage::SCHEMA_VERSION
+        {
             return Err(Error::new(
                 "publication_incompatible",
                 "Unsupported SQL contract or generator version. Use a compatible application.",
@@ -83,7 +89,7 @@ pub(crate) fn check_public_versions(conn: &Connection) -> Result<()> {
 
 pub(crate) fn reconstruct(conn: &Connection, c: &Control) -> Result<()> {
     check_public_versions(conn)?;
-    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS discovery")?;
+    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS epochs; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS discovery")?;
     publication::rebuild_discovery(conn)?;
     for robot in robots(conn)? {
         publication::rebuild_robot(conn, &robot, c)?;
@@ -107,9 +113,9 @@ impl Library {
         check_public_versions(&conn)?;
         let outcome = || RecoveryOutcome {
             status: "repaired",
-            metadata_version: 12,
-            contract_version: 2,
-            generator_version: 2,
+            metadata_version: storage::SCHEMA_VERSION,
+            contract_version: publication::CONTRACT_VERSION,
+            generator_version: publication::GENERATOR_VERSION,
         };
         if validate(&conn, c).is_ok() {
             drop(conn);
@@ -152,7 +158,7 @@ impl Library {
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            if state != (12, sequence + 1) {
+            if state != (storage::SCHEMA_VERSION, sequence + 1) {
                 return Err(Error::new(
                     "publication_failed",
                     "Publication did not commit. Retry the explicit repair.",
@@ -366,7 +372,8 @@ mod tests {
         let c = Control::default();
         let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
         let conn = library.connect(false, &c).unwrap();
-        conn.execute_batch(&format!("DROP VIEW analytical.robot_{robot}; DROP VIEW discovery.sources; CREATE SCHEMA personal; CREATE VIEW personal.keep AS SELECT 42 AS value")).unwrap();
+        let _ = &robot;
+        conn.execute_batch("DROP VIEW epochs.\"Robot\"; DROP VIEW discovery.sources; CREATE SCHEMA personal; CREATE VIEW personal.keep AS SELECT 42 AS value").unwrap();
         library.repair_publication(&c).unwrap();
         library.repair_publication(&c).unwrap();
         assert_eq!(
@@ -390,7 +397,7 @@ mod tests {
             (
                 "UPDATE catalog.library SET schema_version=9",
                 "unsupported_schema",
-                "UPDATE catalog.library SET schema_version=12",
+                "UPDATE catalog.library SET schema_version=13",
             ),
             (
                 "UPDATE catalog.storage_layout SET version=99",
@@ -400,7 +407,7 @@ mod tests {
             (
                 "UPDATE catalog.raw_publications SET generator_version=99",
                 "publication_incompatible",
-                "UPDATE catalog.raw_publications SET generator_version=2",
+                "UPDATE catalog.raw_publications SET generator_version=3",
             ),
         ] {
             conn.execute_batch(damage).unwrap();

@@ -23,9 +23,9 @@ def require(condition, message):
 # same rows even when a predicate or ordering clause has disappeared.
 TASK_CLAUSES = {
     'raw': """FROM observations."Readable robot" WHERE session_key='Duplicate' AND source_key='old_speed' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
-    'session': """FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, source_sequence LIMIT 1000""",
+    'session': """FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, segment_id, source_time_us LIMIT 1000""",
     'comparison': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000""",
-    'rename': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, source_sequence LIMIT 1000""",
+    'rename': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, segment_id, source_time_us LIMIT 1000""",
 }
 
 
@@ -33,7 +33,7 @@ def check_statement(task, statement):
     normalized = ' '.join(statement.split())
     require(normalized.endswith(' ' + TASK_CLAUSES[task]), f'{task} scope or ordering differs')
     if task == 'comparison':
-        require('avg("speed") AS sample_row_aggregate' in normalized, 'Comparison requires sample-row average')
+        require('avg("speed") AS epoch_aggregate' in normalized, 'Comparison requires a per-epoch average')
     require(not re.search(r'SELECT\s+\*|\bcatalog\.|_hs_|\brobot_[a-f0-9]{8}|\bf_[a-f0-9]{8}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', statement, re.I),
             f'Opaque or wildcard SQL in {task}')
 

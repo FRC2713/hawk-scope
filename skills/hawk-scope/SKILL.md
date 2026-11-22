@@ -39,15 +39,16 @@ Choose the requested action before following the analysis steps below:
 4. Write one SELECT/WITH using discovered identifiers and explicit robot, session
    and source predicates. Quote identifiers with doubled embedded double quotes.
    Order observations by source sequence (including equal timestamps and resets).
-   Select attribution, time, continuity, alignment/uncertainty and actual per-field
-   origins alongside values. For aggregates, retain the contributing context in
+   From `signals`, name only the signals you need, and select each one's
+   `<name>_origin_time_us` with attribution, time, segment and alignment.
+   Averages over `signals` are per epoch, not per recorded value or per second. For aggregates, retain the contributing context in
    accompanying evidence. Execute bounded queries through the helper only.
-   Use the four published readable examples and raw/analytical distinction in query-contract.md.
+   Use the four published readable examples and the observations/epochs/signals distinction in query-contract.md.
    Keep the same scope during error recovery and schema probes; a row LIMIT does
    not replace robot/session/source predicates.
 5. Check the actual outcome before using rows. Explain with readable names first,
    exact identities in evidence, executed SQL and each run/snapshot association.
-   Raw and analytical executions remain separate observations of their snapshots;
+   Raw and filled executions remain separate observations of their snapshots;
    never imply different snapshots form a consistent combined result. Follow the
    exact-value, carry and outcome rules in query-contract.md.
 6. After analysis,

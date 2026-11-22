@@ -19,7 +19,7 @@ class ReadableConsumers(unittest.TestCase):
         bad_sql = {
             'raw': """SELECT source_time_us, "old_speed" FROM observations."Readable robot" WHERE session_key='Duplicate' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
             'session': """SELECT "speed" FROM signals."Readable robot" ORDER BY source_key, source_sequence LIMIT 1000""",
-            'comparison': """SELECT avg("speed") AS sample_row_aggregate FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key LIMIT 1000""",
+            'comparison': """SELECT avg("speed") AS epoch_aggregate FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key LIMIT 1000""",
             'rename': """SELECT "speed" FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key LIMIT 1000""",
         }
         for task, statement in bad_sql.items():

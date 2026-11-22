@@ -307,13 +307,7 @@ fn catalog() -> Catalog {
         column: "f_velocity".into(),
         metadata: "{\"unit\":\"m/s\"}".into(),
         raw_relation: format!("lake.raw.robot_{robot}"),
-        analytical_relation: format!("lake.analytical.robot_{robot}"),
         logical_type: String::new(),
-        origin_sequence: String::new(),
-        origin_time: String::new(),
-        origin_field: String::new(),
-        origin_source: String::new(),
-        origin_session_time: String::new(),
     };
     Catalog {
         robots: vec![robot("new_robot"), robot("old_robot")],
@@ -492,7 +486,7 @@ fn session_fields_keep_exact_source_bindings_and_sql_is_explicit() {
     assert_eq!(all.len(), 2);
     assert_ne!(all[0].key(), all[1].key());
     assert_eq!(all[0].metadata, r#"{"unit":"m/s"}"#);
-    assert!(model::session_sql(&catalog, catalog.session("first").unwrap(), false).is_none());
+    assert!(model::session_sql(&catalog, catalog.session("first").unwrap()).is_none());
     assert!(model::field_sql(&catalog, first[0]).is_none());
 }
 
@@ -2254,6 +2248,11 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
         app.query.result.as_ref().unwrap().rows,
         interpretation_fixture::raw_expected()
     );
+    // Exact integers survive inspection; only the raw rows keep the overwritten value.
+    app.query.selected_cell = Some((0, 3));
+    let text = rendered_text(|ui| app.query_view(ui));
+    assert!(text.contains("9007199254740993"));
+    assert!(text.contains("Copy exact value"));
     let sql = interpretation_fixture::comparison(&app.library, &robot, &sources);
     app.query.sql = sql.clone();
     let context = egui::Context::default();
@@ -2270,15 +2269,8 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
     app.select_session(session.clone());
     assert_eq!(app.query.sql, sql);
     let field = app.catalog.fields[0].clone();
-    assert_eq!(
-        field.analytical_relation,
-        format!("lake.analytical.robot_{robot}")
-    );
+    assert_eq!(field.raw_relation, format!("lake.raw.robot_{robot}"));
     assert_eq!(field.logical_type, "BIGINT");
-    assert_eq!(
-        field.origin_time,
-        format!("{}_origin_time_us", field.column)
-    );
     assert!(app.catalog.sources.iter().all(|source| {
         source
             .provenance
@@ -2288,9 +2280,9 @@ fn analytical_comparison_uses_discovered_fields_and_preserves_sql_and_exact_insp
     let context = egui::Context::default();
     let visible = frame(&context, vec![], |ui| app.catalog_view(ui));
     assert!(output_text(&visible).contains("Local reference"));
-    app.query.selected_cell = Some((0, 8));
+    app.query.selected_cell = Some((0, 4));
     let text = rendered_text(|ui| app.query_view(ui));
-    assert!(text.contains("9007199254740993"));
+    assert!(text.contains("42"));
     assert!(text.contains("Copy exact value"));
     let previous = app.query.result.as_ref().unwrap().run_id.clone();
     app.query.sql = "SELECT missing FROM lake.analytical.robot_missing".into();
@@ -2445,19 +2437,12 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
     let signal = app.catalog.signals[0].clone();
     assert_eq!(signal.aliases.len(), 10);
     let cols = (0..10)
-        .flat_map(|i| {
-            [
-                format!("alias{i}"),
-                format!("alias{i}_origin_field_id"),
-                format!("alias{i}_origin_sequence"),
-                format!("alias{i}_origin_time_us"),
-            ]
-        })
+        .flat_map(|i| [format!("alias{i}"), format!("alias{i}_origin_time_us")])
         .collect::<Vec<_>>()
         .join(",");
     app.query.sql = format!(
-        "SELECT {cols} FROM lake.analytical.robot_{robot} ORDER BY CASE WHEN _hs_source_id='{}' THEN 0 ELSE 1 END",
-        sources[0]
+        "SELECT {cols} FROM lake.signals.renames ORDER BY CASE WHEN source_key='{}' THEN 0 ELSE 1 END",
+        interpretation_fixture::source_key(&app.library, &sources[0])
     );
     let output = frame(&context, vec![], |ui| app.query_view(ui));
     click(&context, text_rect(&output, "Run").center(), |ui| {
@@ -2468,10 +2453,8 @@ fn rendered_shared_names_create_query_conflict_and_remove() {
     assert_eq!(result.rows.len(), 2);
     for (row, value) in ["9007199254740993", "42"].iter().enumerate() {
         for alias in 0..10 {
-            assert_eq!(&result.rows[row][alias * 4], value);
-            assert_eq!(result.rows[row][alias * 4 + 1], fields[row]);
-            assert_eq!(result.rows[row][alias * 4 + 2], "0");
-            assert_eq!(result.rows[row][alias * 4 + 3], "10");
+            assert_eq!(&result.rows[row][alias * 2], value);
+            assert_eq!(result.rows[row][alias * 2 + 1], "10");
         }
     }
     let run_id = result.run_id.clone();
@@ -2702,8 +2685,10 @@ fn rendered_accepted_alignment_methods_and_warnings() {
             "{visible}"
         );
         app.query.sql = format!(
-            "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",
-            request.source
+            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"{}\" a JOIN catalog.alignments g ON g.source_id='{}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+            interpretation_fixture::robot_name(&app.library, &robot),
+            request.source,
+            interpretation_fixture::source_key(&app.library, &request.source)
         );
         let context = egui::Context::default();
         let output = frame(&context, vec![], |ui| app.query_view(ui));
@@ -3302,8 +3287,8 @@ fn readable_consumer_rendered_drafts_copy_and_oracle() {
             .unwrap();
         assert_eq!(json!(result.rows), expected, "{sql}");
     }
-    for analytical in [false, true] {
-        let sql = model::session_sql(&app.catalog, &selected, analytical).unwrap();
+    {
+        let sql = model::session_sql(&app.catalog, &selected).unwrap();
         assert!(sql.contains("session_key='old speed'"));
         assert!(!sql.contains("SELECT *"));
         let result = app
@@ -3323,10 +3308,7 @@ fn readable_consumer_rendered_drafts_copy_and_oracle() {
             .position(|c| c.name == "old speed")
             .unwrap();
         assert_eq!(result.rows[0][column], "10");
-        assert_eq!(
-            result.rows[1][column],
-            if analytical { json!("10") } else { json!(null) }
-        );
+        assert_eq!(result.rows[1][column], json!(null));
     }
 }
 
@@ -3481,7 +3463,7 @@ fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
     );
     assert_eq!(
         app.query.sql,
-        "SELECT robot_key, session_key, avg(\"speed \"\"quoted\"\"\") AS sample_row_aggregate FROM signals.\"Readable robot\" WHERE session_key IN ('Z last','new speed') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
+        "SELECT robot_key, session_key, avg(\"speed \"\"quoted\"\"\") AS epoch_aggregate FROM signals.\"Readable robot\" WHERE session_key IN ('Z last','new speed') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
     );
     let output = frame(&context, vec![], |ui| app.query_view(ui));
     click(&context, text_rect(&output, "Run").center(), |ui| {

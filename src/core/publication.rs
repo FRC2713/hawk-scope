@@ -1,6 +1,11 @@
-//! Transactional catalog-local raw and analytical publication (development contract 2).
+//! Transactional publication of the observations, epochs and signals views.
 use super::*;
 use duckdb::{Connection, params};
+
+/// Version of the published SQL relations. Readers check it with the metadata version.
+pub(crate) const CONTRACT_VERSION: i64 = 3;
+/// Version of the SQL generator that wrote the relations.
+pub(crate) const GENERATOR_VERSION: i64 = 3;
 
 pub(crate) fn initialize(conn: &Connection) -> Result<()> {
     initialize_schema(conn)?;
@@ -8,7 +13,7 @@ pub(crate) fn initialize(conn: &Connection) -> Result<()> {
 }
 
 pub(crate) fn initialize_schema(conn: &Connection) -> Result<()> {
-    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS analytical; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS discovery;
+    conn.execute_batch("CREATE SCHEMA IF NOT EXISTS epochs; CREATE SCHEMA IF NOT EXISTS signals; CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS observations; CREATE SCHEMA IF NOT EXISTS discovery;
         CREATE TABLE catalog.discovery_publication(stored_hash VARCHAR);
         CREATE TABLE catalog.raw_publications(robot_id VARCHAR, contract_version INTEGER, generator_version INTEGER, definition_hash VARCHAR, stored_hash VARCHAR, relation_hashes VARCHAR, schema_revision BIGINT);
         CREATE TABLE catalog.published_columns(robot_id VARCHAR, relation_name VARCHAR, column_name VARCHAR, column_type VARCHAR, ordinal BIGINT);")?;
@@ -16,15 +21,15 @@ pub(crate) fn initialize_schema(conn: &Connection) -> Result<()> {
 }
 
 pub(crate) fn rebuild_discovery(conn: &Connection) -> Result<()> {
-    conn.execute_batch("DELETE FROM catalog.discovery_publication;
-        CREATE OR REPLACE VIEW discovery.contract AS SELECT 2 AS contract_version,2 AS generator_version,12 AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Signals carry values within established continuity and alignment; ambiguous origins remain null. Cross-source carry is strictly earlier and bounded. Each value exposes field, source, sequence, source-time and session-time origins.' AS semantics;
+    conn.execute_batch(&format!("DELETE FROM catalog.discovery_publication;
+        CREATE OR REPLACE VIEW discovery.contract AS SELECT {CONTRACT_VERSION} AS contract_version,{GENERATOR_VERSION} AS generator_version,{} AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Epochs have one row per source timestamp within a clock segment; the last value logged at that time wins and null means not logged. Signals fill each value forward within its session, source and segment, and <name>_origin_time_us is the source time it was logged. Averages are per epoch.' AS semantics;
         CREATE OR REPLACE VIEW discovery.identities AS SELECT b.kind,b.scope,b.entity_id,b.stable_key,b.preferred,a.name AS alias FROM catalog.name_bindings b JOIN catalog.name_aliases a ON a.kind=b.kind AND a.scope=b.scope AND a.entity_id=b.entity_id;
         CREATE OR REPLACE VIEW discovery.columns AS SELECT p.*,r.name AS robot_name,b.stable_key AS robot_key,c.signal_id,f.id AS field_id,f.name AS field_name,f.source_id,f.declared_type,f.metadata FROM catalog.published_columns p JOIN catalog.robots r ON r.id=p.robot_id JOIN catalog.name_bindings b ON b.kind='robot' AND b.entity_id=r.id LEFT JOIN catalog.name_aliases a ON a.kind='field' AND a.scope=p.robot_id AND a.name=p.column_name LEFT JOIN catalog.fields f ON f.id=a.entity_id LEFT JOIN catalog.signal_columns c ON c.field_id=f.id;
         CREATE OR REPLACE VIEW discovery.signal_declarations AS SELECT c.signal_id,f.* FROM catalog.fields f JOIN catalog.signal_columns c ON f.column_name='f_' || c.field_id;
         CREATE OR REPLACE VIEW discovery.signal_fields AS SELECT s.robot_id,s.id AS signal_id,s.name AS signal_name,s.revision,a.name AS alias,f.field_id FROM catalog.signals s JOIN catalog.signal_fields f ON f.signal_id=s.id LEFT JOIN catalog.signal_aliases a ON a.signal_id=s.id;
-        CREATE OR REPLACE VIEW discovery.publications AS SELECT * FROM catalog.raw_publications;")?;
-    let title = names::session_title_sql("");
-    conn.execute_batch(&format!("CREATE OR REPLACE VIEW discovery.sessions AS SELECT b.stable_key AS session_key,s.robot_id,s.id AS session_id,{title} AS session_name FROM catalog.sessions s JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=s.id; CREATE OR REPLACE VIEW discovery.sources AS SELECT b.stable_key AS source_key,s.*,p.format,p.bus,p.header_json,p.diagnostics_json FROM catalog.sources s JOIN catalog.name_bindings b ON b.kind='source' AND b.entity_id=s.id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id;"))?;
+        CREATE OR REPLACE VIEW discovery.publications AS SELECT * FROM catalog.raw_publications;", storage::SCHEMA_VERSION))?;
+    let (title, practice) = (names::SESSION_TITLE_SQL, names::practice_join(""));
+    conn.execute_batch(&format!("CREATE OR REPLACE VIEW discovery.sessions AS SELECT b.stable_key AS session_key,s.robot_id,s.id AS session_id,{title} AS session_name FROM catalog.sessions s{practice} JOIN catalog.name_bindings b ON b.kind='session' AND b.entity_id=s.id; CREATE OR REPLACE VIEW discovery.sources AS SELECT b.stable_key AS source_key,s.*,p.format,p.bus,p.header_json,p.diagnostics_json FROM catalog.sources s JOIN catalog.name_bindings b ON b.kind='source' AND b.entity_id=s.id LEFT JOIN catalog.source_provenance p ON p.source_id=s.id;"))?;
     conn.execute(
         "INSERT INTO catalog.discovery_publication VALUES (?)",
         [discovery_fingerprint(conn)?],
@@ -70,7 +75,7 @@ pub(crate) fn readable_sql(
     raw_prefix: &str,
     c: &Control,
 ) -> Result<String> {
-    let title = names::session_title_sql(prefix);
+    let (title, practice) = (names::SESSION_TITLE_SQL, names::practice_join(prefix));
     let mut columns = String::new();
     for row in conn.prepare("SELECT f.column_name,a.name FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id AND a.scope=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal,a.name")?.query_map([robot],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
         c.check()?;
@@ -78,185 +83,140 @@ pub(crate) fn readable_sql(
         columns.push_str(&format!(",raw.{} AS {}",names::quote_identifier(&column),names::quote_identifier(&name)));
     }
     Ok(format!(
-        "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence{columns} FROM {raw_prefix}raw.robot_{robot} raw JOIN {prefix}catalog.robots r ON r.id=raw._hs_robot_id JOIN {prefix}catalog.sessions s ON s.id=raw._hs_session_id JOIN {prefix}catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN {prefix}catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN {prefix}catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
+        "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence{columns} FROM {raw_prefix}raw.robot_{robot} raw JOIN {prefix}catalog.robots r ON r.id=raw._hs_robot_id JOIN {prefix}catalog.sessions s ON s.id=raw._hs_session_id{practice} JOIN {prefix}catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN {prefix}catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN {prefix}catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
     ))
 }
 
-fn signal_sql(conn: &Connection, robot: &str, c: &Control) -> Result<String> {
-    let title = super::names::session_title_sql("");
-    let mut columns = String::new();
-    let mut project = |source: &str, name: &str, mapped: bool| {
-        let name = names::analytical_name(name, mapped);
-        for suffix in names::SUFFIXES {
-            columns.push_str(&format!(
-                ",raw.{} AS {}",
-                names::quote_identifier(&format!("{source}{suffix}")),
-                names::quote_identifier(&format!("{name}{suffix}"))
-            ));
-        }
-    };
-    // Fetch all field aliases once. Discovery also constructs per-session
-    // examples which are not part of a stored view definition.
-    let mut stmt = conn.prepare("SELECT f.column_name,a.name FROM catalog.raw_columns o JOIN catalog.fields f ON f.id=o.field_id JOIN catalog.name_bindings b ON b.kind='field' AND b.entity_id=f.id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id WHERE o.robot_id=? ORDER BY o.ordinal,(a.name=b.preferred) DESC,a.name")?;
-    for row in stmt.query_map([robot], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    })? {
-        c.check()?;
-        let (column, name) = row?;
-        project(&column, &name, false);
-    }
-    for signal in super::mappings::read_signals(conn, Some(robot))? {
-        for name in std::iter::once(&signal.name).chain(signal.aliases.iter()) {
-            project(name, name, true);
-        }
-    }
-    let projection = format!(
-        "SELECT rb.stable_key AS robot_key,r.name AS robot_name,sb.stable_key AS session_key,{title} AS session_name,src.stable_key AS source_key,raw._hs_source_time_us AS source_time_us,raw._hs_source_sequence AS source_sequence,raw._hs_session_time_us AS session_time_us{columns} FROM analytical.robot_{robot} raw JOIN catalog.robots r ON r.id=raw._hs_robot_id JOIN catalog.sessions s ON s.id=raw._hs_session_id JOIN catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope='' JOIN catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=s.id AND sb.scope=r.id JOIN catalog.name_bindings src ON src.kind='source' AND src.entity_id=raw._hs_source_id AND src.scope=s.id"
-    );
-    Ok(projection)
+/// A published signal: its names and the typed columns whose values it takes.
+struct Published {
+    names: Vec<String>,
+    declared: String,
+    columns: Vec<String>,
 }
 
-fn analytical_sql(conn: &Connection, robot: &str, c: &Control) -> Result<String> {
-    super::storage::validate_robot_raw_columns(conn, robot)?;
-    let fields = conn.prepare("SELECT f.id,f.column_name,f.declared_type FROM catalog.fields f JOIN catalog.raw_columns o ON o.field_id=f.id AND o.robot_id=f.robot_id WHERE f.robot_id=? ORDER BY o.ordinal")?
-            .query_map([robot], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
-            .collect::<std::result::Result<Vec<_>,_>>()?;
-    let mut local_columns = String::new();
-    let mut carried_columns = String::new();
-    let mut external_columns = String::new();
-    let mut ranked_columns = String::new();
-    let mut projection = String::new();
-    // Signal mappings refer to the typed columns' representative fields.
-    let typed: std::collections::HashMap<&str, (&str, &str)> = fields
-        .iter()
-        .map(|(id, column, declared)| (id.as_str(), (column.as_str(), declared.as_str())))
-        .collect();
-    let mut bindings: Vec<(Vec<String>, String, Vec<String>)> = fields
-        .iter()
-        .map(|(_, alias, declared)| (vec![alias.clone()], declared.clone(), vec![alias.clone()]))
-        .collect();
-    for signal in super::mappings::read_signals(conn, Some(robot))? {
-        let mut columns = Vec::with_capacity(signal.field_ids.len());
-        let mut declared = None;
-        for field in &signal.field_ids {
-            let (column, kind) = typed.get(field.as_str()).ok_or_else(|| {
-                Error::new("invalid_catalog", "A mapped signal refers to a missing typed column")
-            })?;
-            declared.get_or_insert(*kind);
-            columns.push(column.to_string());
-        }
-        let declared = declared
-            .ok_or_else(|| Error::new("invalid_catalog", "A mapped signal has no fields"))?
-            .to_owned();
-        columns.sort();
-        columns.dedup();
-        let names = std::iter::once(signal.name).chain(signal.aliases).collect();
-        bindings.push((columns, declared, names));
-    }
-    for (index, (fields, declared, names)) in bindings.into_iter().enumerate() {
+fn published(conn: &Connection, robot: &str, c: &Control) -> Result<Vec<Published>> {
+    storage::validate_robot_raw_columns(conn, robot)?;
+    let mut output = Vec::<Published>::new();
+    let mut typed = std::collections::HashMap::new();
+    // Preferred name first, then the other aliases, in column order.
+    let mut stmt = conn.prepare("SELECT f.id,f.column_name,f.declared_type,a.name FROM catalog.raw_columns o JOIN catalog.fields f ON f.id=o.field_id AND f.robot_id=o.robot_id JOIN catalog.name_bindings b ON b.kind='field' AND b.entity_id=f.id JOIN catalog.name_aliases a ON a.kind='field' AND a.entity_id=f.id AND a.scope=f.robot_id WHERE o.robot_id=? ORDER BY o.ordinal,(a.name=b.preferred) DESC,a.name")?;
+    for row in stmt.query_map([robot], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })? {
         c.check()?;
-        // A typed column is identified by its representative declaration.
-        // Explicit signal mappings can associate several such columns.
-        let keys = fields
-            .iter()
-            .map(|f| literal(f))
-            .collect::<Vec<_>>()
-            .join(",");
-        let payload = storage::payload_column(&declared);
-        let observation = format!(
-            "struct_pack(value := e.{payload},field := e.field_id,source := e.source_id,seq := e.source_sequence,time := e.source_time_us,aligned := e.session_time)"
-        );
-        local_columns.push_str(&format!(",last_value(CASE WHEN e.column_name IN ({keys}) THEN {observation} END IGNORE NULLS) OVER local_order AS local_{index}"));
-        external_columns.push_str(&format!(",last_value(CASE WHEN e.is_origin AND e.column_name IN ({keys}) THEN {observation} END IGNORE NULLS) OVER pair_order AS external_{index}"));
-        // At most one predecessor from each eligible origin segment. Keeping the
-        // two most recent distinguishes a unique winner from an equal-time tie.
-        ranked_columns.push_str(&format!(
-            ",arg_max(external_{index},external_{index}.aligned,2) AS best_{index}"
-        ));
-        carried_columns.push_str(&format!(",CASE
-            WHEN ext.best_{index}[1] IS NULL OR local_{index}.aligned>ext.best_{index}[1].aligned THEN local_{index}
-            WHEN (local_{index} IS NULL OR local_{index}.aligned<ext.best_{index}[1].aligned)
-              AND ext.best_{index}[1].aligned IS DISTINCT FROM ext.best_{index}[2].aligned THEN ext.best_{index}[1]
-            END AS carried_{index}"));
-        for name in names {
-            for (member, suffix) in [
-                ("value", ""),
-                ("field", "_origin_field_id"),
-                ("source", "_origin_source_id"),
-                ("seq", "_origin_sequence"),
-                ("time", "_origin_time_us"),
-                ("aligned", "_origin_session_time_us"),
-            ] {
-                // Retain the old generated field columns and add full provenance.
-                projection.push_str(&format!(
-                    ",carried_{index}.{member} AS {}",
-                    super::mappings::quote_name(&format!("{name}{suffix}"))
-                ));
+        let (field, column, declared, name) = row?;
+        if field.len() != 32
+            || !field.bytes().all(|b| b.is_ascii_hexdigit())
+            || column != format!("f_{field}")
+        {
+            return Err(Error::new(
+                "invalid_catalog",
+                "Invalid generated field identifier",
+            ));
+        }
+        let name = names::analytical_name(&name, false);
+        match output.last_mut().filter(|p| p.columns[0] == column) {
+            Some(last) => last.names.push(name),
+            None => {
+                typed.insert(field, (column.clone(), declared.clone()));
+                output.push(Published {
+                    names: vec![name],
+                    declared,
+                    columns: vec![column],
+                });
             }
         }
     }
-    // Each pair timeline contains only real events inside the shared interval.
-    // Target rows precede equal-time origin rows, enforcing the strictly earlier
-    // cross-source rule while preserving the decoder sequence among origin ties.
-    Ok(format!("
-            WITH ordered AS (
-                SELECT t.*,f.column_name,s.robot_id,r.session_id,s.recording_id,
-                    CASE WHEN t.source_time_us < lag(t.source_time_us) OVER (PARTITION BY t.source_id ORDER BY t.source_sequence) THEN 1 ELSE 0 END AS reset
-                FROM telemetry.robot_{robot} t JOIN catalog.fields f ON f.id=t.field_id JOIN catalog.sources s ON s.id=t.source_id
-                JOIN catalog.recordings r ON r.id=s.recording_id
-                WHERE (s.decoder={} AND s.format_version=256) OR (s.decoder={} AND s.format_version=19)
-            ), segmented AS (
-                SELECT *,CAST(sum(reset) OVER (PARTITION BY source_id ORDER BY source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS BIGINT) AS segment_id FROM ordered
-            ), events AS MATERIALIZED (
-                SELECT t.*,row_number() OVER () AS _publication_event_id,a.offset_us,a.method,a.residual_us,a.uncertainty_us,
-                    t.source_time_us+a.offset_us AS session_time,
-                    g.start_time_us+a.offset_us AS interval_start,g.end_time_us+a.offset_us AS interval_end
-                FROM segmented t LEFT JOIN catalog.source_segments g ON g.source_id=t.source_id AND g.segment_id=t.segment_id
-                LEFT JOIN catalog.alignments a ON a.source_id=g.source_id AND a.segment_id=g.segment_id AND a.session_id=t.session_id AND a.start_time_us=g.start_time_us AND a.end_time_us=g.end_time_us
-            ), eligible_pairs AS MATERIALIZED (
-                SELECT a.source_id AS target,a.segment_id AS target_segment,b.source_id AS origin,b.segment_id AS origin_segment,
-                    greatest(a.start_time_us+a.offset_us,b.start_time_us+b.offset_us) AS overlap_start,
-                    least(a.end_time_us+a.offset_us,b.end_time_us+b.offset_us) AS overlap_end
-                FROM catalog.alignments a JOIN catalog.alignments b ON a.session_id=b.session_id AND a.source_id<>b.source_id
-                WHERE a.method IN ('source_reference','clock_anchor','state_transitions')
-                AND b.method IN ('source_reference','clock_anchor','state_transitions')
-            ), pair_events AS (
-                SELECT p.target,p.target_segment,p.origin,p.origin_segment,false AS is_origin,e.*
-                FROM eligible_pairs p JOIN events e ON e.source_id=p.target AND e.segment_id=p.target_segment
-                AND e.session_time BETWEEN p.overlap_start AND p.overlap_end
-                UNION ALL
-                SELECT p.target,p.target_segment,p.origin,p.origin_segment,true AS is_origin,e.*
-                FROM eligible_pairs p JOIN events e ON e.source_id=p.origin AND e.segment_id=p.origin_segment
-                AND e.session_time BETWEEN p.overlap_start AND p.overlap_end
-            ), predecessors AS (
-                SELECT e._publication_event_id AS event_id,e.is_origin{external_columns}
-                FROM pair_events e WINDOW pair_order AS (
-                    PARTITION BY e.target,e.target_segment,e.origin,e.origin_segment
-                    ORDER BY e.session_time,e.is_origin,e.source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-            ), external_samples AS (
-                SELECT event_id{ranked_columns} FROM predecessors WHERE NOT is_origin GROUP BY event_id
-            ), local_samples AS (
-                SELECT e.*{local_columns} FROM events e WINDOW local_order AS (PARTITION BY e.source_id,e.segment_id ORDER BY e.source_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-            ), carried AS (
-                SELECT e.*{carried_columns} FROM local_samples e LEFT JOIN external_samples ext ON ext.event_id=e._publication_event_id
-            ) SELECT e.robot_id AS _hs_robot_id,e.session_id AS _hs_session_id,e.recording_id AS _hs_recording_id,e.source_id AS _hs_source_id,e.source_sequence AS _hs_source_sequence,e.source_time_us AS _hs_source_time_us,
-                e.segment_id AS _hs_segment_id,e.session_time AS _hs_session_time_us,e.offset_us AS _hs_offset_us,
-                e.method AS _hs_alignment_method,e.uncertainty_us AS _hs_uncertainty_us,e.residual_us AS _hs_residual_us{projection}
-                FROM carried e",literal(super::import::DECODER),literal(super::import::HOOT_DECODER)))
+    // A mapping joins typed columns into one signal; the latest value by source sequence wins.
+    for signal in super::mappings::read_signals(conn, Some(robot))? {
+        c.check()?;
+        let mut columns = Vec::with_capacity(signal.field_ids.len());
+        let mut declared = None;
+        for field in &signal.field_ids {
+            let (column, kind) = typed.get(field).ok_or_else(|| {
+                Error::new(
+                    "invalid_catalog",
+                    "A mapped signal refers to a missing typed column",
+                )
+            })?;
+            declared.get_or_insert_with(|| kind.clone());
+            columns.push(column.clone());
+        }
+        columns.sort();
+        columns.dedup();
+        output.push(Published {
+            names: std::iter::once(&signal.name)
+                .chain(&signal.aliases)
+                .map(|name| names::analytical_name(name, true))
+                .collect(),
+            declared: declared
+                .ok_or_else(|| Error::new("invalid_catalog", "A mapped signal has no fields"))?,
+            columns,
+        });
+    }
+    Ok(output)
+}
+
+/// One row per session, source, segment and source time. A signal is null where it was not logged.
+fn epochs_sql(signals: &[Published], robot: &str) -> String {
+    let (mut pivot, mut projection) = (String::new(), String::new());
+    for (index, signal) in signals.iter().enumerate() {
+        let columns = signal
+            .columns
+            .iter()
+            .map(|c| literal(c))
+            .collect::<Vec<_>>()
+            .join(",");
+        // Grouping keeps every column, so each signal takes its own latest value.
+        pivot.push_str(&format!(
+            ",arg_max(t.{},CASE WHEN f.column_name IN ({columns}) THEN t.source_sequence END) AS _v{index}",
+            storage::payload_column(&signal.declared)
+        ));
+        for name in &signal.names {
+            projection.push_str(&format!(
+                ",p._v{index} AS {}",
+                names::quote_identifier(name)
+            ));
+        }
+    }
+    let (title, practice) = (names::SESSION_TITLE_SQL, names::practice_join(""));
+    // Segment bounds carry the keys, so a filter on either reaches the telemetry scan.
+    format!(
+        "WITH p AS (SELECT t.source_id,g.segment_id,g.session_key,g.source_key,t.source_time_us{pivot} FROM telemetry.robot_{robot} t JOIN catalog.fields f ON f.id=t.field_id JOIN catalog.source_segments g ON g.source_id=t.source_id AND t.source_sequence BETWEEN g.first_sequence AND g.last_sequence GROUP BY t.source_id,g.segment_id,g.session_key,g.source_key,t.source_time_us) SELECT rb.stable_key AS robot_key,r.name AS robot_name,p.session_key,{title} AS session_name,p.source_key,p.segment_id,p.source_time_us,p.source_time_us+a.offset_us AS session_time_us{projection} FROM p JOIN catalog.sources so ON so.id=p.source_id JOIN catalog.recordings rec ON rec.id=so.recording_id JOIN catalog.sessions s ON s.id=rec.session_id JOIN catalog.robots r ON r.id=so.robot_id JOIN catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope=''{practice} LEFT JOIN catalog.alignments a ON a.source_id=p.source_id AND a.segment_id=p.segment_id AND a.session_id=s.id"
+    )
+}
+
+/// Each signal filled forward within its session, source and segment, with the time it was logged.
+fn signals_sql(signals: &[Published], epochs: &str) -> String {
+    const WINDOW: &str = "OVER (PARTITION BY e.session_key,e.source_key,e.segment_id ORDER BY e.source_time_us ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)";
+    let mut projection = String::new();
+    for name in signals.iter().flat_map(|s| &s.names) {
+        let column = names::quote_identifier(name);
+        let origin = names::quote_identifier(&format!("{name}{}", names::ORIGIN_TIME));
+        projection.push_str(&format!(
+            ",last_value(e.{column} IGNORE NULLS) {WINDOW} AS {column},last_value(CASE WHEN e.{column} IS NOT NULL THEN e.source_time_us END IGNORE NULLS) {WINDOW} AS {origin}"
+        ));
+    }
+    format!(
+        "SELECT e.robot_key,e.robot_name,e.session_key,e.session_name,e.source_key,e.segment_id,e.source_time_us,e.session_time_us{projection} FROM {epochs} e"
+    )
 }
 
 fn definitions(conn: &Connection, robot: &str, c: &Control) -> Result<Vec<(String, String)>> {
     let mut definitions = vec![(format!("raw.robot_{robot}"), raw_sql(conn, robot, "", c)?)];
-    definitions.push((
-        format!("analytical.robot_{robot}"),
-        analytical_sql(conn, robot, c)?,
-    ));
     let readable = readable_sql(conn, robot, "", "", c)?;
-    let signals = signal_sql(conn, robot, c)?;
+    let signals = published(conn, robot, c)?;
+    let epochs = epochs_sql(&signals, robot);
     for alias in conn.prepare("SELECT name FROM catalog.name_aliases WHERE kind='robot' AND entity_id=? ORDER BY name")?.query_map([robot],|r|r.get::<_,String>(0))? {
         let alias = names::quote_identifier(&alias?);
         definitions.push((format!("observations.{alias}"),readable.clone()));
-        definitions.push((format!("signals.{alias}"),signals.clone()));
+        definitions.push((format!("epochs.{alias}"),epochs.clone()));
+        definitions.push((format!("signals.{alias}"),signals_sql(&signals, &format!("epochs.{alias}"))));
     }
     Ok(definitions)
 }
@@ -326,16 +286,17 @@ fn write_views(
     if !definitions.iter().any(|(name, _)| changed(name)) {
         return Ok(());
     }
-    // Readable views select from a base view, so their column types follow it
-    // even when their own SQL text is unchanged.
-    let base_changed = |schema: &str| changed(&format!("{schema}.robot_{robot}"));
-    let (raw_changed, analytical_changed) = (base_changed("raw"), base_changed("analytical"));
+    // Observations select from the raw view and signals from epochs, so their
+    // column types follow those even when their own SQL text is unchanged.
+    let raw_changed = changed(&format!("raw.robot_{robot}"));
     let changes: Vec<_> = definitions
         .iter()
         .filter(|(name, _)| {
             changed(name)
                 || (raw_changed && name.starts_with("observations."))
-                || (analytical_changed && name.starts_with("signals."))
+                || name
+                    .strip_prefix("signals.")
+                    .is_some_and(|alias| changed(&format!("epochs.{alias}")))
         })
         .collect();
     // Only replace definitions this publisher already owns. A new alias must
@@ -348,7 +309,7 @@ fn write_views(
             .unwrap_or(name)
             .replace("\"\"", "\"");
         let exists:i64=conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_catalog='lake' AND table_schema=? AND translate(table_name,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')=?",params![schema,name.to_ascii_lowercase()],|r|r.get(0))?;
-        let owned: i64 = if schema == "raw" || schema == "analytical" {
+        let owned: i64 = if schema == "raw" {
             conn.query_row(
                 "SELECT count(*) FROM catalog.raw_publications WHERE robot_id=?",
                 [robot],
@@ -414,9 +375,11 @@ fn write_views(
         revision,
     )?;
     conn.execute(
-        "INSERT INTO catalog.raw_publications VALUES (?,2,2,?,?,?,?)",
+        "INSERT INTO catalog.raw_publications VALUES (?,?,?,?,?,?,?)",
         params![
             robot,
+            CONTRACT_VERSION,
+            GENERATOR_VERSION,
             definition_hash,
             stored_hash,
             relation_hashes,
@@ -429,7 +392,7 @@ fn write_views(
 
 pub(crate) fn validate_robot(conn: &Connection, robot: &str, c: &Control) -> Result<()> {
     let definitions = definitions(conn, robot, c)?;
-    let count:i64=conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE robot_id=? AND contract_version=2 AND generator_version=2 AND definition_hash=?",params![robot,fingerprint(&definitions)],|r|r.get(0))?;
+    let count:i64=conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE robot_id=? AND contract_version=? AND generator_version=? AND definition_hash=?",params![robot,CONTRACT_VERSION,GENERATOR_VERSION,fingerprint(&definitions)],|r|r.get(0))?;
     if count != 1 {
         return Err(Error::new(
             "publication_incompatible",
@@ -442,7 +405,7 @@ pub(crate) fn validate_robot(conn: &Connection, robot: &str, c: &Control) -> Res
 pub(crate) fn validate_recorded(conn: &Connection, robot: &str, c: &Control) -> Result<()> {
     require(conn)?;
     c.check()?;
-    let count: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE robot_id=? AND contract_version=2 AND generator_version=2", [robot], |r| r.get(0))?;
+    let count: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE robot_id=? AND contract_version=? AND generator_version=?", params![robot, CONTRACT_VERSION, GENERATOR_VERSION], |r| r.get(0))?;
     if count != 1 {
         return Err(Error::new(
             "publication_incompatible",
@@ -584,14 +547,13 @@ mod tests {
     }
 
     #[test]
-    fn damaged_analytical_graph_fails_reads_and_discovery_without_repair() {
+    fn damaged_epochs_view_fails_reads_and_discovery_without_repair() {
         let dir = tempfile::tempdir().unwrap();
         let library = Library::open(dir.path()).unwrap();
         let c = Control::default();
         let robot = library.create_robot("Robot", 2026, None, &c).unwrap();
         let conn = library.connect(false, &c).unwrap();
-        conn.execute_batch(&format!("DROP VIEW analytical.robot_{robot}"))
-            .unwrap();
+        conn.execute_batch("DROP VIEW epochs.\"Robot\"").unwrap();
         assert_eq!(
             library
                 .query("SELECT * FROM signals.robot", Default::default(), &c)
@@ -603,7 +565,7 @@ mod tests {
             library.readable_names(Some(&robot), &c).unwrap_err().code,
             "publication_incompatible"
         );
-        assert_eq!(conn.query_row("SELECT count(*) FROM duckdb_views() WHERE database_name='lake' AND schema_name='analytical'", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
+        assert_eq!(conn.query_row("SELECT count(*) FROM duckdb_views() WHERE database_name='lake' AND schema_name='epochs'", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
     }
 
     #[test]
@@ -672,7 +634,7 @@ pub(crate) fn require(conn: &Connection) -> Result<()> {
     let metadata: i32 = conn.query_row("SELECT schema_version FROM catalog.library", [], |r| {
         r.get(0)
     })?;
-    if contract != (2, 2, metadata) {
+    if contract != (CONTRACT_VERSION as i32, GENERATOR_VERSION as i32, metadata) {
         return Err(Error::new(
             "publication_incompatible",
             "The SQL publication contract is incompatible. Repair it with a compatible application.",

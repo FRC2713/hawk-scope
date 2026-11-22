@@ -780,7 +780,7 @@ fn dispatch(
                     return Err(Error::new("missing_entity", "Robot does not exist"));
                 }
                 Ok(
-                    json!({"relation":format!("lake.raw.robot_{robot}"),"analytical_relation":format!("lake.analytical.robot_{robot}"),"analytical_columns":hawk_scope::core::query::ANALYTICAL_COLUMNS.iter().map(|(name,logical_type)|json!({"name":name,"logical_type":logical_type})).collect::<Vec<_>>(),"fields":library.discover("fields",Some(&robot),&control)?,"signal_names":library.discover("signal_names",Some(&robot),&control)?}),
+                    json!({"relation":format!("lake.raw.robot_{robot}"),"fields":library.discover("fields",Some(&robot),&control)?,"signal_names":library.discover("signal_names",Some(&robot),&control)?}),
                 )
             }
             Command::Import {

@@ -113,7 +113,8 @@ fn preview_apply_exact_rows_and_snapshot() {
         proposal: Proposal::ManualOffset { offset_us: -100 },
     };
     let sql = format!(
-        "SELECT _hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{target}' ORDER BY _hs_source_sequence"
+        "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+        base::source_key(&lib, &target)
     );
     let held = lib.snapshot(&base::control()).unwrap();
     let old = held
@@ -231,15 +232,18 @@ fn preview_apply_exact_rows_and_snapshot() {
         (&request.source, &request.field),
         (&request.reference_source, &request.reference_field),
     ] {
+        // Each epoch logs speed, so every value originates at its own row.
+        let _ = declaration;
         let actual = rows(
             &lib,
             &format!(
-                "SELECT {speed},{speed}_origin_source_id,{speed}_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+                "SELECT speed,speed_origin_time_us=source_time_us FROM lake.signals.\"Test\" WHERE source_key='{}' ORDER BY source_time_us",
+                base::source_key(&lib, source)
             ),
         );
         let expected: Vec<_> = [0.0, 3.0, -1.0, 7.0, 2.0, 5.0]
             .into_iter()
-            .map(|value| vec![json!(value), json!(source), json!(declaration)])
+            .map(|value| vec![json!(value), json!(true)])
             .collect();
         assert_eq!(actual, expected);
     }
@@ -533,8 +537,6 @@ fn corrected_reset_segment_keeps_empty_local_history() {
             session_id: session.clone(),
         },
     );
-    let x = base::field(&lib, &source, "x");
-    let y = base::field(&lib, &source, "y");
     let request = CandidateRequest {
         session,
         source: source.clone(),
@@ -554,14 +556,15 @@ fn corrected_reset_segment_keeps_empty_local_history() {
         serde_json::json!(rows(
             &lib,
             &format!(
-                "SELECT _hs_source_sequence,_hs_session_time_us,{x},{y},{x}_origin_sequence,{y}_origin_sequence FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}' ORDER BY _hs_source_sequence"
+                "SELECT segment_id,source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{}' ORDER BY segment_id,source_time_us",
+                base::source_key(&lib, &source)
             )
         )),
         json!([
-            ["0", null, "7", null, "0", null],
-            ["1", null, "7", "8", "0", "1"],
-            ["2", "10", null, "9", null, "2"],
-            ["3", "20", "10", "9", "3", "2"]
+            ["0", "100", null, "7", null, "100", null],
+            ["0", "110", null, "7", "8", "100", "110"],
+            ["1", "10", "10", null, "9", null, "10"],
+            ["1", "20", "20", "10", "9", "20", "10"]
         ])
     );
 }

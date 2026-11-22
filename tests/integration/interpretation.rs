@@ -30,10 +30,7 @@ fn newer_wpilog_remains_raw_without_publishing_an_invalid_reference() {
         "1"
     );
     assert_eq!(
-        rows(
-            &reopened,
-            &format!("SELECT count(*) FROM lake.analytical.robot_{robot}")
-        )[0][0],
+        rows(&reopened, "SELECT count(*) FROM lake.signals.\"Test\"")[0][0],
         "0"
     );
     let session = rows(&reopened, "SELECT id FROM catalog.sessions")[0][0]
@@ -92,12 +89,13 @@ fn interpretation_oracle_snapshot_and_recovery() {
     );
     let old = held
         .execute(
-            &format!("SELECT * FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"),
+            "SELECT * FROM lake.signals.\"Test\" ORDER BY source_time_us",
             Limits::default(),
             &fixture::control(),
         )
         .unwrap();
-    assert_eq!(old.rows.len(), 6);
+    // One row per epoch: two values at time 10 share a row.
+    assert_eq!(old.rows.len(), 5);
     assert_eq!(
         held.execute(
             "SELECT count(*) FROM catalog.session_references",
@@ -108,46 +106,56 @@ fn interpretation_oracle_snapshot_and_recovery() {
         .rows[0][0],
         "1"
     );
-    assert_eq!(old.columns.len(), 24);
+    // Eight metadata columns, then each signal and its origin time.
+    assert_eq!(
+        old.columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "robot_key",
+            "robot_name",
+            "session_key",
+            "session_name",
+            "source_key",
+            "segment_id",
+            "source_time_us",
+            "session_time_us",
+            "x",
+            "x_origin_time_us",
+            "y",
+            "y_origin_time_us"
+        ]
+    );
     let current = library
         .query(&sql, Limits::default(), &fixture::control())
         .unwrap();
     assert_ne!(old.snapshot_id, current.snapshot_id);
     assert_ne!(old.run_id, current.run_id);
-    let x = fixture::field(&library, &first, "x");
+    // Age is the row's source time minus the origin time.
     assert_eq!(
         rows(
             &library,
-            &format!(
-                "SELECT {x},_hs_source_time_us-{x}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_time_us=20"
-            )
+            "SELECT x,source_time_us-x_origin_time_us FROM lake.signals.\"Test\" WHERE session_name='S1' AND source_time_us=20"
         ),
         vec![vec![json!("42"), json!("10")]]
     );
     assert_eq!(
         rows(
             &library,
-            &format!(
-                "SELECT DISTINCT _hs_robot_id,_hs_source_id,_hs_session_id,_hs_recording_id FROM lake.analytical.robot_{robot} ORDER BY _hs_source_id"
-            )
+            "SELECT DISTINCT robot_key,session_key,source_key FROM lake.epochs.\"Test\" ORDER BY source_key"
         ),
         rows(
             &library,
-            &format!(
-                "SELECT DISTINCT s.robot_id,s.id,r.session_id,r.id FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id ORDER BY s.id"
-            )
+            "SELECT DISTINCT rb.stable_key,sb.stable_key,src.stable_key FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id JOIN catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=s.robot_id JOIN catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=r.session_id JOIN catalog.name_bindings src ON src.kind='source' AND src.entity_id=s.id ORDER BY src.stable_key"
         )
     );
     let fields = library
         .discover("fields", Some(&robot), &fixture::control())
         .unwrap();
     assert_eq!(fields.rows.len(), 4);
-    assert!(
-        fields
-            .columns
-            .iter()
-            .any(|c| c.name == "analytical_relation")
-    );
+    assert!(fields.columns.iter().any(|c| c.name == "relation"));
+    assert!(!fields.columns.iter().any(|c| c.name.contains("origin")));
     let before = rows(
         &library,
         "SELECT * FROM catalog.session_references ORDER BY session_id",
@@ -213,35 +221,16 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
             session_id: session,
         },
     );
-    let x = fixture::field(&library, &extra, "x");
-    let y = fixture::field(&library, &extra, "y");
+    let extra_key = fixture::source_key(&library, &extra);
+    // A repeated value at one time is one epoch; its unaligned session time is null.
     assert_eq!(
         rows(
             &library,
             &format!(
-                "SELECT {x},{y},_hs_session_time_us,_hs_offset_us,_hs_alignment_method,_hs_uncertainty_us,{y}_origin_sequence FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{extra}' ORDER BY _hs_source_sequence"
+                "SELECT x,y,session_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{extra_key}'"
             )
         ),
-        vec![
-            vec![
-                Value::Null,
-                json!("13"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                json!("0")
-            ],
-            vec![
-                Value::Null,
-                json!("13"),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                json!("1")
-            ]
-        ]
+        vec![vec![Value::Null, json!("13"), Value::Null, json!("20")]]
     );
     assert_eq!(
         rows(
@@ -263,22 +252,25 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
         .import(&path, &other, &fixture::control())
         .unwrap()
         .source_id;
-    let other_x = fixture::field(&library, &other_source, "x");
+    let other_key = fixture::source_key(&library, &other_source);
+    assert_eq!(
+        rows(&library, "SELECT x FROM lake.signals.\"Other\""),
+        vec![vec![json!("incompatible")]]
+    );
+    // Same name, other robot and type: each robot's views keep their own.
     assert_eq!(
         rows(
             &library,
-            &format!("SELECT {other_x} FROM lake.analytical.robot_{other}")
-        ),
-        vec![vec![json!("incompatible")]]
+            &format!("SELECT count(*) FROM lake.epochs.\"Test\" WHERE source_key='{other_key}'")
+        )[0][0],
+        "0"
     );
-    assert!(
-        library
-            .query(
-                &format!("SELECT {other_x} FROM lake.analytical.robot_{robot}"),
-                Default::default(),
-                &fixture::control()
-            )
-            .is_err()
+    assert_eq!(
+        rows(
+            &library,
+            "SELECT (SELECT typeof(x) FROM lake.epochs.\"Test\" LIMIT 1),(SELECT typeof(x) FROM lake.epochs.\"Other\" LIMIT 1)"
+        ),
+        vec![vec![json!("BIGINT"), json!("VARCHAR")]]
     );
     let hoot = fixture::import(
         &library,
@@ -295,10 +287,11 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
         )
         .is_empty()
     );
+    let hoot_key = fixture::source_key(&library, &hoot);
     assert!(
         !rows(
             &library,
-            &format!("SELECT * FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{hoot}'")
+            &format!("SELECT * FROM lake.signals.\"Test\" WHERE source_key='{hoot_key}'")
         )
         .is_empty()
     );
@@ -319,13 +312,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
                 .is_err()
         );
     }
-    assert!(
-        rows(
-            &library,
-            &format!("SELECT * FROM lake.analytical.robot_{robot} WHERE false")
-        )
-        .is_empty()
-    );
+    assert!(rows(&library, "SELECT * FROM lake.signals.\"Test\" WHERE false").is_empty());
     let cancelled = fixture::control();
     cancelled.cancel();
     assert_eq!(
@@ -337,7 +324,7 @@ fn unknown_sources_robot_isolation_multiplicity_and_failures() {
     );
     let limited = library
         .query(
-            &format!("SELECT * FROM lake.analytical.robot_{robot}"),
+            "SELECT * FROM lake.signals.\"Test\"",
             Limits {
                 rows: 1,
                 bytes: 100000,
@@ -358,22 +345,108 @@ fn carried_arrays_opaque_values_and_field_lifecycles_remain_exact() {
         .import(&path, &robot, &fixture::control())
         .unwrap()
         .source_id;
-    let array = fixture::field(&library, &source, "/array");
-    let opaque = fixture::field(&library, &source, "/opaque");
-    let integer = fixture::field(&library, &source, "/value");
+    let _ = (source, robot);
     assert_eq!(
         rows(
             &library,
-            &format!(
-                "SELECT {integer},{array},{opaque},{integer}_origin_sequence,{array}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_sequence=5"
-            )
+            "SELECT \"/value\",\"/array\",\"/opaque\",\"/value_origin_time_us\",\"/array_origin_time_us\" FROM lake.signals.\"Test\" WHERE source_time_us=14"
         ),
         vec![vec![
             json!("42"),
             json!(["1", "9223372036854775807"]),
             json!("AP8B"),
-            json!("1"),
+            json!("10"),
             json!("11")
         ]]
+    );
+}
+
+#[test]
+fn repeated_times_after_a_reset_stay_in_their_own_segment() {
+    let (dir, library, robot) = common::setup();
+    let path = dir.path().join("repeated-reset.wpilog");
+    // The clock goes back to 10 and repeats both earlier timestamps.
+    fixture::integers(&path, &[(1, 10, 1), (2, 20, 2), (2, 10, 3), (1, 20, 4)]);
+    let source = fixture::import(
+        &library,
+        &path,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Reset".into(),
+        },
+    );
+    let key = fixture::source_key(&library, &source);
+    let expected = vec![
+        vec![
+            json!("0"),
+            json!("10"),
+            json!("1"),
+            Value::Null,
+            json!("10"),
+            Value::Null,
+        ],
+        vec![
+            json!("0"),
+            json!("20"),
+            json!("1"),
+            json!("2"),
+            json!("10"),
+            json!("20"),
+        ],
+        vec![
+            json!("1"),
+            json!("10"),
+            Value::Null,
+            json!("3"),
+            Value::Null,
+            json!("10"),
+        ],
+        vec![
+            json!("1"),
+            json!("20"),
+            json!("4"),
+            json!("3"),
+            json!("20"),
+            json!("10"),
+        ],
+    ];
+    assert_eq!(
+        rows(
+            &library,
+            &format!(
+                "SELECT segment_id,source_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{key}' ORDER BY segment_id,source_time_us"
+            )
+        ),
+        expected
+    );
+    // The bounds come from publication, not from the order of values at query time.
+    assert_eq!(
+        rows(
+            &library,
+            &format!(
+                "SELECT segment_id,first_sequence,last_sequence FROM catalog.source_segments WHERE source_id='{source}' ORDER BY segment_id"
+            )
+        ),
+        vec![
+            vec![json!("0"), json!("0"), json!("1")],
+            vec![json!("1"), json!("2"), json!("3")]
+        ]
+    );
+    // Filtering after filling keeps the carried value; it never crosses the reset.
+    assert_eq!(
+        rows(
+            &library,
+            &format!(
+                "SELECT segment_id,y FROM lake.signals.\"Test\" WHERE source_key='{key}' AND source_time_us=20 ORDER BY segment_id"
+            )
+        ),
+        vec![vec![json!("0"), json!("2")], vec![json!("1"), json!("3")]]
+    );
+    assert_eq!(
+        rows(
+            &library,
+            &format!("SELECT count(*) FROM lake.observations.\"Test\" WHERE source_key='{key}'")
+        ),
+        vec![vec![json!("4")]]
     );
 }

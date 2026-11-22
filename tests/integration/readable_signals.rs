@@ -12,23 +12,14 @@ fn readable_signals_alignment_and_mapping_commits_preserve_held_snapshots() {
         .create_robot("Consistency", 2026, None, &fixture::control())
         .unwrap();
     let mut f = Fixture::new(&library, dir.path(), &robot);
-    let sql = "SELECT source_time_us,session_time_us,speed,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM signals.consistency ORDER BY source_time_us,source_sequence";
-    let durable = format!(
-        "SELECT _hs_source_time_us,_hs_session_time_us,speed,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM analytical.robot_{robot} ORDER BY _hs_source_time_us,_hs_source_sequence"
-    );
+    let sql = &f.sql();
     let eager = library.snapshot(&fixture::control()).unwrap();
     let lazy = library.snapshot(&fixture::control()).unwrap();
     let before = eager
         .execute(sql, Limits::default(), &fixture::control())
         .unwrap();
-    assert_eq!(
-        before.rows,
-        eager
-            .execute(&durable, Limits::default(), &fixture::control())
-            .unwrap()
-            .rows
-    );
-    assert_eq!(before.rows[2][1], Value::Null);
+    assert_eq!(before.rows, f.expected(false));
+    assert_eq!(before.rows[2][2], Value::Null);
     f.publish(&library);
     for snapshot in [&eager, &lazy] {
         assert_eq!(
@@ -42,17 +33,11 @@ fn readable_signals_alignment_and_mapping_commits_preserve_held_snapshots() {
     let after = library
         .query(sql, Limits::default(), &fixture::control())
         .unwrap();
-    assert_eq!(
-        after.rows,
-        library
-            .query(&durable, Limits::default(), &fixture::control())
-            .unwrap()
-            .rows
-    );
+    assert_eq!(after.rows, f.expected(true));
     assert_ne!(after.rows, before.rows);
     assert_eq!(after.rows.len(), 6);
-    assert_eq!(after.rows[2][1], "10");
-    assert!(after.rows[4][1].is_null());
+    assert_eq!(after.rows[2][2], "10");
+    assert!(after.rows[4][2].is_null());
     f.assert_rejected_writes(&library);
 }
 
@@ -125,7 +110,7 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
     );
     let result = library
         .query(
-            "SELECT * FROM signals.names ORDER BY source_sequence",
+            "SELECT * FROM signals.names ORDER BY source_time_us",
             Limits::default(),
             &fixture::control(),
         )
@@ -136,15 +121,12 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
         .map(|c| c.name.to_ascii_lowercase())
         .collect::<std::collections::HashSet<_>>();
     assert_eq!(columns.len(), result.columns.len());
-    assert_eq!(result.rows.len(), 3);
-    let array=library.query("SELECT \"field:SiGnAl:field:\"\"array\"\"\" FROM signals.names ORDER BY source_sequence",Limits::default(),&fixture::control()).unwrap();
+    // Three values logged at one time form one epoch.
+    assert_eq!(result.rows.len(), 1);
+    let array=library.query("SELECT \"field:SiGnAl:field:\"\"array\"\"\",\"signal:FIELD:signal:quoted \"\"value\"\"\" FROM signals.names",Limits::default(),&fixture::control()).unwrap();
     assert_eq!(
         json!(array.rows),
-        json!([
-            [["9007199254740993", "-2"]],
-            [["9007199254740993", "-2"]],
-            [["9007199254740993", "-2"]]
-        ])
+        json!([[["9007199254740993", "-2"], "7"]])
     );
     for b in &d.analytical {
         library
@@ -229,18 +211,19 @@ fn readable_signals_reserved_prefixes_quotes_isolation_and_hoot() {
             &fixture::control(),
         )
         .unwrap();
+    // One row per distinct Hoot timestamp.
     let session = d.sessions.iter().find(|s| s.key == "Hoot").unwrap();
-    let durable = library
+    let observed = library
         .query(
             &format!(
-                "SELECT count(*) FROM analytical.robot_{robot} WHERE _hs_session_id='{}'",
+                "SELECT count(DISTINCT t.source_time_us) FROM telemetry.robot_{robot} t JOIN catalog.sources s ON s.id=t.source_id JOIN catalog.recordings r ON r.id=s.recording_id WHERE r.session_id='{}'",
                 session.entity_id
             ),
             Limits::default(),
             &fixture::control(),
         )
         .unwrap();
-    assert_eq!(public.rows, durable.rows);
+    assert_eq!(public.rows, observed.rows);
     assert_ne!(public.rows[0][0], "0");
     for sql in [
         "DELETE FROM signals.names",
@@ -301,26 +284,42 @@ fn readable_signals_competing_origins_remain_null() {
             &fixture::control(),
         )
         .unwrap();
-    let actual=library.query("SELECT source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM signals.ambiguous WHERE source_key='anchors-0' ORDER BY source_sequence",Limits::default(),&fixture::control()).unwrap();
-    assert_eq!(actual.rows.len(), 5);
-    assert_eq!(
-        actual.rows[3],
-        vec![
-            json!("3"),
-            Value::Null,
-            Value::Null,
-            Value::Null,
-            Value::Null,
-            Value::Null,
-            Value::Null
-        ]
-    );
-    let d = library
-        .readable_names(Some(&robot), &fixture::control())
+    // All three sources share x's typed column, so each fills the mapping from its own values.
+    let own = library
+        .query(
+            "SELECT combined,x FROM signals.ambiguous WHERE source_key='anchors-0'",
+            Limits::default(),
+            &fixture::control(),
+        )
         .unwrap();
-    let src = d.sources.iter().find(|s| s.key == "anchors-0").unwrap();
-    let durable=library.query(&format!("SELECT _hs_source_sequence,combined,combined_origin_field_id,combined_origin_source_id,combined_origin_sequence,combined_origin_time_us,combined_origin_session_time_us FROM analytical.robot_{robot} WHERE _hs_source_id='{}' ORDER BY _hs_source_sequence",src.entity_id),Limits::default(),&fixture::control()).unwrap();
-    assert_eq!(actual.rows, durable.rows);
+    assert!(own.rows.iter().any(|row| !row[0].is_null()));
+    assert!(own.rows.iter().all(|row| row[0] == row[1]));
+    // From other sources, both log at the same aligned times: every candidate is a tie.
+    let session_key = library
+        .query(
+            "SELECT session_key FROM discovery.sessions",
+            Limits::default(),
+            &fixture::control(),
+        )
+        .unwrap()
+        .rows[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let actual = library
+        .query(
+            &fixture::cross_source_sql("Ambiguous", &session_key, "anchors-0", "combined"),
+            Limits::default(),
+            &fixture::control(),
+        )
+        .unwrap();
+    assert_eq!(actual.rows.len(), 5);
+    assert!(
+        actual
+            .rows
+            .iter()
+            .all(|row| row[3].is_null() && row[4].is_null())
+    );
 }
 #[test]
 fn readable_signals_explicit_rename_mapping_and_session_comparison() {

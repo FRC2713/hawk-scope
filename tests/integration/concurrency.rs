@@ -341,7 +341,7 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
         assert_eq!(result.snapshot_id, old.snapshot_id);
         assert_ne!(result.run_id, old.run_id);
         held.execute(
-            &format!("SELECT old_speed FROM lake.analytical.robot_{robot}"),
+            &format!("SELECT old_speed FROM {}", fixture.relation),
             Limits::default(),
             &control(),
         )
@@ -358,7 +358,7 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
         );
         let error = held
             .execute(
-                &format!("SELECT new_speed FROM lake.analytical.robot_{robot}"),
+                &format!("SELECT new_speed FROM {}", fixture.relation),
                 Limits::default(),
                 &control(),
             )
@@ -374,14 +374,14 @@ fn combined_publication_preserves_eager_and_lazy_interpretation() {
     assert_ne!(new.run_id, old.run_id);
     assert!(
         lib.query(
-            &format!("SELECT old_speed FROM lake.analytical.robot_{robot}"),
+            &format!("SELECT old_speed FROM {}", fixture.relation),
             Limits::default(),
             &control()
         )
         .is_err()
     );
     lib.query(
-        &format!("SELECT new_speed FROM lake.analytical.robot_{robot}"),
+        &format!("SELECT new_speed FROM {}", fixture.relation),
         Limits::default(),
         &control(),
     )

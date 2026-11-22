@@ -11,10 +11,13 @@ const METADATA: &[&str] = &[
     "session_key",
     "session_name",
     "source_key",
+    "segment_id",
     "source_time_us",
     "source_sequence",
     "session_time_us",
 ];
+/// The origin column that `signals` publishes for every signal.
+pub(crate) const ORIGIN_TIME: &str = "_origin_time_us";
 pub(crate) const SUFFIXES: &[&str] = &[
     "",
     "_origin_field_id",
@@ -49,12 +52,13 @@ pub fn session_title(
         name.strip_suffix(".wpilog").unwrap_or(name).to_owned()
     }
 }
-pub(crate) fn session_title_sql(prefix: &str) -> String {
-    let explicit = format!(
-        "EXISTS(SELECT 1 FROM {prefix}catalog.practice_metadata m WHERE m.session_id=s.id)"
-    );
+/// The title of session `s`. Callers add [`practice_join`] as `m`.
+pub(crate) const SESSION_TITLE_SQL: &str = "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN m.session_id IS NOT NULL THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END";
+
+/// A join rather than a correlated subquery, so a view's unused columns are never computed.
+pub(crate) fn practice_join(prefix: &str) -> String {
     format!(
-        "CASE WHEN s.kind='match' THEN (CASE s.match_type WHEN 2 THEN 'Qualification' WHEN 3 THEN 'Elimination' ELSE 'Match' END)||' '||CAST(s.match_number AS VARCHAR) WHEN {explicit} THEN s.name WHEN ends_with(s.name,'.wpilog') THEN left(s.name,length(s.name)-7) ELSE s.name END"
+        " LEFT JOIN (SELECT DISTINCT session_id FROM {prefix}catalog.practice_metadata) m ON m.session_id=s.id"
     )
 }
 /// Keep the recorded spelling. Published names are always quoted, so only
@@ -247,9 +251,11 @@ pub(crate) fn publish_import(
         |r| r.get(0),
     )?;
     if !bound {
-        let title_sql = session_title_sql("lake.");
         let (title, event): (String, String) = conn.query_row(
-            &format!("SELECT {title_sql},coalesce(s.event,'') FROM catalog.sessions s WHERE id=?"),
+            &format!(
+                "SELECT {SESSION_TITLE_SQL},coalesce(s.event,'') FROM catalog.sessions s{} WHERE id=?",
+                practice_join("lake.")
+            ),
             [session],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -578,15 +584,16 @@ impl Discovery {
             .iter()
             .find(|s| s.entity_id == decl.source_id)?;
         Some(format!(
-            "SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY source_sequence LIMIT 1000",
+            "SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY segment_id, source_time_us LIMIT 1000",
             quote_identifier(&binding.column),
             binding.relation,
             literal(&session.key),
             literal(&source.key)
         ))
     }
-    /// Prepare an exact session from this discovery snapshot, never from a label.
-    pub fn session_sql(&self, session_id: &str, analytical: bool) -> Option<String> {
+    /// Raw samples of a whole session, from this discovery snapshot, never from a label.
+    /// Filled samples name chosen signals only, since each one adds work.
+    pub fn session_sql(&self, session_id: &str) -> Option<String> {
         let session = self.sessions.iter().find(|s| s.entity_id == session_id)?;
         let robot = self
             .robots
@@ -596,34 +603,18 @@ impl Discovery {
             "robot_key".to_owned(),
             "session_key".into(),
             "source_key".into(),
+            "source_time_us".into(),
+            "source_sequence".into(),
         ];
-        if analytical {
-            columns.push("session_time_us".into());
-        }
-        columns.extend(["source_time_us".into(), "source_sequence".into()]);
-        if analytical {
-            columns.extend(
-                self.analytical
-                    .iter()
-                    .filter(|b| b.robot_id == robot.entity_id)
-                    .map(|b| quote_identifier(&b.column)),
-            );
-        } else {
-            columns.extend(
-                self.fields
-                    .iter()
-                    .filter(|b| b.robot_id == robot.entity_id)
-                    .map(|b| quote_identifier(&b.preferred)),
-            );
-        }
+        columns.extend(
+            self.fields
+                .iter()
+                .filter(|b| b.robot_id == robot.entity_id)
+                .map(|b| quote_identifier(&b.preferred)),
+        );
         Some(format!(
-            "SELECT {} FROM {}.{} WHERE session_key={} ORDER BY source_key, source_sequence LIMIT 1000",
+            "SELECT {} FROM observations.{} WHERE session_key={} ORDER BY source_key, source_sequence LIMIT 1000",
             columns.join(", "),
-            if analytical {
-                "signals"
-            } else {
-                "observations"
-            },
             quote_identifier(&robot.preferred),
             literal(&session.key)
         ))
@@ -686,7 +677,7 @@ fn comparison_sql(relation: &str, column: &str, logical_type: &str, sessions: &[
     };
     let quoted = quote_identifier(column);
     format!(
-        "SELECT robot_key, session_key, {aggregate}({quoted}) AS sample_row_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
+        "SELECT robot_key, session_key, {aggregate}({quoted}) AS epoch_aggregate FROM {relation} WHERE {predicate} GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000"
     )
 }
 
@@ -763,12 +754,12 @@ pub(crate) fn analytical_bindings(
         );
         result.push(AnalyticalBinding {
             robot_id: robot.to_owned(), signal_id, field_ids, column: column.clone(),
-            alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),SUFFIXES[1..].iter().map(|s|format!("{n}{s}")).collect())).collect(),
+            alias_origin_columns: names.iter().skip(1).map(|n|(n.clone(),vec![format!("{n}{ORIGIN_TIME}")])).collect(),
             aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
-            origin_columns: SUFFIXES[1..].iter().map(|s|format!("{column}{s}")).collect(),
+            origin_columns: vec![format!("{column}{ORIGIN_TIME}")],
             relation: relation.clone(),
-            session_example: format!("SELECT robot_key, session_key, source_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_sequence LIMIT 1000"),
-            rename_example: format!("SELECT robot_key, session_key, session_time_us, source_time_us, source_sequence, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_sequence LIMIT 1000"),
+            session_example: format!("SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, segment_id, source_time_us LIMIT 1000"),
+            rename_example: format!("SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, segment_id, source_time_us LIMIT 1000"),
             comparison_example,
         });
     };
@@ -921,10 +912,11 @@ impl query::Snapshot {
             c.check()?;
             validate(conn)?;
             c.check()?;
-            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"Sample-driven carried values within established continuity and alignment. Filtering retains predecessors. Unknown alignment and ambiguous origins remain null; unsupported decoders contribute no analytical events. Times are microseconds; averages weight sample rows, not duration. Each value has field/source/sequence/source-time/session-time origins. Advanced continuity and alignment attribution remains in the durable analytical relation. Signal identities span sources with the same recorded path. Each observation retains its source declaration.".into(),semantics:"Raw observations grouped by recorded signal and SQL type. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
-            let title = session_title_sql("lake.");
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"One row per source timestamp within a clock segment. Each named signal is filled forward within its session, source and segment, and <name>_origin_time_us is the source time it was logged. Filtering after filling keeps carried values. Averages are per epoch, not per recorded value or per second. Each named signal adds work, so name only the signals you need. Times are microseconds; session_time_us is null when alignment is unknown.".into(),semantics:"Raw observations grouped by recorded signal and SQL type. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let title = SESSION_TITLE_SQL;
+            let practice = practice_join("lake.");
             let sql = format!(
-                "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type,sc.signal_id FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.signal_columns sc ON sc.field_id=f.id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
+                "SELECT b.kind,b.entity_id,b.scope,b.stable_key,b.preferred,b.revision,CASE b.kind WHEN 'robot' THEN rb.name WHEN 'session' THEN {title} WHEN 'source' THEN src.original_path ELSE f.name END,coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id),CASE b.kind WHEN 'session' THEN s.id WHEN 'source' THEN rec.session_id WHEN 'field' THEN frec.session_id END,CASE b.kind WHEN 'source' THEN src.id WHEN 'field' THEN f.source_id END,f.name,f.declared_type,sc.signal_id FROM catalog.name_bindings b LEFT JOIN catalog.robots rb ON b.kind='robot' AND rb.id=b.entity_id LEFT JOIN catalog.sessions s ON b.kind='session' AND s.id=b.entity_id{practice} LEFT JOIN catalog.sources src ON b.kind='source' AND src.id=b.entity_id LEFT JOIN catalog.recordings rec ON rec.id=src.recording_id LEFT JOIN catalog.fields f ON b.kind='field' AND f.id=b.entity_id LEFT JOIN catalog.sources fsrc ON fsrc.id=f.source_id LEFT JOIN catalog.recordings frec ON frec.id=fsrc.recording_id LEFT JOIN catalog.signal_columns sc ON sc.field_id=f.id LEFT JOIN catalog.raw_columns ord ON ord.field_id=f.id WHERE coalesce(rb.id,s.robot_id,src.robot_id,f.robot_id) IS NOT NULL ORDER BY b.kind,b.scope,ord.ordinal,b.stable_key"
             );
             c.check()?;
             let bindings = conn
@@ -1059,12 +1051,13 @@ impl query::Snapshot {
                         .collect(),
                     metadata_columns: METADATA
                         .iter()
+                        .filter(|n| **n != "source_sequence")
                         .map(|n| {
                             (
                                 n.to_string(),
                                 if matches!(
                                     *n,
-                                    "source_time_us" | "source_sequence" | "session_time_us"
+                                    "segment_id" | "source_time_us" | "session_time_us"
                                 ) {
                                     "BIGINT"
                                 } else {
@@ -1203,7 +1196,7 @@ mod tests {
     #[test]
     fn registry_validation_preserves_relationship_and_reservation_checks() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(12);
+        conn.execute_batch("CREATE SCHEMA catalog; CREATE TABLE catalog.library(schema_version INTEGER); INSERT INTO catalog.library VALUES(13);
             CREATE TABLE catalog.robots(id VARCHAR); CREATE TABLE catalog.sessions(id VARCHAR,robot_id VARCHAR);
             CREATE TABLE catalog.recordings(id VARCHAR,session_id VARCHAR); CREATE TABLE catalog.sources(id VARCHAR,recording_id VARCHAR);
             CREATE TABLE catalog.fields(id VARCHAR,robot_id VARCHAR,column_name VARCHAR);

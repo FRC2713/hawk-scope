@@ -91,21 +91,15 @@ fn durable_analytical_exact_oracle_origins_bindings_and_regeneration() {
     let names = library
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();
-    let x = names
-        .fields
-        .iter()
-        .find(|f| f.source_id.as_deref() == Some(&sources[0]) && f.label == "x")
-        .unwrap();
     let expected = json!([
-        ["9007199254740993", x.entity_id, sources[0], "0", "10", "10"],
-        ["42", x.entity_id, sources[0], "1", "10", "10"],
-        ["42", x.entity_id, sources[0], "1", "10", "10"],
-        ["42", x.entity_id, sources[0], "1", "10", "10"],
-        [null, null, null, null, null, null],
-        ["5", x.entity_id, sources[0], "5", "3", null]
+        ["42", "10", "10"],
+        ["42", "10", "15"],
+        ["42", "10", "20"],
+        [null, null, null],
+        ["5", "3", null]
     ]);
     let origin_sql = format!(
-        "SELECT x,x_origin_field_id,x_origin_source_id,x_origin_sequence,x_origin_time_us,x_origin_session_time_us FROM signals.robot WHERE source_key='{}' ORDER BY source_sequence",
+        "SELECT x,x_origin_time_us,session_time_us FROM signals.robot WHERE source_key='{}' ORDER BY segment_id,source_time_us",
         names
             .sources
             .iter()
@@ -119,12 +113,12 @@ fn durable_analytical_exact_oracle_origins_bindings_and_regeneration() {
     );
     assert_eq!(
         external(&root, "type_reader", &origin_sql)["types"],
-        json!(["BIGINT", "VARCHAR", "VARCHAR", "BIGINT", "BIGINT", "BIGINT"])
+        json!(["BIGINT", "BIGINT", "BIGINT"])
     );
     let views = external(
         &root,
         "reader_d",
-        "SELECT schema_name,sql FROM duckdb_views() WHERE database_name='reader_d' AND schema_name IN ('raw','analytical','observations','signals') ORDER BY schema_name,view_name",
+        "SELECT schema_name,sql FROM duckdb_views() WHERE database_name='reader_d' AND schema_name IN ('raw','epochs','observations','signals') ORDER BY schema_name,view_name",
     );
     assert_eq!(views["rows"].as_array().unwrap().len(), 4);
     for row in views["rows"].as_array().unwrap() {
@@ -179,7 +173,7 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
         )
         .unwrap();
     let held = library.snapshot(&fixture::control()).unwrap();
-    let sql = "SELECT speed FROM signals.robot ORDER BY source_sequence";
+    let sql = "SELECT speed FROM signals.robot ORDER BY segment_id,source_time_us";
     assert_eq!(
         encoded(external(&root, "before", sql)["rows"].clone()),
         json!([["7"], ["7"]])
@@ -221,7 +215,7 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
         external(
             &root,
             "after",
-            "SELECT x,y FROM signals.robot ORDER BY source_sequence"
+            "SELECT x,y FROM signals.robot ORDER BY segment_id,source_time_us"
         )["rows"],
         json!([[7, null], [7, 9]])
     );

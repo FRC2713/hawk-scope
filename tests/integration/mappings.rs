@@ -59,21 +59,19 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
             &fixture::control(),
         )
         .unwrap();
+    // Old and new both log at 10: the later one by source sequence wins that epoch.
+    // The reset at 2 starts a segment that carries nothing from before it.
+    let _ = (&old, &new);
+    let a_key = fixture::source_key(&library, &a);
     let expected = vec![
-        vec![
-            json!("9007199254740993"),
-            json!(old),
-            json!("0"),
-            json!("10"),
-        ],
-        vec![json!("42"), json!(new), json!("1"), json!("10")],
-        vec![json!("42"), json!(new), json!("1"), json!("10")],
-        vec![json!(null); 4],
-        vec![json!("5"), json!(old), json!("4"), json!("3")],
+        vec![json!("42"), json!("10")],
+        vec![json!("42"), json!("10")],
+        vec![json!(null); 2],
+        vec![json!("5"), json!("3")],
     ];
     for i in 0..10 {
         let sql = format!(
-            "SELECT alias{i},alias{i}_origin_field_id,alias{i}_origin_sequence,alias{i}_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
+            "SELECT alias{i},alias{i}_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY segment_id,source_time_us"
         );
         assert_eq!(
             held.execute(&sql, Limits::default(), &fixture::control())
@@ -83,7 +81,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         );
     }
     let current_sql = format!(
-        "SELECT replacement,replacement_origin_field_id,replacement_origin_sequence,replacement_origin_time_us FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{a}' ORDER BY _hs_source_sequence"
+        "SELECT replacement,replacement_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY segment_id,source_time_us"
     );
     assert_eq!(
         library
@@ -95,7 +93,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
     assert_eq!(
         library
             .query(
-                &format!("SELECT alias0 FROM lake.analytical.robot_{robot}"),
+                "SELECT alias0 FROM lake.signals.\"Test\"",
                 Limits::default(),
                 &fixture::control()
             )
@@ -104,14 +102,15 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         "invalid_sql"
     );
     let sql = format!(
-        "SELECT speed,speed_origin_field_id FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{b}'"
+        "SELECT speed,speed_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{}'",
+        fixture::source_key(&library, &b)
     );
     assert_eq!(
         library
             .query(&sql, Limits::default(), &fixture::control())
             .unwrap()
             .rows,
-        vec![vec![json!("6"), json!(second)]]
+        vec![vec![json!("6"), json!("12")]]
     );
     assert_eq!(
         library
@@ -347,13 +346,12 @@ fn mappings_survive_reopen_regeneration_and_backup() {
     let mut saved = library
         .update_signal(&robot, &first.id, 1, &input, &fixture::control())
         .unwrap();
-    let sql = format!(
-        "SELECT speed,speed_origin_field_id,speed_origin_sequence,speed_origin_time_us FROM lake.analytical.robot_{robot} ORDER BY _hs_source_sequence"
-    );
+    let sql = "SELECT speed,speed_origin_time_us FROM lake.signals.\"Test\" ORDER BY segment_id,source_time_us";
     let expected = library
-        .query(&sql, Limits::default(), &fixture::control())
+        .query(sql, Limits::default(), &fixture::control())
         .unwrap()
         .rows;
+    assert!(!expected.is_empty());
     saved.aliases.sort();
     std::fs::remove_file(&path).unwrap();
     library.regenerate(&source, &fixture::control()).unwrap();
@@ -415,7 +413,7 @@ fn remapping_a_signal_to_another_type_refreshes_its_recorded_columns() {
     let signal = library
         .create_signal(&robot, &input, &fixture::control())
         .unwrap();
-    // The signals view SQL is unchanged; only the analytical view it reads changes type.
+    // Both views change type with the remapped column.
     input.field_ids = vec![fixture::declaration(&library, &source, "ratio")];
     library
         .update_signal(
@@ -436,7 +434,7 @@ fn remapping_a_signal_to_another_type_refreshes_its_recorded_columns() {
             .unwrap()
             .rows
     };
-    assert_eq!(recorded("analytical"), vec![vec![json!("DOUBLE")]]);
+    assert_eq!(recorded("epochs"), vec![vec![json!("DOUBLE")]]);
     assert_eq!(recorded("signals"), vec![vec![json!("DOUBLE")]]);
     let relation = library
         .query(

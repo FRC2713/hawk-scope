@@ -14,7 +14,7 @@ required-features = ["lifecycle-benchmark"]
 
 [dependencies]
 hoot-reader = { path = "vendor/hoot-reader" }
-duckdb = { version = "=1.20000.1", features = ["bundled", "parquet", "appender-arrow"] }
+duckdb = { version = "=1.20000.1", features = ["bundled", "parquet", "appender-arrow", "json"] }
 wpilog-polars = { git = "https://github.com/willtoth/wpilog-polars", rev = "fb2a65bae3a825692f5dfb43dd1f102385208977" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -25,7 +25,6 @@ sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
 base64 = "0.22"
-sqlparser = { version = "0.62", features = ["visitor"] }
 eframe = { version = "=0.37.0", optional = true, default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
 egui_extras = { version = "=0.37.0", optional = true, default-features = false }
 rfd = { version = "0.17", optional = true }

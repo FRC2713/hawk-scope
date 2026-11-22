@@ -1,18 +1,20 @@
 # Shared interpretation contract
 
+Story 3.1 contract, 2026-11-13, amended by story 3.17 on 2026-11-22: filled values now come from one row per source timestamp, each signal keeps only its origin time, and cross-source carry is a documented query.
+
 Story 3.1 contract, 2026-11-13. The user approved sample-driven rows, preserved source order for equal times, bounded carry-forward and observation-time provenance without an invented expiry threshold. Sessions remain separate timelines. This extends parent AD-2/AD-4/AD-5/AD-6 and local LC-1/LC-2/LC-4; it consumes the implemented contract in `docs/catalog-handoff.md`.
 
 ## Query shape and selection
 
 Keep discovered raw relations unchanged. Add discoverable robot-scoped analytical relations with typed field columns and queryable robot, session, recording, source, source-sequence and continuity-segment attribution. Discovery supplies exact relation/column identifiers and field types to both adapters; clients do not construct identifiers from display names. Keep distinct source field bindings until an explicit equivalent mapping exists in 3.2. Comparing two compatible source bindings in 3.1 uses explicit SQL projection/UNION/JOIN, not name-based identity inference.
 
-Use a wide sample-driven analytical relation plus discoverable per-field origin columns or a companion provenance relation keyed to the analytical event and field. The builder records exact SQL names and types in the implementation plan before views are implemented; that mechanical choice must preserve this observable contract. Do not force nested result encodings unsupported by the existing query result contract.
+Publish `epochs.<robot>`, one row per session, source, clock segment and source timestamp, and `signals.<robot>` over it, which fills each signal forward and adds `<name>_origin_time_us`. Both are ordinary views. DuckDB computes only the columns a query names. Do not force nested result encodings unsupported by the existing query result contract.
 
 SQL relations, predicates and joins select data. No extra source-selection setting, hidden desktop scope or automatic source precedence is introduced. Do not append identity columns to arbitrary user projections or aggregates; attribution is available in relations and retained in comparison examples. Unknown identifiers fail explicitly rather than substituting a signal. SQL without ORDER BY has no output-order guarantee.
 
 ## Samples, ordering and continuity
 
-Produce an analytical event for every decoded observation in an established source-clock segment; preserve repeated/equal-time events. Values reflect that event and earlier observations in the same segment only. Equal timestamps use preserved source sequence, including changed-value updates. No timestamp-only deduplication, mandatory uniform resampling or periodic synthetic rows. Users may explicitly aggregate or sample in SQL.
+Produce one filled row per source timestamp in an established source-clock segment. Values reflect that timestamp and earlier observations in the same segment only. Among values logged at one timestamp, the last by source sequence wins; `observations` keeps every value. A timestamp where no requested signal changed still has a row. No mandatory uniform resampling or periodic synthetic rows. Users may explicitly aggregate or sample in SQL, and averages over filled rows are per epoch.
 
 For 3.1, carry-forward partitions include robot, session, recording, source and continuity segment. A single known source/reference clock supports local interpretation; grouping files into a recording alone never proves shared clocks. Other sources remain separate until 3.3 establishes cross-recording evidence. A clock regression in decoder sequence or a known reset ends the segment before the regressing/reset observation; begin with no carried values. Do not sort away a reset to make the clock appear monotonic. If continuity cannot be established, expose that fact and raw observations without claiming a synchronized analytical stream.
 
@@ -20,7 +22,7 @@ Preserve source timestamps. A known reference segment uses offset zero relative 
 
 ## Value origin and staleness
 
-Every populated analytical field is traceable to its contributing source, field binding, source sequence and observation time, even when carried. Distinguish an observation at this event from a carried value. Before the first value in a segment, the field and its origin are absent. Sparse missing samples do not erase the last value; nested payload nulls remain payload data. Preserve exact integers, arrays and opaque values under the existing result encodings.
+Every filled value has `<name>_origin_time_us`, the source time of the observation that supplied it, on the row's own source and segment. A repeated identical value moves it forward. The contributing field and sequence come from the documented provenance query on `observations`; the contributing source is the row's own. Distinguish an observation at this row from a carried value by comparing the origin time with the row's time. Before the first value in a segment, the field and its origin are absent. Sparse missing samples do not erase the last value; nested payload nulls remain payload data. Preserve exact integers, arrays and opaque values under the existing result encodings.
 
 Expose observation time so SQL can compute age in microseconds within the same established clock domain. If an age is exposed directly, it must agree with that calculation; unknown/noncomparable clocks yield unknown age. Do not turn age into a default expiration or measured quality assertion. Users can apply explicit age predicates in SQL. Apply time-range filtering to the resulting analytical rows: the first returned row may depend on an earlier observation outside the filter. Optimization must retain those predecessors within the same continuity partition.
 
@@ -45,6 +47,8 @@ The 2026-11-13 follow-up emphasizes reuse of SQL and DuckLake mechanics. This gu
 
 The builder creates executable fixtures and an independent expected-row manifest from this specification before implementing views. These are constructed semantic fixtures, not claims of real-capture alignment accuracy. Use the existing small WPILog writer and normal import path into a disposable library. Each source below belongs to its own practice session on robot A. Declare integer fields x/y; sequence below describes data-observation order.
 
+Story 3.17 replaces the expected rows below with seven epochs, shown in story 3.17's criterion 2 and `tests/fixtures/interpretation-expected.json`: both values at A time 10 form one row where x is 42, and each filled value reports its origin time instead of its sequence. The observed values are unchanged.
+
 | Source / session | Sequence | Source time (us) | Observed | Expected analytical x, y | Origin sequence x, y |
 | --- | --- | --- | --- | --- | --- |
 | A / S1 | 0 | 10 | x=9007199254740993 | 9007199254740993, absent | 0, absent |
@@ -56,9 +60,9 @@ The builder creates executable fixtures and an independent expected-row manifest
 | B / S2 | 0 | 10 | y=11 | absent, 11 | absent, 0 |
 | B / S2 | 1 | 12 | x=6 | 6, 11 | 1, 0 |
 
-Name the fixtures `interpretation-session-a.wpilog` and `interpretation-session-b.wpilog`. Assert eight raw and eight analytical observations; exact integer strings survive both adapters. At A sequence 2/3, x has age 5/10 us and origin time 10. A filter selecting time 20 in the first segment still returns x=42. Segment identity distinguishes the later 2/3-us events; S2 starts without S1's x.
+Name the fixtures `interpretation-session-a.wpilog` and `interpretation-session-b.wpilog`. Assert eight raw observations and seven epochs; exact integer strings survive both adapters. At A sequence 2/3, x has age 5/10 us and origin time 10. A filter selecting time 20 in the first segment still returns x=42. Segment identity distinguishes the later 2/3-us events; S2 starts without S1's x.
 
-Add `interpretation-other-robot.wpilog` with a same-named incompatible field to prove isolation and no implicit type coercion. Add a distinct source attached to S1 with unknown alignment to prove no cross-source carry-forward or invented session offset. Include a repeated identical update and missing-field case in a separate tiny variant; preserve their exact raw multiplicity. Assert invalid/mutating SQL, zero rows, cancellation and explicit truncation via existing focused harnesses.
+Add `interpretation-other-robot.wpilog` with a same-named incompatible field to prove isolation and no implicit type coercion. Add a distinct source attached to S1 with unknown alignment to prove no cross-source carry-forward or invented session offset. Cross-source values come only from the documented query in `skills/hawk-scope/query-contract.md`, which takes the latest strictly earlier value inside the aligned overlap and gives null for unknown alignment or an equal-time tie. Include a repeated identical update and missing-field case in a separate tiny variant; preserve their exact raw multiplicity. Assert invalid/mutating SQL, zero rows, cancellation and explicit truncation via existing focused harnesses.
 
 Reuse the public `tests/fixtures/synthetic-two-double.hoot` through normal import as a bounded Hoot raw/unknown-alignment check. Real recording evidence is the accepted 2.11 small Q48 Hoot oracle; it does not prove alignment. No large private-log scan or repetition of the unpassed private Q48 WPILog timing check is required for 3.1.
 

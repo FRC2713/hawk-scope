@@ -26,6 +26,12 @@ struct Table {
     rows: i64,
     file: FileEntry,
 }
+/// History recovery, SQL contract and SQL generator versions.
+const PUBLIC_VERSIONS: (u32, u32, u32) = (
+    1,
+    publication::CONTRACT_VERSION as u32,
+    publication::GENERATOR_VERSION as u32,
+);
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -169,10 +175,10 @@ fn identity(conn: &duckdb::Connection) -> Result<(String, i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if result.1 != 12 {
+    if result.1 != storage::SCHEMA_VERSION {
         return Err(Error::new(
             "incompatible_backup",
-            "Only library schema 12 is supported",
+            "This archive uses an unsupported library format",
         ));
     }
     Ok(result)
@@ -497,7 +503,7 @@ impl Library {
         let mut manifest = Manifest {
             format_version: FORMAT,
             schema_version,
-            public_versions: (1, 2, 2),
+            public_versions: PUBLIC_VERSIONS,
             runtime: runtime(&conn)?,
             library_id,
             modified_sequence,
@@ -668,8 +674,8 @@ fn restore_inner(
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(invalid)?;
     let supported = manifest.format_version == FORMAT
-        && manifest.schema_version == 12
-        && manifest.public_versions == (1, 2, 2);
+        && manifest.schema_version == storage::SCHEMA_VERSION
+        && manifest.public_versions == PUBLIC_VERSIONS;
     if !supported {
         return Err(Error::new(
             "incompatible_backup",
@@ -811,7 +817,7 @@ fn restore_inner(
         }
         validate_telemetry(&conn, c)?;
         // Derived fingerprints and manifests are never proof of restored definitions.
-        let bad: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM 2 OR generator_version IS DISTINCT FROM 2", [], |r| r.get(0))?;
+        let bad: i64 = conn.query_row("SELECT count(*) FROM catalog.raw_publications WHERE contract_version IS DISTINCT FROM ? OR generator_version IS DISTINCT FROM ?", [publication::CONTRACT_VERSION, publication::GENERATOR_VERSION], |r| r.get(0))?;
         if bad != 0 {
             return Err(invalid("Unsupported archived publication version"));
         }
@@ -903,7 +909,7 @@ mod tests {
     #[test]
     fn manifest_requires_current_version_and_recovery_fields() {
         let current = serde_json::json!({
-            "format_version": 6, "schema_version": 12, "public_versions": [1, 2, 2],
+            "format_version": 6, "schema_version": storage::SCHEMA_VERSION, "public_versions": PUBLIC_VERSIONS,
             "runtime": "fixture", "library_id": "fixture", "modified_sequence": 0,
             "tables": [], "originals": [], "history_recovery": []
         });

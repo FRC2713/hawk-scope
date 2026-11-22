@@ -15,6 +15,10 @@ pub struct Fixture {
     pub session: String,
     pub sources: Vec<String>,
     pub recordings: Vec<String>,
+    /// Source keys, in source order.
+    pub keys: Vec<String>,
+    /// The robot's `signals` view, qualified with `lake.`.
+    pub relation: String,
     pub x: Vec<String>,
     pub y: Vec<String>,
     pub signal: Signal,
@@ -81,11 +85,25 @@ impl Fixture {
             ],
         );
         let recordings = sources.iter().map(|s| Self::recording(lib, s)).collect();
+        let keys = sources.iter().map(|s| base::source_key(lib, s)).collect();
+        let name = lib
+            .query(
+                &format!("SELECT preferred FROM catalog.name_bindings WHERE kind='robot' AND entity_id='{robot}'"),
+                Default::default(),
+                &base::control(),
+            )
+            .unwrap()
+            .rows[0][0]
+            .as_str()
+            .unwrap()
+            .replace('"', "\"\"");
         Self {
             robot: robot.into(),
             session,
             sources,
             recordings,
+            keys,
+            relation: format!("lake.signals.\"{name}\""),
             x,
             y,
             signal,
@@ -106,70 +124,34 @@ impl Fixture {
     }
     pub fn sql(&self) -> String {
         format!(
-            "SELECT _hs_robot_id,_hs_session_id,_hs_recording_id,_hs_source_id,_hs_source_sequence,_hs_source_time_us,_hs_session_time_us,_hs_alignment_method,_hs_uncertainty_us,speed,speed_origin_field_id,speed_origin_source_id,speed_origin_sequence,speed_origin_time_us,speed_origin_session_time_us FROM lake.analytical.robot_{} ORDER BY _hs_source_time_us,_hs_source_sequence",
-            self.robot
+            "SELECT source_key,source_time_us,session_time_us,speed,speed_origin_time_us FROM {} ORDER BY source_time_us,source_key",
+            self.relation
         )
     }
+    /// Independent literals per source: time, aligned time, filled value and its origin time.
     pub fn expected(&self, changed: bool) -> Vec<Vec<Value>> {
-        let mut result = Vec::new();
-        // Per-source literals: raw time, value, aligned time and origin.
         let rows = if changed {
             vec![
-                json!([
-                    ["0", "10", "10", "source_reference", null, null, null, null],
-                    ["1", "20", "20", "source_reference", "2", "1", "20", "20"]
-                ]),
-                json!([
-                    ["0", "110", "10", "manual_offset", null, null, null, null],
-                    ["1", "120", "20", "manual_offset", "4", "1", "120", "20"]
-                ]),
-                json!([
-                    ["0", "210", null, null, null, null, null, null],
-                    ["1", "220", null, null, "10", "1", "220", null]
-                ]),
+                json!([["10", "10", null, null], ["20", "20", "2", "20"]]),
+                json!([["110", "10", null, null], ["120", "20", "4", "120"]]),
+                json!([["210", null, null, null], ["220", null, "10", "220"]]),
             ]
         } else {
             vec![
-                json!([
-                    ["0", "10", "10", "source_reference", "1", "0", "10", "10"],
-                    ["1", "20", "20", "source_reference", "1", "0", "10", "10"]
-                ]),
-                json!([
-                    ["0", "110", null, null, "3", "0", "110", null],
-                    ["1", "120", null, null, "3", "0", "110", null]
-                ]),
+                json!([["10", "10", "1", "10"], ["20", "20", "1", "10"]]),
+                json!([["110", null, "3", "110"], ["120", null, "3", "110"]]),
             ]
         };
+        let mut result = Vec::new();
         for (i, rows) in rows.iter().enumerate() {
             for row in rows.as_array().unwrap() {
-                let present = !row[4].is_null();
-                result.push(vec![
-                    json!(self.robot),
-                    json!(self.session),
-                    json!(self.recordings[i]),
-                    json!(self.sources[i]),
-                    row[0].clone(),
-                    row[1].clone(),
-                    row[2].clone(),
-                    row[3].clone(),
-                    Value::Null,
-                    row[4].clone(),
-                    if present {
-                        json!(if changed { &self.y[i] } else { &self.x[i] })
-                    } else {
-                        Value::Null
-                    },
-                    if present {
-                        json!(self.sources[i])
-                    } else {
-                        Value::Null
-                    },
-                    row[5].clone(),
-                    row[6].clone(),
-                    row[7].clone(),
-                ]);
+                let mut row = row.as_array().unwrap().clone();
+                row.insert(0, json!(self.keys[i]));
+                result.push(row);
             }
         }
+        // Every source time here is distinct, so time alone orders the rows.
+        result.sort_by_key(|row| row[1].as_str().unwrap().parse::<i64>().unwrap());
         result
     }
     pub fn request(&self) -> CandidateRequest {
@@ -197,6 +179,7 @@ impl Fixture {
     }
     pub fn finish_publication(&mut self, lib: &Library, source: String) {
         self.recordings.push(Self::recording(lib, &source));
+        self.keys.push(base::source_key(lib, &source));
         self.x.push(base::declaration(lib, &source, "x"));
         self.y.push(base::declaration(lib, &source, "y"));
         self.sources.push(source);

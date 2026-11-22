@@ -33,12 +33,12 @@ fn compatible(conn: &duckdb::Connection, state: &Source) -> Result<bool> {
         r.get(0)
     })?;
     let hoot = state.decoder == HOOT_DECODER;
-    if schema != 12
+    if schema != super::storage::SCHEMA_VERSION
         || !(hoot && state.format == 19 || state.decoder == DECODER && state.format == 256)
     {
         return Err(Error::new(
             "incompatible_source",
-            "Regeneration requires catalog schema 12 and the current decoder with WPILog 1.0 or Hoot compliancy 19",
+            "Regeneration requires the current library format and decoder with WPILog 1.0 or Hoot compliancy 19",
         ));
     }
     if state.robot.len() != 32 || !state.robot.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -431,7 +431,7 @@ mod tests {
                 .code,
                 "indeterminate"
             );
-            conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=2")
+            conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=3")
                 .unwrap();
         }
         assert_eq!(
@@ -443,7 +443,7 @@ mod tests {
         for (change, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=99".to_string(),
-                "UPDATE catalog.library SET schema_version=12".to_string(),
+                "UPDATE catalog.library SET schema_version=13".to_string(),
             ),
             (
                 "UPDATE catalog.sources SET decoder='unsupported'".to_string(),

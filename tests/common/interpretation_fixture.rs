@@ -100,16 +100,29 @@ pub fn declaration(
         .unwrap()
         .to_owned()
 }
+/// Epochs of both fixture sessions in `signals`, filled forward, in the order of criterion 2's manifest.
 pub fn comparison(
     library: &super::interpretation_core::Library,
     robot: &str,
     sources: &[String],
 ) -> String {
-    let branches = sources.iter().enumerate().map(|(i, source)| {
-        let x=field(library,source,"x"); let y=field(library,source,"y");
-        format!("SELECT 'S{}' AS session,_hs_source_sequence AS sequence,_hs_source_time_us AS time,_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,{x} AS x,{y} AS y,{x}_origin_sequence AS x_origin_sequence,{x}_origin_time_us AS x_origin_time,{y}_origin_sequence AS y_origin_sequence,{y}_origin_time_us AS y_origin_time FROM lake.analytical.robot_{robot} WHERE _hs_source_id='{source}'",i+1)
-    }).collect::<Vec<_>>();
-    format!("{} ORDER BY session,sequence", branches.join(" UNION ALL "))
+    let robot = robot_name(library, robot);
+    // Label each source's session S1, S2, ... by its position, whatever its name.
+    let labels = sources
+        .iter()
+        .enumerate()
+        .map(|(i, source)| format!(" WHEN '{}' THEN 'S{}'", source_key(library, source), i + 1))
+        .collect::<String>();
+    format!(
+        "SELECT * FROM (SELECT CASE source_key{labels} END AS session,segment_id,source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM signals.\"{}\") WHERE session IS NOT NULL ORDER BY session,segment_id,source_time_us",
+        robot.replace('"', "\"\"")
+    )
+}
+pub fn robot_name(library: &super::interpretation_core::Library, robot: &str) -> String {
+    library.query(&format!("SELECT preferred FROM catalog.name_bindings WHERE kind='robot' AND entity_id='{robot}'"), Default::default(), &control()).unwrap().rows[0][0].as_str().unwrap().to_owned()
+}
+pub fn source_key(library: &super::interpretation_core::Library, source: &str) -> String {
+    library.query(&format!("SELECT stable_key FROM catalog.name_bindings WHERE kind='source' AND entity_id='{source}'"), Default::default(), &control()).unwrap().rows[0][0].as_str().unwrap().to_owned()
 }
 pub fn expected() -> Vec<Vec<serde_json::Value>> {
     serde_json::from_str::<serde_json::Value>(include_str!(
@@ -144,4 +157,21 @@ pub fn raw_expected() -> Vec<Vec<serde_json::Value>> {
         .iter()
         .map(|r| r.as_array().unwrap().clone())
         .collect()
+}
+
+/// The agent guide's cross-source query, filled in. Tests run the documented text itself.
+pub fn cross_source_sql(robot: &str, session: &str, target: &str, signal: &str) -> String {
+    let guide = include_str!("../../skills/hawk-scope/query-contract.md").replace("\r\n", "\n");
+    let start = guide
+        .find("<!-- cross-source query: tests run this text -->")
+        .unwrap();
+    let block = &guide[start..];
+    let block = &block[block.find("```sql\n").unwrap() + 7..];
+    let sql = &block[..block.find("```").unwrap()];
+    let identifier = |name: &str| name.replace('"', "\"\"");
+    let literal = |value: &str| value.replace('\'', "''");
+    sql.replace("{robot}", &identifier(robot))
+        .replace("{signal}", &identifier(signal))
+        .replace("{session}", &literal(session))
+        .replace("{target}", &literal(target))
 }

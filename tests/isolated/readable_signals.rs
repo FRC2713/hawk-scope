@@ -60,14 +60,14 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .unwrap();
     let held = library.snapshot(&fixture::control()).unwrap();
     let lazy = library.snapshot(&fixture::control()).unwrap();
-    let sql = "SELECT source_sequence,source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_sequence\",y_origin_sequence FROM signals.\"Competition Robot\" WHERE session_key='Qualification test' ORDER BY source_sequence";
+    let sql = "SELECT segment_id,source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_time_us\",y_origin_time_us FROM signals.\"Competition Robot\" WHERE session_key='Qualification test' ORDER BY segment_id,source_time_us";
     let actual = held
         .execute(sql, Limits::default(), &fixture::control())
         .unwrap();
     assert_eq!(json!(actual.rows), expected["rows"]);
     let durable_before = held
         .execute(
-            &format!("SELECT * FROM analytical.robot_{robot} ORDER BY _hs_source_sequence"),
+            "SELECT * FROM signals.\"Competition Robot\"",
             Limits::default(),
             &fixture::control(),
         )
@@ -90,79 +90,39 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
             .map(|v| v.as_str().unwrap().to_owned())
             .collect::<Vec<_>>()
     );
-    let suffixes = [
-        "",
-        "_origin_field_id",
-        "_origin_source_id",
-        "_origin_sequence",
-        "_origin_time_us",
-        "_origin_session_time_us",
-    ];
+    let suffixes = ["", "_origin_time_us"];
+    let select = |names: &[&String]| {
+        let columns = names
+            .iter()
+            .flat_map(|name| suffixes.iter().map(move |s| q(&format!("{name}{s}"))))
+            .collect::<Vec<_>>()
+            .join(",");
+        held.execute(
+            &format!("SELECT {columns} FROM lake.signals.\"Competition Robot\" ORDER BY segment_id,source_time_us"),
+            Limits::default(),
+            &fixture::control(),
+        )
+        .unwrap()
+    };
+    let x_values = select(&[&"x".to_owned()]);
     for binding in &discovery.analytical {
-        for name in std::iter::once(&binding.column).chain(binding.aliases.iter()) {
-            let public = suffixes
-                .iter()
-                .map(|s| q(&format!("{name}{s}")))
-                .collect::<Vec<_>>()
-                .join(",");
-            let source_column = if let Some(signal) = &binding.signal_id {
-                held.execute(
-                    &format!("SELECT name FROM catalog.signals WHERE id='{signal}'"),
-                    Limits::default(),
-                    &fixture::control(),
-                )
-                .unwrap()
-                .rows[0][0]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            } else {
-                held.execute(
-                    &format!(
-                        "SELECT column_name FROM catalog.fields WHERE id='{}'",
-                        binding.field_ids[0]
-                    ),
-                    Limits::default(),
-                    &fixture::control(),
-                )
-                .unwrap()
-                .rows[0][0]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            };
-            let durable = suffixes
-                .iter()
-                .map(|s| q(&format!("{}{s}", source_column)))
-                .collect::<Vec<_>>()
-                .join(",");
-            let a = held
-                .execute(
-                    &format!(
-                        "SELECT {public} FROM {} ORDER BY source_sequence",
-                        binding.relation
-                    ),
-                    Limits::default(),
-                    &fixture::control(),
-                )
-                .unwrap();
-            let b = held
-                .execute(
-                    &format!(
-                        "SELECT {durable} FROM {} ORDER BY _hs_source_sequence",
-                        format!("lake.analytical.robot_{}", binding.robot_id)
-                    ),
-                    Limits::default(),
-                    &fixture::control(),
-                )
-                .unwrap();
-            assert_eq!(a.rows, b.rows);
+        // Every name of a binding, and a mapping of x alone, returns x's values and types.
+        let primary = select(&[&binding.column]);
+        if binding.signal_id.is_some() {
+            assert_eq!(primary.rows, x_values.rows);
+        }
+        assert_eq!(primary.columns[0].logical_type, binding.logical_type);
+        for name in &binding.aliases {
+            let alias = select(&[name]);
+            assert_eq!(alias.rows, primary.rows);
             assert_eq!(
-                a.columns
+                alias
+                    .columns
                     .iter()
                     .map(|c| &c.logical_type)
                     .collect::<Vec<_>>(),
-                b.columns
+                primary
+                    .columns
                     .iter()
                     .map(|c| &c.logical_type)
                     .collect::<Vec<_>>()
@@ -250,7 +210,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .unwrap();
     assert_eq!(
         held.execute(
-            &format!("SELECT * FROM analytical.robot_{robot} ORDER BY _hs_source_sequence"),
+            "SELECT * FROM signals.\"Competition Robot\"",
             Limits::default(),
             &fixture::control()
         )
@@ -318,6 +278,6 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
             )
             .unwrap()
             .rows,
-        vec![vec![json!("6")]]
+        vec![vec![json!("5")]]
     );
 }

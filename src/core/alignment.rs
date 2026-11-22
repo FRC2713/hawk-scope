@@ -1,6 +1,6 @@
 //! Conservative, integer-only constant-offset interpretation of explicit clock evidence.
 use super::*;
-use duckdb::{Connection, params};
+use duckdb::{Connection, OptionalExt, params};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +10,9 @@ struct Segment {
     id: i64,
     start: i64,
     end: i64,
+    // Inclusive source sequence bounds. The views assign rows to segments by them.
+    first_sequence: i64,
+    last_sequence: i64,
     anchors: Vec<(i64, i64, i64)>, // sequence, source time, epoch minus source
     edges: Vec<(i64, bool)>,
     state: BTreeMap<String, bool>,
@@ -109,11 +112,14 @@ fn segments(conn: &Connection, robot: &str, session: &str, c: &Control) -> Resul
                 id,
                 start: time,
                 end: time,
+                first_sequence: sequence,
+                last_sequence: sequence,
                 ..Default::default()
             });
         }
         let segment = output.last_mut().unwrap();
         segment.end = time;
+        segment.last_sequence = sequence;
         let field: String = row.get(3)?;
         let name: String = row.get(4)?;
         let kind: String = row.get(5)?;
@@ -198,11 +204,39 @@ pub(crate) fn recompute(conn: &Connection, session: &str, c: &Control) -> Result
         "DELETE FROM catalog.source_segments WHERE source_id IN (SELECT s.id FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id WHERE r.session_id=?)",
         [session],
     )?;
+    // Keys never change, so the views can filter segments by them before reading telemetry.
+    let session_key: String = conn
+        .query_row(
+            "SELECT stable_key FROM catalog.name_bindings WHERE kind='session' AND entity_id=? AND scope=?",
+            params![session, robot],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| Error::new("invalid_catalog", "A session has no published name"))?;
+    let source_keys: BTreeMap<String, String> = conn
+        .prepare("SELECT entity_id,stable_key FROM catalog.name_bindings WHERE kind='source' AND scope=?")?
+        .query_map([session], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut bounds = conn.appender_to_catalog_and_db("source_segments", "lake", "catalog")?;
     for segment in &all {
-        conn.execute(
-            "INSERT INTO catalog.source_segments VALUES (?,?,?,?)",
-            params![segment.source, segment.id, segment.start, segment.end],
-        )?;
+        c.check()?;
+        let source_key = source_keys
+            .get(&segment.source)
+            .ok_or_else(|| Error::new("invalid_catalog", "A source has no published name"))?;
+        bounds.append_row(params![
+            segment.source,
+            segment.id,
+            segment.start,
+            segment.end,
+            segment.first_sequence,
+            segment.last_sequence,
+            session_key,
+            source_key
+        ])?;
+    }
+    bounds.flush()?;
+    drop(bounds);
+    for segment in &all {
         let mut offset = None;
         let mut method = None;
         let mut residual = None;
@@ -333,10 +367,16 @@ pub(crate) fn validate(conn: &Connection) -> Result<()> {
          (SELECT count(*) FROM catalog.source_segments g WHERE
             g.source_id IS NULL OR g.segment_id IS NULL OR g.segment_id<0
             OR g.start_time_us IS NULL OR g.end_time_us IS NULL OR g.start_time_us>g.end_time_us
-            OR NOT EXISTS (SELECT 1 FROM catalog.sources s WHERE s.id=g.source_id)
+            OR g.first_sequence IS NULL OR g.last_sequence IS NULL OR g.first_sequence>g.last_sequence
+            OR NOT EXISTS (SELECT 1 FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id
+                JOIN catalog.name_bindings sb ON sb.kind='session' AND sb.entity_id=r.session_id AND sb.scope=s.robot_id
+                JOIN catalog.name_bindings src ON src.kind='source' AND src.entity_id=s.id AND src.scope=r.session_id
+                WHERE s.id=g.source_id AND sb.stable_key IS NOT DISTINCT FROM g.session_key AND src.stable_key IS NOT DISTINCT FROM g.source_key)
             OR NOT EXISTS (SELECT 1 FROM catalog.alignments a WHERE a.source_id=g.source_id AND a.segment_id=g.segment_id)) +
          (SELECT count(*) FROM (SELECT source_id,segment_id FROM catalog.source_segments GROUP BY source_id,segment_id HAVING count(*)<>1)) +
          (SELECT count(*) FROM (SELECT source_id FROM catalog.source_segments GROUP BY source_id HAVING min(segment_id)<>0 OR max(segment_id)<>count(*)-1)) +
+         (SELECT count(*) FROM catalog.source_segments a JOIN catalog.source_segments b ON b.source_id=a.source_id AND b.segment_id=a.segment_id+1
+            WHERE b.first_sequence<=a.last_sequence) +
          (SELECT count(*) FROM catalog.sources s WHERE s.observations>0
             AND ((s.decoder=? AND s.format_version=256) OR (s.decoder=? AND s.format_version=19))
             AND NOT EXISTS (SELECT 1 FROM catalog.source_segments g WHERE g.source_id=s.id)) +
@@ -414,6 +454,10 @@ mod tests {
             "UPDATE catalog.source_segments SET source_id='missing'",
             "UPDATE catalog.source_segments SET segment_id=99",
             "UPDATE catalog.source_segments SET start_time_us=NULL",
+            "UPDATE catalog.source_segments SET first_sequence=NULL",
+            "UPDATE catalog.source_segments SET first_sequence=last_sequence+1",
+            "UPDATE catalog.source_segments SET session_key='other'",
+            "UPDATE catalog.source_segments SET source_key=NULL",
             "UPDATE catalog.alignments SET offset_us=1",
             "UPDATE catalog.alignments SET uncertainty_us=0",
             "INSERT INTO catalog.alignments SELECT * FROM catalog.alignments",

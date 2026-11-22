@@ -15,7 +15,7 @@ Use the response's executable examples for these four tasks:
 | --- | --- |
 | Inspect one field's non-null raw samples | `fields[].raw_example` |
 | Inspect the full raw observation history, including nulls | `fields[].full_history_example` |
-| Select one session's analytical samples | `analytical[].session_example` |
+| Select one session's filled samples of one signal | `analytical[].session_example` |
 | Compare two sessions | `analytical[].comparison_example` |
 | Query across a field rename | mapped `analytical[].rename_example` |
 
@@ -24,23 +24,83 @@ raw-history example as the entire source history.
 
 Inspect the keys in each example before execution: examples choose published
 sessions, not necessarily the sessions the user requested. Select exact keys from
-discovery when adapting scope. Comparisons use sample-row averages for numeric
-values, not time-weighted means; nonnumeric examples count non-null samples.
-Only an explicit mapping establishes equivalence across field names.
+discovery when adapting scope. Comparisons average over epochs for numeric values,
+not over recorded values and not time-weighted; nonnumeric examples count non-null
+epochs. Only an explicit mapping establishes equivalence across field names.
 
-Ordinary SQL uses `observations.<published relation>` or `signals.<published relation>`
-and explicit readable columns, `session_key` and (for exact raw fields) `source_key`.
-Preserve the emitted projection, order and LIMIT. Quote identifiers by doubling
-embedded double quotes and literals by doubling apostrophes. Never use IDs,
-`robot_<hex>`, `f_<id>`, catalog joins or `SELECT *` as ordinary templates.
+Ordinary SQL uses `observations.<published relation>`, `epochs.<published relation>`
+or `signals.<published relation>` and explicit readable columns, `session_key` and
+(for exact raw fields) `source_key`. Preserve the emitted projection, order and
+LIMIT. Quote identifiers by doubling embedded double quotes and literals by
+doubling apostrophes. Never use IDs, `robot_<hex>`, `f_<id>`, catalog joins or
+`SELECT *` as ordinary templates.
+
+| Relation | One row per | Values |
+| --- | --- | --- |
+| `observations` | recorded value | sparse; null where another field was logged |
+| `epochs` | session, source, clock segment and source timestamp | the last value logged at that time; null where not logged |
+| `signals` | the same rows as `epochs` | each signal filled forward within its session, source and segment, with `<name>_origin_time_us` |
 
 Raw metadata includes `robot_key`, `robot_name`, `session_key`, `session_name`,
-`source_key`, `source_time_us` and `source_sequence`. Analytical metadata also
-includes `session_time_us`. Raw values are sparse observations; analytical values
-may carry. For per-value attribution use the exact `origin_columns` from discovery.
-Advanced continuity/alignment details remain in the discovered durable analytical
-relation; `schema` supplies its exact names. Join raw and analytical rows on the
-robot/session/source/sequence identity, never timestamp alone.
+`source_key`, `source_time_us` and `source_sequence`. `epochs` and `signals` have
+`segment_id` and `session_time_us` instead of `source_sequence`. A clock reset
+starts a new segment, and values never carry across one. `session_time_us` is null
+when the source's alignment is unknown.
+
+Name only the signals you need. Each named signal adds work, so `SELECT *` or a long
+column list can exhaust memory even with `LIMIT`. Averages over `signals` are per
+epoch: one loop counts once however many values it logged, and it is not weighted
+by time. Sample at a fixed interval in the query, for example by joining a
+generated time grid to `signals` with `ASOF JOIN`; changing the interval needs no
+republishing.
+
+`signals` fills values only from the same source. To use a value from another
+source in the same session, run the cross-source query below with the robot's
+published relation, the session and target source keys, and one signal. It takes
+the latest value logged strictly earlier in session time by another aligned source,
+only inside the overlap of the two clock segments. Unknown alignment gives null, and
+values from two sources at the same session time are a tie and give null.
+
+<!-- cross-source query: tests run this text -->
+```sql
+WITH target_segments AS (
+  SELECT segment_id, min(session_time_us) AS lo, max(session_time_us) AS hi
+  FROM epochs."{robot}"
+  WHERE session_key = '{session}' AND source_key = '{target}' AND session_time_us IS NOT NULL
+  GROUP BY segment_id
+), origin_segments AS (
+  SELECT source_key, segment_id, min(session_time_us) AS lo, max(session_time_us) AS hi
+  FROM epochs."{robot}"
+  WHERE session_key = '{session}' AND source_key <> '{target}' AND session_time_us IS NOT NULL
+  GROUP BY source_key, segment_id
+), pairs AS (
+  SELECT t.segment_id AS target_segment, o.source_key, o.segment_id,
+         greatest(t.lo, o.lo) AS lo, least(t.hi, o.hi) AS hi
+  FROM target_segments t JOIN origin_segments o ON o.lo <= t.hi AND o.hi >= t.lo
+), candidates AS (
+  SELECT v.target_segment, e.session_time_us, max(v.hi) AS overlap_end,
+         CASE WHEN count(*) = 1 THEN any_value(e."{signal}") END AS value
+  FROM pairs v JOIN epochs."{robot}" e
+    ON e.session_key = '{session}' AND e.source_key = v.source_key
+   AND e.segment_id = v.segment_id AND e.session_time_us BETWEEN v.lo AND v.hi
+  WHERE e."{signal}" IS NOT NULL
+  GROUP BY v.target_segment, e.session_time_us
+)
+SELECT t.segment_id, t.source_time_us, t.session_time_us,
+       CASE WHEN t.session_time_us <= c.overlap_end THEN c.value END AS value,
+       CASE WHEN t.session_time_us <= c.overlap_end AND c.value IS NOT NULL
+            THEN c.session_time_us END AS origin_session_time_us
+FROM epochs."{robot}" t
+ASOF LEFT JOIN candidates c
+  ON t.segment_id = c.target_segment AND t.session_time_us > c.session_time_us
+WHERE t.session_key = '{session}' AND t.source_key = '{target}'
+ORDER BY t.segment_id, t.source_time_us
+```
+
+For the source, field and sequence behind a filled value, query `observations` for
+the same session and source at `<name>_origin_time_us`; the last row by
+`source_sequence` at that time supplied it. Join raw and filled rows on
+robot/session/source keys and source time, within one segment.
 
 On an unknown relation or column error refresh `names discover` and inspect the
 exact candidate again. Do not silently substitute a different field, broaden the
@@ -63,15 +123,14 @@ and then call the result the entire history. If the question explicitly asks for
 non-null samples, disclose that filter and describe only that subset. Successful
 query completion means complete for its SQL, not complete for a broader question.
 
-Analytical values can be carried. Include the
-actual origin field/source/sequence/source time/session time from discovered origin
-columns, not the current event's identity as an invented origin. Local carry is
-bounded by robot/session/recording/source/continuity segment. Keep equal-time
-observations in source sequence order. A reset starts a new segment. Time filtering
-does not erase predecessor origins. Explain carried age only between comparable
-clocks: source time minus origin source time in the same source segment, or known
-session times. Different sessions are separate timelines. Unknown uncertainty,
-alignment or units stay unknown; zero offset is not measured timing accuracy.
+Filled values can be carried. Report `<name>_origin_time_us` with each filled
+value, not the current row's time as an invented origin. Carry never crosses a
+session, source or clock segment. Time filtering does not erase carried values.
+Explain age only within one segment: `source_time_us` minus the origin time. The
+origin's session time is that time plus the segment's offset, or unknown when
+alignment is unknown. Different sessions are separate timelines. Unknown
+uncertainty, alignment or units stay unknown; zero offset is not measured timing
+accuracy.
 
 Every query's SQL, command, raw stdout/stderr, exit status, limits and envelope live
 in its own evidence file. Retain `run_id` and `snapshot_id` with that query and its
@@ -97,9 +156,8 @@ does not establish interactive OS cancellation or installed-agent behavior.
 For portable HTML, follow [report-contract.md](report-contract.md). Retain each
 complete query helper envelope and all contributing robot/session/recording/source
 names and identities, field identities, source sequence/time, continuity segment,
-placement and unknown uncertainty. Select actual value-origin field/source/sequence/
-time columns alongside interpreted values. Raw relations do not contain those
-analytical origin columns. Aggregate results need explicit contributing context;
+placement and unknown uncertainty. Select each filled value's `<name>_origin_time_us`
+alongside it. Raw relations do not contain origin columns. Aggregate results need explicit contributing context;
 never recover missing attribution from a later query snapshot. Separate executions
 remain separate datasets. Rendering retained evidence never reruns SQL.
 

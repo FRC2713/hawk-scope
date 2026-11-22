@@ -29,15 +29,16 @@ Discovery and the supplied SQL run inside one BEGIN/COMMIT transaction. The JSON
 includes durable `discovery.identities`, `columns`, `sessions`, `sources`,
 `signal_fields` and `contract`; use their exact names and keys, never derive names
 from labels. Multiple candidates require explicit selection. Query fully qualified
-`analysis.observations.<published name>` or `analysis.signals.<published name>`;
+`analysis.observations.<published name>`, `analysis.epochs.<published name>` or
+`analysis.signals.<published name>`;
 the script also uses `USE analysis`, so the app's schema-qualified examples work.
 Quote identifiers and literals correctly. See query-contract.md for the same raw,
 session, comparison and mapped rename tasks, sparse nulls, carried values, origins
-and sample-row aggregate semantics. Native discovery supplies bindings, not the
+and per-epoch averages. Native discovery supplies bindings, not the
 app's example JSON; adapt only the exact published identifiers and scope keys.
 
 For a manual client, use an alias that differs from raw, telemetry, catalog,
-analytical, observations, signals and discovery; those schema/catalog collisions
+epochs, observations, signals and discovery; those schema/catalog collisions
 are unsupported by the pinned runtime. No Hawk Scope views, macros or UDFs need to
 be registered. Native system catalogs enumerate the durable definitions.
 
