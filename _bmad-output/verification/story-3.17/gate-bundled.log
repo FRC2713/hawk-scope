@@ -1,0 +1,43 @@
+GATE ok   one transaction published epochs view, filled view and macro
+GATE ok   one transaction published epochs view, filled view and macro
+GATE ok   engine: v2.0.0
+GATE ok   extensions: ducklake 417a9117f5, sqlite_scanner e223dc0149
+GATE ok   view two, no USE, expect 5000: 5000
+GATE FAIL macro two, no USE, expect 5000: Catalog Error: Table with name "epochs.148" does not exist because schema "epochs" does not exist. |  | LINE 1: SELECT CAST(min("/Drive/Speed") AS VARCHAR) FROM two.gate.fill(['/Drive/Speed']) |                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ :: SELECT CAST(min("/Drive/Speed") AS VARCHAR) FROM two.gate.fill(['/Drive/Speed'])
+GATE ok   view two, USE one, expect 5000: 5000
+GATE ok   macro two, USE one, expect 5000: 1
+GATE plan view 1 of 10: arg_max=1 last_value=1
+GATE plan view 1 of 10 + origin: arg_max=1 last_value=2
+GATE plan view count: arg_max=0 last_value=0
+GATE ok   name /Drive/Speed: 1
+GATE ok   name /SystemStats/BatteryVoltage: 2
+GATE ok   name Odd "Name": 3
+GATE ok   name It's here: 4
+GATE ok   name Mixed Case: 5
+GATE ok   name wanted: 6
+GATE ok   name s6: 7
+GATE ok   name s7: 8
+GATE ok   name s8: 9
+GATE ok   name s9: 10
+GATE ok   locked view: 1
+GATE ok   locked macro: 1
+GATE ok   app view: [[String("1")]]
+GATE FAIL app macro: read_only_violation Function gate.fill is outside the supported analytical capabilities :: SELECT min("/Drive/Speed") FROM gate.fill(['/Drive/Speed'])
+GATE FAIL checker list argument: read_only_violation Function signals.148 is outside the supported analytical capabilities :: SELECT * FROM signals."148"(['a','b'])
+GATE FAIL engine parser list argument: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT * FROM signals."148"([''a'',''b''])')->>'error' AS VARCHAR)
+GATE FAIL checker IGNORE NULLS: invalid_sql sql parser error: Expected: ), found: IGNORE at Line: 1, Column: 21 :: SELECT last_value(x IGNORE NULLS) OVER () FROM t
+GATE FAIL engine parser IGNORE NULLS: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT last_value(x IGNORE NULLS) OVER () FROM t')->>'error' AS VARCHAR)
+GATE ok   checker plain column select
+GATE FAIL engine parser plain column select: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT "Drive/Speed" FROM signals."148" WHERE session_key=''S''')->>'error' AS VARCHAR)
+GATE FAIL checker ASOF JOIN ON over macro: invalid_sql sql parser error: Expected: MATCH_CONDITION, found: ON at Line: 1, Column: 50 :: SELECT * FROM g ASOF JOIN signals."148"(['a']) f ON g.t >= f.source_time_us
+GATE FAIL engine parser ASOF JOIN ON over macro: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT * FROM g ASOF JOIN signals."148"([''a'']) f ON g.t >= f.source_time_us')->>'error' AS VARCHAR)
+GATE FAIL checker ASOF JOIN ON over view: invalid_sql sql parser error: Expected: MATCH_CONDITION, found: ON at Line: 1, Column: 43 :: SELECT * FROM g ASOF JOIN signals."148" f ON g.t >= f.source_time_us
+GATE FAIL engine parser ASOF JOIN ON over view: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT * FROM g ASOF JOIN signals."148" f ON g.t >= f.source_time_us')->>'error' AS VARCHAR)
+GATE FAIL checker ASOF LEFT JOIN ON: invalid_sql sql parser error: Expected: JOIN, found: LEFT at Line: 1, Column: 22 :: SELECT * FROM g ASOF LEFT JOIN f ON g.t >= f.t
+GATE FAIL engine parser ASOF LEFT JOIN ON: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT * FROM g ASOF LEFT JOIN f ON g.t >= f.t')->>'error' AS VARCHAR)
+GATE FAIL checker ASOF JOIN USING: invalid_sql sql parser error: Expected: MATCH_CONDITION, found: USING at Line: 1, Column: 29 :: SELECT * FROM g ASOF JOIN f USING (s, t)
+GATE FAIL engine parser ASOF JOIN USING: Catalog Error: Scalar Function with name "->>" is not in the catalog, but it exists in the json extension. |  | Please try installing and loading the json extension by running: | INSTALL json; | LOAD json; |  | Alternatively, consider enabling auto-install and auto-load by running: | SET autoinstall_known_extensions=1; | SET autoload_known_extensions=1; :: SELECT CAST(json_serialize_sql('SELECT * FROM g ASOF JOIN f USING (s, t)')->>'error' AS VARCHAR)
+GATE ok   gate objects stored by restore: 0
+GATE ok   one transaction published epochs view, filled view and macro
+GATE ok   republished view after restore: 1
+GATE ok   republished macro after restore, with USE: 1

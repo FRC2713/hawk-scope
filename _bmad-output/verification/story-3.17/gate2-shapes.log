@@ -1,0 +1,27 @@
+created 4 shapes at width 10 peak_commit=104MiB
+published    w=10 three txcmp2_qualifi run=0.493s arg_max=3 last_value=3 files=61 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=180MiB
+published    w=10 count txcmp2_qualifi run=0.748s arg_max=10 last_value=0 files=61 first=(1537,) rows=1 peak_commit=231MiB
+plain_title  w=10 three txcmp2_qualifi run=0.513s arg_max=3 last_value=3 files=61 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=202MiB
+plain_title  w=10 count txcmp2_qualifi run=0.382s arg_max=0 last_value=0 files=61 first=(1537,) rows=1 peak_commit=181MiB
+keyed        w=10 three txcmp2_qualifi run=0.121s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=125MiB
+keyed        w=10 count txcmp2_qualifi run=0.196s arg_max=10 last_value=0 files=1 first=(1537,) rows=1 peak_commit=119MiB
+keyed_title  w=10 three txcmp2_qualifi run=0.129s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=110MiB
+keyed_title  w=10 count txcmp2_qualifi run=0.096s arg_max=0 last_value=0 files=1 first=(1537,) rows=1 peak_commit=118MiB
+created 4 shapes at width 50 peak_commit=99MiB
+keyed_title  w=50 three txcmp2_qualifi run=0.131s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=113MiB
+keyed_title  w=50 count txcmp2_qualifi run=0.110s arg_max=0 last_value=0 files=1 first=(1537,) rows=1 peak_commit=120MiB
+created 4 shapes at width 100 peak_commit=104MiB
+keyed_title  w=100 three txcmp2_qualifi run=0.133s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=124MiB
+keyed_title  w=100 count txcmp2_qualifi run=0.165s arg_max=0 last_value=0 files=1 first=(1537,) rows=1 peak_commit=112MiB
+created 4 shapes at width 200 peak_commit=106MiB
+keyed_title  w=200 three txcmp2_qualifi run=0.174s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=117MiB
+keyed_title  w=200 count txcmp2_qualifi run=0.145s arg_max=0 last_value=0 files=1 first=(1537,) rows=1 peak_commit=114MiB
+created 4 shapes at width 622 peak_commit=200MiB
+keyed_title  w=622 three txcmp2_qualifi run=0.288s arg_max=3 last_value=3 files=1 first=('txcmp2_qualification_42', 1537, 4.245986249814118, 71.39760179134929) rows=1 peak_commit=194MiB
+keyed_title  w=622 count txcmp2_qualifi run=0.275s arg_max=0 last_value=0 files=1 first=(1537,) rows=1 peak_commit=193MiB
+keyed_title  w=622 three qualification_ run=0.600s arg_max=3 last_value=3 files=7 first=('qualification_42', 14230, 4.4003764840947035, 85.11752595819846) rows=1 peak_commit=320MiB
+keyed_title  w=622 three qualification_ run=0.795s arg_max=3 last_value=3 files=11 first=('qualification_87', 21520, 4.395673621626772, 85.21570072862313) rows=1 peak_commit=444MiB
+keyed_title  w=622 three all            run=0.736s arg_max=3 last_value=3 files=61 first=('qualification_15', 10337, 4.245411428183192, 84.93344826365218) rows=10 peak_commit=212MiB
+keyed_title  w=622 count all            run=0.566s arg_max=0 last_value=0 files=61 first=(104905,) rows=1 peak_commit=194MiB
+published    w=10 three all            run=0.540s arg_max=3 last_value=3 files=61 first=('qualification_15', 10337, 4.245411428183192, 84.93344826365218) rows=10 peak_commit=195MiB
+keyed_title  w=10 three all            run=0.550s arg_max=3 last_value=3 files=61 first=('qualification_15', 10337, 4.245411428183192, 84.93344826365218) rows=10 peak_commit=204MiB

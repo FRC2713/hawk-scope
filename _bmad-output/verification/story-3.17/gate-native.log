@@ -1,0 +1,55 @@
+## 1. which catalog does the macro read (one holds 1, two holds 5000)
+ok   view two.epochs, no USE [[5000]]
+FAIL macro two, no USE Catalog Error: Table with name "epochs.148" does not exist because schema "epochs" does not exist. |  | LINE 1: SELECT source_key, source_time_us, "Drive/Speed" FROM two.signals."148"(['Drive/Speed']) ORDER BY ALL |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ok   view two.epochs, USE one [[5000]]
+ok   macro two, USE one [["A", 10, 1], ["A", 15, 1], ["A", 20, 1], ["A", 25, 1], ["A", 30, 1], ["A", 35, 1], ["A", 40, 1], ["A", 45, 1], ["A", 50, 1], ["A", 55, 1], ["B", 10, 101], ["B", 15, 101], ["B", 20, 101], ["B", 25, 101], ["B", 30, 101], ["B", 35, 101], ["B", 40, 101], ["B", 45, 101], ["B", 50, 101], ["B", 55, 101]]
+ok   macro two, USE two [["A", 10, 5000], ["A", 15, 5000], ["A", 20, 5000], ["A", 25, 5000], ["A", 30, 5000], ["A", 35, 5000], ["A", 40, 5000], ["A", 45, 5000], ["A", 50, 5000], ["A", 55, 5000], ["B", 10, 5100], ["B", 15, 5100], ["B", 20, 5100], ["B", 25, 5100], ["B", 30, 5100], ["B", 35, 5100], ["B", 40, 5100], ["B", 45,
+## 2. how each definition is stored
+ducklake_view {"view_id": "5", "view_uuid": "a437a4b5-1091-4a6d-a2de-affd457bbbe2", "begin_snapshot": "25", "end_snapshot": "None", "schema_id": "2", "view_name": "148", "dialect": "duckdb", "sql": "E NULL END) AS s7, arg_max(\"value\", CASE  WHEN ((\"name\" = 's8')) THEN (seq) ELSE NULL END) AS s8, arg_max(\"value\", CASE  WHEN ((\"name\" = 's9')) THEN (seq) ELSE NULL END) AS s9 FROM telemetry.\"logged\" GROUP BY session_key, source_key, segment_id, source_time_us", "column_aliases": ""}
+ducklake_macro_impl {"macro_id": "6", "impl_id": "0", "dialect": "duckdb", "sql": "SE  WHEN ((COLUMNS(wanted) IS NOT NULL)) THEN (source_time_us) ELSE NULL END IGNORE NULLS) OVER (PARTITION BY session_key, source_key, segment_id ORDER BY source_time_us ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS \"\\0_origin_time_us\" FROM epochs.\"148\"", "type": "table"}
+## 3. rollback, held reader, replacement
+ok   objects left by rollback [[0]]
+ok   held before [["A", 10, 1], ["A", 15, 1], ["A", 20, 1], ["A", 25, 1], ["A", 30, 1], ["A", 35, 1], ["A", 40, 1], ["A", 45, 1], ["A", 50, 1], ["A", 55, 1], ["B", 10, 101], ["B", 15, 101], ["B", 20, 101], ["B", 25, 101], ["B", 30, 101], ["B", 35, 101], ["B", 40, 101], ["B", 45, 101], ["B", 50, 101], ["B", 55, 101]]
+ok   replace macro []
+ok   held after replacement [["A", 10, 1], ["A", 15, 1], ["A", 20, 1], ["A", 25, 1], ["A", 30, 1], ["A", 35, 1], ["A", 40, 1], ["A", 45, 1], ["A", 50, 1], ["A", 55, 1], ["B", 10, 101], ["B", 15, 101], ["B", 20, 101], ["B", 25, 101], ["B", 30, 101], ["B", 35, 101], ["B", 40, 101], ["B", 45, 101], ["B", 50, 101], ["B", 55, 101]]
+ok   next transaction [["A", 35, null], ["A", 40, null], ["A", 45, null], ["A", 50, null], ["A", 55, null], ["B", 35, null], ["B", 40, null], ["B", 45, null], ["B", 50, null], ["B", 55, null]]
+ok   old signals view []
+ok   drop old view []
+ok   macro takes its name []
+ok   commit []
+## 4. names and bad arguments
+ok   name Drive/Speed 1
+ok   name SystemStats/BatteryVoltage 2
+ok   name Odd "Name" 3
+ok   name It's here 4
+ok   name Mixed Case 5
+ok   name wanted 6
+ok   name s6 7
+ok   name s7 8
+ok   name s8 9
+ok   name s9 10
+ok   different case [[20]]
+FAIL misspelled Binder Error: Column "Drive/Sped" was selected but was not found in the FROM clause |  | LINE 1: SELECT * FROM signals."148"(['Drive/Sped']) |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FAIL empty list Binder Error: COLUMNS expects either a VARCHAR argument (regex) or a LIST of VARCHAR (list of columns) |  | LINE 1: SELECT count(*) FROM signals."148"([]) |                              ^^^^^^^^^^^^^^^^^
+## 5. pruning and filter pushdown
+macro, 1 of 10: {'arg_max': 1, 'last_value': 2, 'asof': 0}
+filter near scan: "CAST(#3 AS BIGINT)", "#4" ], "Estimated Cardinality": "3" } } ], "extra_info": { "Projections": [ "last_value(Drive/Speed IGNORE NULLS) OVER (PARTITION BY session_key, source_key, segment_id ORDER BY source_time_us ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)", "last_value(CASE WHEN ((Drive/Speed IS NOT NULL)) THEN (source_time_us) ELSE NULL::BIGINT END IGNORE NULLS) OVER (PARTITION BY session_key, source_key, segment_id ORDER BY source_time_us ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)" ], "Estimated Cardinality": "3" } } ], "extra_info": { "Projections": [ "#0", "#1", "#2", "#3", "#4", "#5", "#6" ], "Estimated Cardinality": "3" } } ], "extra_info": { "Projections": [ "Drive/Speed", "Drive/Speed_origin_time_us" ], "Estimated Cardinality": "3" } } ]
+## 6. candidates that avoid the failure
+filled view, 1 of 10 {'arg_max': 1, 'last_value': 1, 'asof': 0}
+filled view, count {'arg_max': 0, 'last_value': 0, 'asof': 0}
+ok   same-schema view []
+FAIL unqualified macro Catalog Error: Table with name 148_epochs does not exist! | Did you mean "signals.148_epochs"? |  | LINE 1: ....unqualified(wanted) AS TABLE SELECT COLUMNS(wanted) FROM "148_epochs" |                                                                      ^^^^^^^^^^^^
+ok   catalog-qualified macro []
+ok   relation-argument macro []
+ok   lake: filled view [[1]]
+FAIL lake: unqualified Catalog Error: Table Function with name unqualified does not exist! | Did you mean "old"? |  | LINE 1: SELECT count(*) FROM lake.signals.unqualified(['Drive/Speed']) |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ok   lake: pinned [[20]]
+ok   lake: relation argument [[1]]
+ok   other: filled view [[1]]
+FAIL other: unqualified Catalog Error: Table Function with name unqualified does not exist! | Did you mean "old"? |  | LINE 1: SELECT count(*) FROM other.signals.unqualified(['Drive/Speed']) |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FAIL other: pinned Catalog Error: Table with name "lake.epochs.148" does not exist because schema "lake.epochs" does not exist. |  | LINE 1: SELECT count(*) FROM other.signals.pinned(['Drive/Speed']) |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ok   other: relation argument [[1]]
+## 7. is it DuckLake, or DuckDB itself
+ok   plain DuckDB view [[1]]
+FAIL plain DuckDB macro Catalog Error: Table with name t does not exist! | Did you mean "store.t"? |  | LINE 1: SELECT * FROM store.m() |                       ^^^^^^^^^
+[capped] exit=0 wall=3.73s peak_commit=74MiB cap=1024MiB

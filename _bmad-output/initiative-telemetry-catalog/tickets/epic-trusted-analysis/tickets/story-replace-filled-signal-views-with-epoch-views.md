@@ -14,7 +14,7 @@ risk: high
 
 ## Description
 
-Today's `signals` views fill every column for every recorded value, so a two-column query over ten matches takes about 80 seconds. Replace them with an `epochs` view that has one row per timestamp and a `signals` table macro that fills forward only the named columns, each with the time it was logged. Telemetry stays as imported, with no second copy, and sampling stays in the query. The story starts with a small test of the macro in Hawk Scope's own DuckDB and DuckLake. Nothing else is built until that test passes. The first work after it is making the test suite faster (criteria 13–15), so the replacement can be checked without a 40-minute run each time.
+Today's `signals` views fill every column for every recorded value, so a two-column query over ten matches takes about 80 seconds. Replace them with an `epochs` view that has one row per timestamp and an ordinary `signals` view over it that fills each signal forward and records when it was logged. DuckDB 2.0 computes only the columns a query uses. Telemetry stays as imported, with no second copy, and sampling stays in the query. The story starts with a test of both views and of DuckDB's own SQL parser in Hawk Scope's bundled DuckDB and DuckLake. Nothing else is built until that test passes. The first work after it is making the test suite faster (criteria 13–15), so the replacement can be checked without a 40-minute run each time.
 
 The published shape, with metadata columns shortened:
 
@@ -25,21 +25,23 @@ SELECT session_key, source_key, segment_id, source_time_us,
        arg_max(value_double, CASE WHEN column_name = '<column>' THEN source_sequence END)
          AS "SystemStats/BatteryVoltage"
        -- one line per signal
-FROM <telemetry joined to names and segments>
+FROM <telemetry joined to fields and to segment bounds, which store session_key and source_key>
 GROUP BY session_key, source_key, segment_id, source_time_us;
+-- display names and session titles are joined afterwards, without correlated subqueries
 
-CREATE MACRO signals."148"(wanted) AS TABLE
+CREATE VIEW signals."148" AS
 SELECT session_key, source_key, segment_id, source_time_us,
-       last_value(COLUMNS(wanted) IGNORE NULLS) OVER w,
-       last_value(CASE WHEN COLUMNS(wanted) IS NOT NULL THEN source_time_us END IGNORE NULLS)
-         OVER w AS "\0_origin_time_us"
+       last_value("SystemStats/BatteryVoltage" IGNORE NULLS) OVER w AS "SystemStats/BatteryVoltage",
+       last_value(CASE WHEN "SystemStats/BatteryVoltage" IS NOT NULL THEN source_time_us END IGNORE NULLS)
+         OVER w AS "SystemStats/BatteryVoltage_origin_time_us"
+       -- two lines per signal
 FROM epochs."148"
 WINDOW w AS (PARTITION BY session_key, source_key, segment_id ORDER BY source_time_us
              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
 
 -- what a user writes
 SELECT session_key, avg("SystemStats/BatteryVoltage" * "SystemStats/BatteryCurrent") AS roborio_watts
-FROM signals."148"(['SystemStats/BatteryVoltage', 'SystemStats/BatteryCurrent'])
+FROM signals."148"
 GROUP BY session_key;
 ```
 
@@ -48,18 +50,18 @@ GROUP BY session_key;
 Verify: Pass the runtime test in criterion 1 and record its output. Then compare desktop, CLI and fresh external DuckDB results with an independent expected-row manifest, and record query time and peak memory on a copy of the ten-match library under an OS memory cap.
 
 1. **Runtime test, before anything else** (R5, R8)
-   **Given** a disposable DuckLake library with two tiny sources and about 10 signals, using the app's bundled DuckDB and DuckLake under an OS memory cap,
-   **When** one transaction publishes the view and the macro,
+   **Given** disposable libraries, starting at two tiny sources and about 10 signals and then stepping up to a copy of the ten-match library at full width, using the app's bundled DuckDB and DuckLake under an OS memory cap,
+   **When** one transaction publishes both views,
    **Then** each of these passes, with its SQL, output and engine versions recorded:
-   - The macro persists. A fresh read-only DuckDB process can call it under two different attachment names, with no setup beyond loading extensions and attaching.
-   - It works on an application query connection with external access disabled and configuration locked.
-   - A rollback leaves neither object. A held reader keeps the old definitions after a replacement commits.
-   - It survives backup and restore to another directory, either stored or rebuilt by the publisher.
-   - Names containing `/`, spaces, quotes, mixed case or the parameter's own name bind to the intended column.
-   - The plan for one requested signal computes only that signal's aggregate, value window and origin-time window, and session and source filters reach the scan.
-   - The application's SQL parser can read the list argument and an `ASOF JOIN` over the macro.
+   - The views persist. A fresh read-only DuckDB process can query them under two different attachment names, with no setup beyond loading extensions and attaching. With two libraries attached, each view reads its own library whichever is current.
+   - They work on an application query connection with external access disabled and configuration locked.
+   - A rollback leaves neither view. A held reader keeps the old definitions after a replacement commits.
+   - They survive backup and restore to another directory, either stored or rebuilt by the publisher.
+   - Names containing `/`, spaces, quotes and mixed case bind to the intended column.
+   - At full width in the bundled engine, the plan for one requested signal computes only that signal's aggregate and the windows requested for it, session and source filters reach the scan, and criterion 11's limits hold.
+   - A checker built on DuckDB's own parser accepts `IGNORE NULLS`, `ASOF JOIN` and the queries the current checker accepts, and rejects writes, multiple statements, unapproved or qualified functions and any syntax node it does not recognize.
 
-   **And** if any of these fails, work stops and the failing SQL goes to the user. Creating the macro on each connection is not a fallback, because external readers must work without registration.
+   **And** if any of these fails, work stops and the failing SQL goes to the user. Registering anything on each connection is not a fallback, because external readers must work without registration.
 
 2. **One row per epoch** (R4, R6)
    **Given** the two interpretation fixtures,
@@ -83,7 +85,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
    **Given** a source whose clock goes backward and repeats timestamps from its earlier segment,
    **When** either relation is queried,
    **Then** the segments never share a row and no value carries across the reset.
-   **And** segment membership comes from sequence bounds recorded at publication, not from a window over every value at query time.
+   **And** segment membership comes from sequence bounds recorded at publication, not from a window over every value at query time. Each bound also records the immutable session and source keys, so a session filter reaches the telemetry scan (1 of 61 files for the smallest match) and `count(*)` computes no signal.
 
 4. **Filters after filling** (R1, R6)
    **Given** a signal last logged before a requested time range,
@@ -92,10 +94,11 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
    **And** filling never crosses a session, source or segment.
 
 5. **Column selection** (R1, R7)
-   **Given** a list of column names,
-   **When** it is passed to `signals`,
-   **Then** only those columns and their origin times are filled, and an unknown or misspelled name is an error naming it.
-   **And** the application rejects an argument that is not a non-empty list of string literals, because DuckDB treats a plain string such as `'.*'` as a pattern and would fill every column.
+   **Given** a query naming some columns of `signals`,
+   **When** it runs,
+   **Then** only those columns are computed, and an unknown or misspelled name is an error naming it.
+   **And** the desktop offers analytical samples only for signals the user picks. The whole-session analytical action is removed, and whole-session raw samples stay.
+   **And** generated SQL and examples name only the chosen signals, and the guidance says that cost grows with each signal named, so `SELECT *` or a long column list can exhaust memory even with `LIMIT`.
 
 6. **Names, mappings and robots** (R2, R3, R7)
    **Given** renamed, aliased, mapped and same-named incompatible fields on two robots,
@@ -118,20 +121,23 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 9. **One publication** (R5, R8)
    **Given** an import, name edit, mapping edit, alignment change, regeneration, restore or repair,
    **When** it commits, fails or is cancelled,
-   **Then** the view, macro and discovery are all old or all new, and a held query keeps its starting definitions.
-   **And** a missing or damaged macro fails with repair guidance.
+   **Then** both views and discovery are all old or all new, and a held query keeps its starting definitions.
+   **And** a missing or damaged view fails with repair guidance.
 
 10. **Every consumer** (R1, R7, R8)
     **Given** the four readable SQL tasks,
     **When** desktop, CLI, both agent skills and the external-reader guide produce SQL,
-    **Then** they use the macro with a column list and explain that averages are per epoch, not per recorded value or per second.
-    **And** the query checker accepts published `signals` macros and `ASOF JOIN`, and still rejects every other table function and all writes.
+    **Then** they name columns from `signals` and explain that averages are per epoch, not per recorded value or per second.
+    **And** the query checker uses DuckDB's own parser, accepts `IGNORE NULLS` and `ASOF JOIN`, and still rejects writes, unapproved functions and table functions, and anything it does not recognize.
+    **And** it allowlists every syntax node, class and function, including inside `WITH`, and walks the syntax tree without recursion.
+    **And** the 1 MiB SQL limit stays. The parser's connection has a memory limit, and SQL that exceeds it fails with a normal error.
 
 11. **Cost** (R1, R6)
     **Given** a copy of the ten-match library (11.6 million values, 622 columns),
     **When** a three-signal summary runs over all ten matches,
-    **Then** it takes under 2 seconds, excluding process startup, and under 500 MiB peak commit.
-    **And** planning is recorded at 622, 1,244 and 2,488 columns, publication time is compared with today's, and `SELECT *` on `epochs` is stepped up under the cap until it succeeds or fails with a normal resource error.
+    **Then** the query takes under 2 seconds, excluding process startup and opening and validating the library, and under 500 MiB peak commit.
+    **And** the time to open and validate the library is recorded separately, again after the old views are removed.
+    **And** planning is recorded at 622, 1,244 and 2,488 columns, publication time is compared with today's, and `SELECT *` on both views is stepped up only while the projected peak fits the cap.
 
 12. **Removal and contracts** (R6, R7)
     **Given** the passing replacement,
@@ -162,7 +168,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 
 - Must not change: stored telemetry values, `observations` results, name allocation, alignment evidence rules, read-only validation, limits, cancellation and history.
 - The default test thread count stays at 4, and one build job runs at a time.
-- No materialized epoch table, default resampling or filled view of every column.
+- No materialized epoch table, default resampling or table macros.
 - Plain WPILib and Hoot logs get one row per distinct timestamp. Choosing a grid for them is query logic.
 
 ## References
@@ -177,20 +183,22 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 
 - Decision: 2026-11-22 - The user chose import as is, an epoch view for easier queries, a macro that fills selected columns, and a story that begins with a runtime test of that macro.
 - Source conflict: interpretation contract, Samples - It requires a row for every recorded value and forbids timestamp-only deduplication. Epochs give one row per timestamp within a segment.
-- Source conflict: interpretation contract, Value origin; external DuckLake contract, Acceptance - They keep six per-value origin fields and cross-source carry in the analytical view. This story keeps origin time in the macro and moves the rest to documented queries.
+- Source conflict: interpretation contract, Value origin; external DuckLake contract, Acceptance - They keep six per-value origin fields and cross-source carry in the analytical view. This story keeps origin time in the `signals` view and moves the rest to documented queries.
 - Decision: 2026-11-22 - Averages are per epoch. The old average repeated a value once for every value logged in that loop, so loops with more changes counted more. On the ten matches, mean roboRIO input current (`SystemStats/BatteryCurrent`) is 0.1–1.8% lower per epoch, and weighting epochs by values logged reproduces the old averages within 0.002%.
-- Decision: 2026-11-22 - Cross-source carry leaves the default relation and becomes a documented query. An `aligned` macro may follow if that query is needed often; it is not part of this story.
-- Decision: 2026-11-22 - Keep `_origin_time_us` for each requested signal, calculated by the macro. The other four origin columns leave the analytical relation.
+- Decision: 2026-11-22 - Cross-source carry leaves the default relation and becomes a documented query. A helper may follow if that query is needed often; it is not part of this story.
+- Decision: 2026-11-22 - Keep `_origin_time_us` for each signal. The other four origin columns leave the analytical relation.
 - Decision: 2026-11-22 - Store first and last source sequence on each segment. This changes the library format and requires re-importing. Resetting the user's library still needs their confirmation when it happens.
-- Decision: 2026-11-22 - Criterion 11's limits are 2 seconds and 500 MiB. They have not yet been measured in the app.
+- Decision: 2026-11-22 - Criterion 11's limits are 2 seconds and 500 MiB.
 - Decision: 2026-11-22 - 3.12's human acceptance waits for this story. These decisions settle both source conflicts above. The contracts are amended under criterion 12.
 - Decision: 2026-11-22 - The user added three test-speed changes to this story: optimized DuckDB in dev builds, combined integration test programs and shared fixtures. Raising the thread count was not added.
 - Evidence: 2026-11-22 baseline from a full debug run under a 4 GiB cap: about 40 minutes and 562 MiB peak for 291 tests, after a 5-minute build peaking at 3.4 GiB. 27 tests ran over a minute each. The gain from criteria 13–15 has not been measured.
-- Evidence: 2026-11-21/22 prototypes used DuckDB CLI 1.4.0 on a Parquet copy under a 1.5 GiB cap, not the app's DuckDB 2.0 or DuckLake.
-  - Three filled signals over ten matches took 0.43 s and 118 MiB without segments, and 0.60 s and 126 MiB with a sequence-bounds join. That join was measured with one segment per source.
-  - Adding origin time for two requested signals cost nothing measurable (0.41 s and 119 MiB either way, without segments). It matched the observations on all 104,905 epochs for the signal checked.
-  - Finding segments with a window at query time took 0.69 s and 789 MiB for the largest match alone.
-  - Planning took 0.07, 0.11 and 0.20 s at 622, 1,244 and 2,488 columns.
-  - `SELECT *` on `epochs` took 626 MiB for the largest match. Over all matches it was stopped at 100 columns (538 MiB).
-  - The bundled DuckLake extension contains table-macro catalog types. That suggests support but does not prove it.
+- Decision: 2026-11-22 - After the first runtime test failed, the user replaced the table macro with an ordinary filled `signals` view, and asked for DuckDB's own parser to be tested as the query checker. Macros bind to the caller's current library, so one could silently return another library's values, and external readers needed `USE`.
+- Evidence: 2026-11-22 first runtime test, _bmad-output/verification/story-3.17/results.md. DuckDB 2.0 removes unused windows. The earlier prototypes used DuckDB CLI 1.4.0, which does not, and their macro design followed from that.
+  - A filled view with 622 signals and origin times took 0.58 s and 163 MiB for a three-signal summary over ten matches, in Python DuckDB 2.0 and DuckLake.
+  - `SELECT *` took 481 MiB for the smallest match. The largest was estimated at 1.6 GiB and not run.
+  - Finding segments with a window at query time took 0.69 s and 789 MiB for the largest match alone (DuckDB CLI 1.4.0), so bounds are stored.
+- Decision: 2026-11-22 - After the second runtime test, the user applied the 2 seconds to the query rather than to opening the library, removed the whole-session analytical action, and kept the 1 MiB SQL limit, accepting a worst case near 4 GiB for validation because such queries are infrequent. These decisions pass criterion 1.
+- Evidence: 2026-11-22 second runtime test, _bmad-output/verification/story-3.17/results-2.md. In the optimized bundled engine at 622 signals, a three-signal summary over ten matches took 1.04 s and 192 MiB, and 2.62 s through the application.
+  - Joining names after grouping kept session filters from the scan, and a correlated title subquery kept `count(*)` from pruning. Criterion 3 and the SQL above carry both fixes.
+  - With the parser's connection limited to 256 MB, operator-dense SQL validated at 128 KiB and failed with a normal out-of-memory error at 256 KiB. A larger parser limit has not been tested.
 - Risk: high, because wrong grouping or filling silently changes conclusions. Beyond the criteria, have someone who did not write the SQL check the expected-row manifest and compare a real match with an independent decoder such as bigdata.

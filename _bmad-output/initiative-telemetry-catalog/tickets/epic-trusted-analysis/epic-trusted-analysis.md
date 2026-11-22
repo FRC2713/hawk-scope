@@ -88,6 +88,10 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 
 - Decision: 2026-11-22 - The user added test-speed work to 3.17 rather than a separate story: optimized DuckDB in dev builds, combined integration test programs and shared fixtures, after its runtime test.
 
+- Decision: 2026-11-22 - 3.17's first runtime test failed: table macros bind to the caller's current library. DuckDB 2.0 skips unused windows, so the user replaced the macro with an ordinary filled `signals` view and asked for DuckDB's own parser to be tested as the query checker. The other 3.17 decisions stand.
+
+- Decision: 2026-11-22 - 3.17's second runtime test passed for both views and the parser-based checker once the user settled three limits: 2 seconds applies to the query, the whole-session analytical action is removed, and the 1 MiB SQL limit stays.
+
 - Decision: 2026-11-16 - Strengthen planned 3.14 to route desktop, CLI and external queries through the same durable raw/analytical definitions, remove redundant per-query semantic generation/registration and retain only thin legacy aliases/projections. Require shared-binding evidence, exact parity and starting-snapshot behavior across all three paths. This belongs to 3.14 rather than cleanup or later consumer templates; preserve publisher-side generation, existing semantics, lifecycle gates and all other story scopes/statuses. See external-ducklake-contract.md, Story 3.14: one durable view implementation.
 
 - Source conflict: 2026-11-16 - Existing readable SQL delivery registers views in memory per query; existing lifecycle locks cover cooperative application readers only. Neither meets new R8.

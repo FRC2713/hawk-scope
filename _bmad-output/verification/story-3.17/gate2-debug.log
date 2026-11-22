@@ -1,0 +1,206 @@
+## step=parser width= scope= query= bytes= depth= rc=0
+GATE info checker open=155.2489ms
+GATE info checker per query=5.892611ms
+GATE ok   must accept SELECT last_value(x IGNORE NULLS) OVER (ORDER BY t) FROM s: Ok(())
+GATE ok   must accept SELECT * FROM g ASOF JOIN signals."148" f ON g.t >= f.source_time_us: Ok(())
+GATE ok   must accept SELECT * FROM g ASOF LEFT JOIN f ON g.t >= f.t: Ok(())
+GATE ok   must accept SELECT * FROM g ASOF JOIN f USING (s, t): Ok(())
+GATE ok   must accept WITH f AS (SELECT * FROM s), t AS (SELECT unnest(range(min(u), max(u), 20000)) AS t FROM f) SELECT count(*), avg(f.v) FROM t ASOF JOIN f ON t.t >= f.u: Ok(())
+GATE ok   must accept SELECT r.t, CASE WHEN r.t <= (SELECT max(t) FROM motor) THEN m.amps END FROM robot r ASOF LEFT JOIN motor m ON r.t > m.t: Ok(())
+GATE ok   must accept SELECT 1;: Ok(())
+GATE ok   must accept /* note */ SELECT '; DROP TABLE t' -- trailing: Ok(())
+GATE ok   must accept 300-term sum: tree about 900 levels deep
+GATE ok   must reject "WITH a AS (DELETE FROM t RETURNING *) SELECT * FROM a": node DELETE_QUERY_NODE
+GATE ok   must reject "WITH a AS (INSERT INTO t VALUES (1) RETURNING *) SELECT * FROM a": node INSERT_QUERY_NODE
+GATE ok   must reject "WITH a AS (UPDATE t SET x=1 RETURNING *) SELECT * FROM a": node UPDATE_QUERY_NODE
+GATE ok   must reject "WITH a AS (MERGE INTO t USING u USING (id) WHEN MATCHED THEN DELETE RETURNING *) SELECT * FROM a": parse: {"error":true,"error_type":"parser","error_message":"A CTE body must be a SELECT, I
+GATE ok   must reject "SELECT * FROM (WITH a AS (DELETE FROM t RETURNING *) SELECT * FROM a)": node DELETE_QUERY_NODE
+GATE ok   must reject "SELECT (WITH a AS (DELETE FROM t RETURNING x) SELECT x FROM a)": node DELETE_QUERY_NODE
+GATE ok   must reject "INSERT INTO t VALUES (1)": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "DELETE FROM t": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "UPDATE t SET x=1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "CREATE TABLE t AS SELECT 1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "DROP VIEW signals.robot": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "COPY t TO 'x.csv'": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "EXPORT DATABASE 'x'": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "ATTACH 'x.db'": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "USE other": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "BEGIN": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "CHECKPOINT": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "PRAGMA version": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "SET threads=1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "SET VARIABLE x=1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "INSTALL httpfs": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "LOAD json": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "CALL lake.snapshots()": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "PREPARE q AS SELECT 1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "EXPLAIN ANALYZE SELECT 1": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "SELECT 1; SELECT 2": expected one query, found 2
+GATE ok   must reject "SELECT 1; DROP TABLE t": parse: {"error":true,"error_type":"not implemented","error_message":"Only SELECT statement
+GATE ok   must reject "": expected one query, found 0
+GATE ok   must reject "-- only a comment": expected one query, found 0
+GATE ok   must reject ";": expected one query, found 0
+GATE ok   must reject "SELECT 1\0; DROP TABLE t": NUL byte
+GATE ok   must reject "SELECT 1 INTO x": parse: {"error":true,"error_type":"parser","error_message":"syntax error at or near \"INTO
+GATE ok   must reject "DESCRIBE t": node SHOW_REF
+GATE ok   must reject "SHOW TABLES": node SHOW_REF
+GATE ok   must reject "SUMMARIZE t": node SHOW_REF
+GATE ok   must reject "SELECT * FROM (DESCRIBE t)": node SHOW_REF
+GATE ok   must reject "SELECT * FROM t AT (VERSION => 1)": time travel
+GATE ok   must reject "SELECT getenv('PATH')": function getenv
+GATE ok   must reject "SELECT \"getenv\"('PATH')": function getenv
+GATE ok   must reject "SELECT GeTeNv('PATH')": function getenv
+GATE ok   must reject "SELECT 'PATH'.getenv()": function getenv
+GATE ok   must reject "SELECT system.main.getenv('PATH')": qualified function getenv
+GATE ok   must reject "SELECT main.sum(1)": qualified function sum
+GATE ok   must reject "SELECT evil() OVER ()": function evil
+GATE ok   must reject "SELECT main.row_number() OVER ()": qualified function row_number
+GATE ok   must reject "SELECT sum(a) OVER (ORDER BY getenv('X')) FROM t": function getenv
+GATE ok   must reject "SELECT sum(a) OVER (ROWS BETWEEN getenv('X') PRECEDING AND CURRENT ROW) FROM t": function getenv
+GATE ok   must reject "SELECT sum(a) FILTER (getenv('X')='1') FROM t": function getenv
+GATE ok   must reject "SELECT list(a ORDER BY getenv('X')) FROM t": function getenv
+GATE ok   must reject "SELECT 1 LIMIT (SELECT getenv('X'))": function getenv
+GATE ok   must reject "SELECT 1 ORDER BY getenv('X')": function getenv
+GATE ok   must reject "SELECT * REPLACE (getenv('X') AS a) FROM t": function getenv
+GATE ok   must reject "SELECT CASE WHEN true THEN getenv('X') END": function getenv
+GATE ok   must reject "SELECT a[getenv('X')] FROM t": function getenv
+GATE ok   must reject "SELECT * FROM a JOIN b ON getenv('X')='1'": function getenv
+GATE ok   must reject "SELECT * FROM (VALUES (getenv('X')))": function getenv
+GATE ok   must reject "SELECT * FROM t PIVOT (max(getenv('X')) FOR a IN (1,2))": function getenv
+GATE ok   must reject "SELECT current_setting('home_directory')": function current_setting
+GATE ok   must reject "SELECT nextval('s')": function nextval
+GATE ok   must reject "SELECT write_log('x')": function write_log
+GATE ok   must reject "SELECT json_serialize_sql('SELECT 1')": function json_serialize_sql
+GATE ok   must reject "SELECT json_execute_serialized_sql('x')": function json_execute_serialized_sql
+GATE ok   must reject "SELECT * FROM json_execute_serialized_sql('x')": function json_execute_serialized_sql
+GATE ok   must reject "SELECT * FROM query('SELECT 1')": function query
+GATE ok   must reject "SELECT * FROM query_table('t')": function query_table
+GATE ok   must reject "SELECT * FROM read_json('x.json')": function read_json
+GATE ok   must reject "SELECT * FROM read_parquet('x.parquet')": function read_parquet
+GATE ok   must reject "SELECT * FROM glob('*')": function glob
+GATE ok   must reject "SELECT * FROM sqlite_query('c', 'SELECT 1')": function sqlite_query
+GATE ok   must reject "SELECT * FROM signals.\"148\"(['a'])": qualified function 148
+GATE ok   must reject "SELECT * FROM duckdb_secrets()": function duckdb_secrets
+GATE gain repository: FROM observations."Readable robot" WHERE session_key='Duplicate' AND source_key='old_speed' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000
+GATE gain repository: FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000
+GATE gain repository: FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, source_sequence LIMIT 1000
+GATE gain repository: FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, source_sequence LIMIT 1000
+GATE gain repository: SELECT (SELECT count(*) FROM catalog.alignments a WHERE a.method='source_reference' AND NOT EXISTS (             SELECT 1 FROM catalog.session_references r JOIN
+GATE gain repository: SELECT * FROM (x1) namesx1
+GATE gain repository: WITH ordered AS (                 SELECT t.*,f.column_name,s.robot_id,r.session_id,s.recording_id,                     CASE WHEN t.source_time_us < lag(t.source
+GATE ok   corpus repository: total=454 current_accepts=402 both=402 engine_cannot_parse=0 newly_accepted=7 lost=0
+GATE gain allowlisted function: SELECT floor(a) OVER () FROM t
+GATE gain allowlisted function: SELECT ceil(a) OVER () FROM t
+GATE gain allowlisted function: SELECT substr(a) OVER () FROM t
+GATE gain allowlisted function: SELECT substr(a,b) OVER () FROM t
+GATE gain allowlisted function: SELECT substr(a,b,c) OVER () FROM t
+GATE ok   corpus allowlisted function: total=1008 current_accepts=995 both=978 engine_cannot_parse=17 newly_accepted=5 lost=0
+GATE gain syntax: TABLE t
+GATE gain syntax: SELECT current_date
+GATE ok   corpus syntax: total=24 current_accepts=21 both=21 engine_cannot_parse=0 newly_accepted=2 lost=0
+GATE ok   corpus recorded history: total=34 current_accepts=28 both=28 engine_cannot_parse=0 newly_accepted=5 lost=0
+[capped] exit=0 wall=11.74s peak_commit=58MiB cap=1536MiB
+## step=small width= scope= query= bytes= depth= rc=0
+GATE ok   rollback leaves neither view: 0 (expected 0)
+GATE ok   seven-row manifest on locked connection: A0@10:42,-,10,-;A0@15:42,7,10,15;A0@20:42,8,10,20;A1@02:-,9,-,2;A1@03:5,9,3,2;B0@10:-,11,-,10;B0@12:6,11,12,10 (expected A0@10:42,-,10,-;A0@15:42,7,10,15;A0@20:42,8,10,20;A1@02:-,9,-,2;A1@03:5,9,3,2;B0@10:-,11,-,10;B0@12:6,11,12,10)
+GATE ok   repeated timestamps across a reset: 0@10:100,-;0@20:200,-;1@10:-,7;1@20:-,8 (expected 0@10:100,-;0@20:200,-;1@10:-,7;1@20:-,8)
+GATE ok   filter after filling: 42:10 (expected 42:10)
+GATE ok   observations still has all eight values: 8 (expected 8)
+GATE ok   session time known and unknown: 3/5 (expected 3/5)
+GATE ok   mapped signal and alias: 10=10,30=30 (expected 10=10,30=30)
+GATE ok   locked connection blocks delete: Err("Invalid Input Error: Cannot execute statement of type \"DELETE\" on database \"lake\" which is attached in read-only mode!")
+GATE ok   locked connection blocks insert: Err("Invalid Input Error: Cannot execute statement of type \"INSERT\" on database \"lake\" which is attached in read-only mode!")
+GATE ok   locked connection blocks write in WITH: Err("Binder Error: RETURNING clause not yet supported for insertion into DuckLake table")
+GATE ok   locked connection blocks write in WITH, in memory: Err("Catalog Error: Table with name absent does not exist! | Did you mean \"information_schema.table_constraints\"?")
+GATE ok   locked connection blocks file outside the library: Err("Permission Error: Cannot access file \"C:/Users/wtoth/AppData/Local/Temp/.tmpzoh84J/outside.csv\" - file system operations are disabled by configuration")
+GATE ok   application query path: [[String("42"), String("10")], [String("42"), String("10")], [String("42"), String("10")], [Null, Null], [String("5"), String("3")]]
+GATE ok   held reader before replacement: 11 (expected 11)
+GATE ok   held reader after replacement: 11 (expected 11)
+GATE ok   next transaction: 2 (expected 2)
+GATE ok   engine: v2.0.0 (expected v2.0.0)
+GATE ok   library two, no USE: 5000 (expected 5000)
+GATE ok   library two while one is current: 5000 (expected 5000)
+GATE ok   name /Drive/Speed: 1 (expected 1)
+GATE ok   name /SystemStats/BatteryVoltage: 2 (expected 2)
+GATE ok   name Odd "Name": 3 (expected 3)
+GATE ok   name It's here: 4 (expected 4)
+GATE ok   name Mixed Case: 5 (expected 5)
+GATE ok   name wanted: 6 (expected 6)
+GATE ok   name s6: 7 (expected 7)
+GATE ok   name s7: 8 (expected 8)
+GATE ok   name s8: 9 (expected 9)
+GATE ok   name s9: 10 (expected 10)
+GATE ok   misspelled name is an error naming it: Binder Error: Referenced column "/Drive/Sped" not found in FROM clause! | Candidate bindings: "/Drive/Speed", "/Drive/Speed_origin_time_us", "Mixed Case", "source_key", "/SystemStats/BatteryVoltage_origin_time_us" |  | LINE 1: SELECT CAST(min("/Drive/Sped") AS VARCHAR) FROM gate_signals."Fixture" |                         ^^^^^^^^^^^^^
+GATE ok   fresh external process as first_reader, no USE: 5000
+GATE ok   fresh external process as second_reader, no USE: 5000
+GATE ok   rebuilt after restore, external: 1
+[capped] exit=0 wall=95.42s peak_commit=103MiB cap=2048MiB
+## step=size width= scope= query= bytes=8192 depth= rc=0
+GATE size sql_bytes=8190 time=117.0395ms result=Ok(())
+[capped] exit=0 wall=0.29s peak_commit=27MiB cap=1536MiB
+## step=size width= scope= query= bytes=32768 depth= rc=0
+GATE size sql_bytes=32766 time=396.0546ms result=Ok(())
+[capped] exit=0 wall=0.58s peak_commit=43MiB cap=1536MiB
+## step=size width= scope= query= bytes=65536 depth= rc=0
+GATE size sql_bytes=65534 time=763.8142ms result=Ok(())
+[capped] exit=0 wall=0.94s peak_commit=66MiB cap=1536MiB
+## step=depth width= scope= query= bytes= depth=50 rc=0
+GATE depth sum=50: Ok(())
+GATE depth parentheses=50: Ok(())
+GATE depth subqueries=50: Ok(())
+[capped] exit=0 wall=0.21s peak_commit=22MiB cap=1024MiB
+## step=depth width= scope= query= bytes= depth=100 rc=0
+GATE depth sum=100: Ok(())
+GATE depth parentheses=100: Ok(())
+GATE depth subqueries=100: Ok(())
+[capped] exit=0 wall=0.23s peak_commit=22MiB cap=1024MiB
+## step=depth width= scope= query= bytes= depth=300 rc=0
+GATE depth sum=300: Ok(())
+GATE depth parentheses=300: Ok(())
+GATE depth subqueries=300: Ok(())
+[capped] exit=0 wall=0.31s peak_commit=25MiB cap=1024MiB
+## step=depth width= scope= query= bytes= depth=600 rc=0
+GATE depth sum=600: Ok(())
+GATE depth parentheses=600: Ok(())
+GATE depth subqueries=600: Ok(())
+[capped] exit=0 wall=0.40s peak_commit=28MiB cap=1024MiB
+## step=size width= scope= query= bytes=131072 depth= rc=0
+GATE size sql_bytes=131070 time=1.4919941s result=Ok(())
+[capped] exit=0 wall=1.66s peak_commit=94MiB cap=1536MiB
+## step=size width= scope= query= bytes=262144 depth= rc=0
+GATE size sql_bytes=262142 time=2.9955829s result=Ok(())
+[capped] exit=0 wall=3.17s peak_commit=169MiB cap=1536MiB
+## step=depth width= scope= query= bytes= depth=1000 rc=0
+GATE depth sum=1000: Ok(())
+GATE depth parentheses=1000: Err("parse: {\"error\":true,\"error_type\":\"parser\",\"error_message\":\"Max expression depth limit of 1000 exceeded. Use \\\"SET max_expression_depth TO x\\\" to incr")
+GATE depth subqueries=1000: Ok(())
+[capped] exit=0 wall=0.54s peak_commit=32MiB cap=1024MiB
+## step=depth width= scope= query= bytes= depth=2000 rc=0
+GATE depth sum=2000: Err("parse: {\"error\":true,\"error_type\":\"parser\",\"error_message\":\"Max expression depth limit of 1000 exceeded. Use \\\"SET max_expression_depth TO x\\\" to incr")
+GATE depth parentheses=2000: Err("parse: {\"error\":true,\"error_type\":\"parser\",\"error_message\":\"Max expression depth limit of 1000 exceeded. Use \\\"SET max_expression_depth TO x\\\" to incr")
+GATE depth subqueries=2000: Ok(())
+[capped] exit=0 wall=0.64s peak_commit=42MiB cap=1024MiB
+## step=depth width= scope= query= bytes= depth=4000 rc=0
+GATE depth sum=4000: Err("parse: {\"error\":true,\"error_type\":\"parser\",\"error_message\":\"Max expression depth limit of 1000 exceeded. Use \\\"SET max_expression_depth TO x\\\" to incr")
+GATE depth parentheses=4000: Err("parse: {\"error\":true,\"error_type\":\"parser\",\"error_message\":\"Max expression depth limit of 1000 exceeded. Use \\\"SET max_expression_depth TO x\\\" to incr")
+GATE depth subqueries=4000: Ok(())
+[capped] exit=0 wall=1.07s peak_commit=65MiB cap=1024MiB
+## step=publish width=10 scope= query= bytes= depth= rc=0
+GATE publish width=10 columns=10 time=1.3461051s signals=gate_signals_10."robot_148"
+[capped] exit=0 wall=1.78s peak_commit=85MiB cap=1536MiB
+## step=query width=10 scope=txcmp2_qualification_42 query=three bytes= depth= rc=0
+GATE query three width=10 scope=txcmp2_qualification_42 plan=163.9885ms run=4.1736637s arg_max=3 last_value=3
+GATE row  [Text("txcmp2_qualification_42"), BigInt(1537), Double(4.245986249814118), Double(71.39760179134929)]
+[capped] exit=0 wall=13.87s peak_commit=159MiB cap=1536MiB
+## step=query width=10 scope=txcmp2_qualification_42 query=count bytes= depth= rc=0
+GATE query count width=10 scope=txcmp2_qualification_42 plan=162.0031ms run=6.862774s arg_max=10 last_value=0
+GATE row  [BigInt(1537)]
+GATE scan telemetry Total Files Read": "61",
+[capped] exit=0 wall=28.56s peak_commit=224MiB cap=1536MiB
+## step=query width=10 scope=txcmp2_qualification_42 query=star bytes= depth= rc=0
+GATE query star width=10 scope=txcmp2_qualification_42 plan=177.816ms run=7.3844168s arg_max=10 last_value=20
+[capped] exit=0 wall=8.44s peak_commit=213MiB cap=1536MiB
+## step=query width=10 scope=txcmp2_qualification_42 query=app bytes= depth= rc=0
+GATE query app width=10 scope=txcmp2_qualification_42 time=6.7689807s rows=[[String("txcmp2_qualification_42"), String("1537"), Number(4.245986249814118), Number(71.39760179134929)]]
+[capped] exit=0 wall=7.71s peak_commit=199MiB cap=1536MiB
