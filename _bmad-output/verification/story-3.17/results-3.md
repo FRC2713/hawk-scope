@@ -219,7 +219,7 @@ offsets and largest misses as the offline analysis:
 The roboRIO and CANivore logs of each match got the same placement.
 
 Criterion 8 on a real aligned pair: the documented cross-source query on E11 (WPILog target, `canivore_RobotEnable`)
-returned a value for 22,435 of 22,443 WPILog epochs (the 8 precede the Hoot log's first value) in 13.9 s and 13.8 s
+returned a value for 22,435 of 22,443 WPILog epochs (1 precedes the Hoot log's first value and 7 follow its last; corrected 2026-11-23) in 13.9 s and 13.8 s
 whole-process, peak 1,247 MiB under a 2 GiB cap. Compared with the WPILog's own `/DriverStation/Enabled` at the same
 epoch, the borrowed value differed at 2 epochs, one WPILog loop at each disable, where the CANivore edge lands 18–34 ms
 later in session time, inside the measured uncertainty. Ties between real devices were not exercised.
@@ -247,3 +247,18 @@ a lone later update; the competing-origin tests now use different values.
 Checks: `cargo test --test integration -- --test-threads 4` under the 4 GiB cap, 125
 passed, 2 ignored, peak 3,084 MiB; `python -m unittest discover -s tests -p "test_*.py"`,
 53 passed. The mapped query was not rerun on E11.
+
+Mapped signal on E11 (after commit 0584d79): signal "E11 enabled" in `lib15`, mapped to
+the roboRIO and CANivore bus `RobotEnable` fields, queried with the committed
+cross-source text for the WPILog target and joined to its own `/DriverStation/Enabled`.
+2 GiB cap, 17.9 s, peak 1,211 MiB.
+
+| Rule | WPILog epochs | Filled | Disagree with own Enabled | Empty |
+| --- | --- | --- | --- | --- |
+| Equal values meet (committed) | 22,443 | 22,435 | 2 (407.084 s, 551.482 s) | 8 |
+| Old: any equal-time pair is null | 22,443 | 172 | 0 | 22,271 |
+
+The 8 empty epochs lie outside the Hoot range: 1 before its first value, 7 after its last.
+The 2 disagreements are the single loops at each disable, as many as with the CANivore
+field alone, inside the 18 ms uncertainty. The old-rule run replaced only the count
+condition (18.3 s, peak 1,202 MiB).
