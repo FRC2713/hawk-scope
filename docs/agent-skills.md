@@ -130,7 +130,7 @@ reviewer/date/result. Manifests and fixture hashes identify the exact inputs. Th
 reviewer compares all three rows, exact integer/nulls, source sequence, actual
 origins, SQL scope and each run/snapshot association against the independent oracle.
 Confirm the carried value at sequence 2 came from sequence 1/time 10 in the same
-source segment, not a new speed observation. Unknown units/uncertainty stay unknown.
+source, not a new speed observation. Unknown units/uncertainty stay unknown.
 Missing runs remain pending; reference SQL and version probes do not complete this
 acceptance. The separate story 3.7 native acceptance also remains pending.
 

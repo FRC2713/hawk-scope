@@ -32,9 +32,9 @@ def attach(conn, root, alias, readonly=False):
 
 
 def preflight(conn, alias):
-    if conn.execute(f"SELECT schema_version FROM {alias}.catalog.library").fetchall() != [(13,)]:
-        raise RuntimeError("Direct analytical access requires metadata schema 13; unsupported metadata is refused")
-    if conn.execute(f"SELECT contract_version,generator_version FROM {alias}.discovery.contract").fetchall() != [(3, 3)]:
+    if conn.execute(f"SELECT schema_version FROM {alias}.catalog.library").fetchall() != [(14,)]:
+        raise RuntimeError("Direct analytical access requires metadata schema 14; unsupported metadata is refused")
+    if conn.execute(f"SELECT contract_version,generator_version FROM {alias}.discovery.contract").fetchall() != [(4, 4)]:
         raise RuntimeError("Incompatible raw SQL contract; use a compatible reader")
 
 

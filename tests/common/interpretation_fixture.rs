@@ -114,7 +114,7 @@ pub fn comparison(
         .map(|(i, source)| format!(" WHEN '{}' THEN 'S{}'", source_key(library, source), i + 1))
         .collect::<String>();
     format!(
-        "SELECT * FROM (SELECT CASE source_key{labels} END AS session,segment_id,source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM signals.\"{}\") WHERE session IS NOT NULL ORDER BY session,segment_id,source_time_us",
+        "SELECT * FROM (SELECT CASE source_key{labels} END AS session,source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM signals.\"{}\") WHERE session IS NOT NULL ORDER BY session,source_time_us",
         robot.replace('"', "\"\"")
     )
 }

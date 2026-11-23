@@ -393,11 +393,19 @@ mod tests {
                 .unwrap(),
             42
         );
+        let restore_schema = format!(
+            "UPDATE catalog.library SET schema_version={}",
+            storage::SCHEMA_VERSION
+        );
+        let restore_generator = format!(
+            "UPDATE catalog.raw_publications SET generator_version={}",
+            publication::GENERATOR_VERSION
+        );
         for (damage, expected, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=9",
                 "unsupported_schema",
-                "UPDATE catalog.library SET schema_version=13",
+                restore_schema.as_str(),
             ),
             (
                 "UPDATE catalog.storage_layout SET version=99",
@@ -407,7 +415,7 @@ mod tests {
             (
                 "UPDATE catalog.raw_publications SET generator_version=99",
                 "publication_incompatible",
-                "UPDATE catalog.raw_publications SET generator_version=3",
+                restore_generator.as_str(),
             ),
         ] {
             conn.execute_batch(damage).unwrap();

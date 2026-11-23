@@ -372,20 +372,21 @@ and each field's origin sequence/time columns. Query `lake.analytical.robot_ID`
 using those names. Bindings remain source-specific; comparing sessions requires
 explicit projection/UNION/JOIN. SQL alone selects data, independently of Catalog selection.
 
-Each supported WPILog or Hoot observation produces one event. Local values carry
-in decoder sequence within robot/session/recording/source/segment; established
-alignment additionally permits bounded cross-source carry. Equal-time and identical observations
-remain separate. A backwards timestamp starts a new empty segment. Filtering the
+Each supported WPILog or Hoot observation produces one event. Each source file has
+one continuous clock: local values carry in time order within
+robot/session/recording/source, and values logged late (common in Hoot logs) take
+their place by time. Established alignment additionally permits bounded
+cross-source carry. Equal-time and identical observations remain separate. Filtering the
 analytical output preserves earlier predecessors; compute age as
 `_hs_source_time_us - f_ID_origin_time_us` for local observations, or
 `_hs_session_time_us - f_ID_origin_session_time_us` across aligned sources.
 There is no implicit expiry.
 
 The first successfully imported WPILog 1.0 or supported Hoot 19 in each session declares its local reference
-(metadata schema 12, reference evidence version 1). In segment zero, `_hs_session_time_us`
+(metadata schema 12, reference evidence version 1). For the reference source, `_hs_session_time_us`
 is the original source time and `_hs_offset_us` is zero; file starts are never
 subtracted. `_hs_alignment_method` is `source_reference`; measured uncertainty stays
-null. Other sources and reset segments have null session time/offset/method unless
+null. Other sources have null session time/offset/method unless
 explicit clock evidence establishes placement as described below. Selecting another
 reference recomputes placement atomically. Relative identity alone does not
 synchronize files. Regeneration preserves the declaration and evidence.
@@ -436,7 +437,7 @@ ORDER BY _hs_session_id, _hs_source_id, _hs_source_sequence;
 Every name selects the same latest observation from any associated binding,
 including the last source sequence at equal timestamps. The value and actual
 origin field/sequence/time travel together. Carry remains bounded by source,
-session, recording and reset segment. Mappings do not align sources or sessions.
+session and recording. Mappings do not align sources or sessions.
 A held query snapshot keeps its mapping and durable view definitions after another
 client saves an edit.
 
@@ -449,8 +450,8 @@ reopen, regeneration and backup/restore. Earlier metadata and archives are rejec
 without mutation or conversion; there is no upgrade command or automatic migration.
 
 Clock alignment uses the current schema-12 interpretation contract and archive format 6. Earlier library formats are rejected without migration.
-`catalog alignments --robot ID` reports each continuity segment's offset, method,
-measured residual, warning and evidence. `catalog sources` summarizes all segments.
+`catalog alignments --robot ID` reports each source's offset, method,
+measured residual, warning and evidence. `catalog sources` summarizes each source's method.
 
 Only WPILog 1.0 `/SystemStats/EpochTimeMicros` int64 observations preceded by true
 `/SystemStats/SystemTimeValid` boolean are epoch anchors. At least two anchors
@@ -466,29 +467,29 @@ Use the `snapshot_id` from discovery as the expected revision:
 
 ```text
 hawk-scope --library PATH catalog alignments --robot ROBOT
-hawk-scope --library PATH alignment --session SESSION --reference SOURCE --segment 0 --expected-revision REVISION
+hawk-scope --library PATH alignment --session SESSION --reference SOURCE --expected-revision REVISION
 hawk-scope --library PATH alignment --session SESSION --expected-revision REVISION
 ```
 
-The chosen reference segment has relative offset zero. Both operations recompute
+The chosen reference source has relative offset zero. Both operations recompute
 atomically and reject stale revisions. Discovery and desktop refresh show the
 committed interpretation; an existing query result does not silently refresh.
 
 Analytical rows compute session time as raw time plus offset. Fields and aliases
 expose `_origin_source_id`, `_origin_field_id`, `_origin_sequence`,
 `_origin_time_us` and `_origin_session_time_us`. Cross-source carry requires a
-strictly earlier observation inside overlapping established segment intervals.
+strictly earlier observation inside the overlapping time ranges of placed sources.
 Equal-time updates within a source retain sequence order. Competing external
-origins at the same latest time are absent. Resets start empty; unsupported or
-unplaced segments retain independent local values. Raw telemetry is unchanged.
+origins at the same latest time are absent. Unsupported or unplaced sources
+retain independent local values. Raw telemetry is unchanged.
 
 ### Preview and apply an alignment correction
 
-Discover source, segment and field IDs with `catalog alignments` and `catalog fields`.
+Discover source and field IDs with `catalog alignments` and `catalog fields`.
 Save a request JSON outside the library (replace IDs with discovered values):
 
 ```json
-{"session":"SESSION","source":"TARGET","segment":0,"field":"TARGET_FIELD","reference_source":"REFERENCE","reference_segment":0,"reference_field":"REFERENCE_FIELD","proposal":{"method":"manual_offset","offset_us":-100}}
+{"session":"SESSION","source":"TARGET","field":"TARGET_FIELD","reference_source":"REFERENCE","reference_field":"REFERENCE_FIELD","proposal":{"method":"manual_offset","offset_us":-100}}
 ```
 
 ```powershell
@@ -497,7 +498,7 @@ hawk-scope --library LIB --json alignment-apply --artifact review.html --digest 
 ```
 
 Open `review.html` offline and review its before/after plots, observation table,
-source/segment IDs, proposed offset and digest before applying. Output must be a
+source IDs, proposed offset and digest before applying. Output must be a
 new file outside the library. Preview never changes catalog metadata. Apply uses
 the exact reviewed report and explicit digest; changed reports or stale catalog
 inputs fail without changing alignment. The digest checks selection/integrity,
@@ -509,15 +510,15 @@ For correlation use `{"method":"correlation","min_offset_us":-130,
 "max_offset_us":-70,"step_us":10}`. Select compatible numeric measurements from the same recorded signal or from paths linked by an explicit signal mapping.
 Correlation uses Pearson similarity on exact matching timestamps at each lag,
 without interpolation; at least four pairs and half the smaller signal are
-required. Each selected segment allows 4096 samples and the range allows 1001
+required. Each selected field allows 4096 samples and the range allows 1001
 lags. Integer correlation values must fit exact double precision (absolute value
 at most 2^53). Duplicate times, flat/nonfinite inputs, arithmetic overflow, and best-score
 ties within 1e-9 are rejected. Similarity is not timing confidence. No drift or
 automatic application occurs.
 
 Manual/correlation placements keep measured uncertainty and residual unknown and
-allow only source-local carry. New imports preserve corrections when original
-segment bounds and reference placement are unchanged. Explicit `alignment`
+allow only source-local carry. New imports preserve corrections when the
+source's time range and reference placement are unchanged. Explicit `alignment`
 recomputation or reference selection clears corrections. Regeneration and backup
 preserve accepted placements. Older application versions reject the new methods;
 use this version when reopening or restoring corrected libraries.

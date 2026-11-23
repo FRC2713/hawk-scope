@@ -92,14 +92,14 @@ fn durable_analytical_exact_oracle_origins_bindings_and_regeneration() {
         .readable_names(Some(&robot), &fixture::control())
         .unwrap();
     let expected = json!([
+        [null, null, "2"],
+        ["5", "3", "3"],
         ["42", "10", "10"],
         ["42", "10", "15"],
-        ["42", "10", "20"],
-        [null, null, null],
-        ["5", "3", null]
+        ["42", "10", "20"]
     ]);
     let origin_sql = format!(
-        "SELECT x,x_origin_time_us,session_time_us FROM signals.robot WHERE source_key='{}' ORDER BY segment_id,source_time_us",
+        "SELECT x,x_origin_time_us,session_time_us FROM signals.robot WHERE source_key='{}' ORDER BY source_time_us",
         names
             .sources
             .iter()
@@ -173,7 +173,7 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
         )
         .unwrap();
     let held = library.snapshot(&fixture::control()).unwrap();
-    let sql = "SELECT speed FROM signals.robot ORDER BY segment_id,source_time_us";
+    let sql = "SELECT speed FROM signals.robot ORDER BY source_time_us";
     assert_eq!(
         encoded(external(&root, "before", sql)["rows"].clone()),
         json!([["7"], ["7"]])
@@ -215,7 +215,7 @@ fn mapping_changes_preserve_held_graph_and_reject_stale_edits() {
         external(
             &root,
             "after",
-            "SELECT x,y FROM signals.robot ORDER BY segment_id,source_time_us"
+            "SELECT x,y FROM signals.robot ORDER BY source_time_us"
         )["rows"],
         json!([[7, null], [7, 9]])
     );

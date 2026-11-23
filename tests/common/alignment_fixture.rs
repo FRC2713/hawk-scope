@@ -57,7 +57,7 @@ pub fn adapter_cases(
     let project = |source: &str, field: &str| {
         let column = field.replace('"', "\"\"");
         format!(
-            "SELECT source_time_us,session_time_us,\"{column}\",\"{column}_origin_time_us\" FROM lake.signals.\"{}\" WHERE source_key='{}' ORDER BY segment_id,source_time_us",
+            "SELECT source_time_us,session_time_us,\"{column}\",\"{column}_origin_time_us\" FROM lake.signals.\"{}\" WHERE source_key='{}' ORDER BY source_time_us",
             name.replace('"', "\"\""),
             b::source_key(library, source)
         )
@@ -145,11 +145,11 @@ pub fn adapter_cases(
         ),
         status: "Clock anchors",
         rows: rows(json!([
-            ["0", "10", "10", null, null],
-            ["0", "11", "11", null, null],
-            ["0", "15", "15", null, null],
-            ["0", "20", "20", "8", "16"],
-            ["0", "30", "30", null, null]
+            ["10", "10", null, null],
+            ["11", "11", null, null],
+            ["15", "15", null, null],
+            ["20", "20", "8", "16"],
+            ["30", "30", null, null]
         ])),
     });
     let path = directory.join("alignment-adapter-transition-reference.wpilog");
@@ -255,10 +255,8 @@ pub fn candidate_requests(
         requests.push(CandidateRequest {
             session: session.clone(),
             source,
-            segment: 0,
             field,
             reference_source: reference.clone(),
-            reference_segment: 0,
             reference_field: reference_field.clone(),
             proposal,
         });

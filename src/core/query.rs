@@ -869,7 +869,7 @@ mod tests {
                 let conn = library
                     .connect(false, &Control::new(Duration::from_secs(30)))
                     .unwrap();
-                conn.execute_batch("BEGIN; UPDATE catalog.sources SET decoder='unsupported'; DELETE FROM catalog.session_references; DELETE FROM catalog.alignment_settings; DELETE FROM catalog.alignments; DELETE FROM catalog.source_segments; COMMIT")
+                conn.execute_batch("BEGIN; UPDATE catalog.sources SET decoder='unsupported'; DELETE FROM catalog.session_references; DELETE FROM catalog.alignments; COMMIT")
                     .unwrap();
                 drop(conn);
                 let c = Control::new(Duration::from_secs(30));

@@ -169,12 +169,12 @@ def main():
     binding = next(b for b in discovery['analytical'] if x['id'] in b['field_ids'] and not b['signal_id'])
     speed = binding['column']
     analytical = ("SELECT 'A' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,"
-        + 'segment_id AS segment,source_time_us AS time,session_time_us AS session_time,'
+        + 'source_time_us AS time,session_time_us AS session_time,'
         + identifier(speed) + ' AS speed,' + identifier(speed + '_origin_time_us') + ' AS speed_origin_time,'
         + 'y,y_origin_time_us AS y_origin_time FROM ' + binding['relation']
         + ' WHERE session_key=' + literal(tokens['SESSION_KEY_A']) + ' AND source_key=' + literal(tokens['SOURCE_KEY_A']))
     for name, sql, row_key, column_key, order in [('raw', raw, 'raw_rows', 'raw_columns', '_hs_source_sequence'),
-                                        ('analytical', analytical, 'before_rows', 'columns', 'segment_id,source_time_us')]:
+                                        ('analytical', analytical, 'before_rows', 'columns', 'source_time_us')]:
         sql += ' ORDER BY ' + order
         (evidence / (name + '.sql')).write_text(sql, encoding='utf-8')
         result = run(['query', '--sql', sql])

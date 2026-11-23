@@ -12,10 +12,8 @@ const WARNING: &str = "Timing uncertainty unknown; source-local carry only";
 pub struct CandidateRequest {
     pub session: String,
     pub source: String,
-    pub segment: i64,
     pub field: String,
     pub reference_source: String,
-    pub reference_segment: i64,
     pub reference_field: String,
     pub proposal: Proposal,
 }
@@ -46,7 +44,6 @@ pub struct CandidateReport {
 pub(crate) struct Placement {
     pub session: String,
     pub source: String,
-    pub segment: i64,
     pub start: i64,
     pub end: i64,
     pub offset: Option<i64>,
@@ -96,20 +93,19 @@ fn escape(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
-pub(crate) fn placement(conn: &Connection, source: &str, segment: i64) -> Result<Placement> {
-    let mut statement=conn.prepare("SELECT session_id,source_id,segment_id,start_time_us,end_time_us,offset_us,method FROM catalog.alignments WHERE source_id=? AND segment_id=?")?;
-    let mut rows = statement.query(params![source, segment])?;
+pub(crate) fn placement(conn: &Connection, source: &str) -> Result<Placement> {
+    let mut statement=conn.prepare("SELECT session_id,source_id,start_time_us,end_time_us,offset_us,method FROM catalog.alignments WHERE source_id=?")?;
+    let mut rows = statement.query([source])?;
     let row = rows
         .next()?
-        .ok_or_else(|| invalid("Source segment does not exist"))?;
+        .ok_or_else(|| invalid("Source has no clock placement"))?;
     Ok(Placement {
         session: row.get(0)?,
         source: row.get(1)?,
-        segment: row.get(2)?,
-        start: row.get(3)?,
-        end: row.get(4)?,
-        offset: row.get(5)?,
-        method: row.get(6)?,
+        start: row.get(2)?,
+        end: row.get(3)?,
+        offset: row.get(4)?,
+        method: row.get(5)?,
     })
 }
 fn fingerprint(conn: &Connection, c: &Control) -> Result<String> {
@@ -123,9 +119,7 @@ fn fingerprint(conn: &Connection, c: &Control) -> Result<String> {
         "signals",
         "signal_fields",
         "signal_aliases",
-        "source_segments",
         "session_references",
-        "alignment_settings",
         "alignments",
     ] {
         c.check()?;
@@ -162,17 +156,16 @@ fn samples(
     if !matches!(kind.as_str(), "double" | "float" | "int64") {
         return Err(invalid("Choose numeric fields"));
     }
-    // Segment by all observations before selecting a field: resets on other fields still matter.
     let column = match kind.as_str() {
         "int64" => "value_bigint",
         "float" => "value_float",
         _ => "value_double",
     };
     let sql = format!(
-        "WITH ordered AS (SELECT *,CASE WHEN source_time_us<lag(source_time_us) OVER (ORDER BY source_sequence) THEN 1 ELSE 0 END AS reset FROM telemetry.robot_{robot} WHERE source_id=?), segmented AS (SELECT *,sum(reset) OVER (ORDER BY source_sequence ROWS UNBOUNDED PRECEDING) AS segment FROM ordered) SELECT source_sequence,source_time_us,CAST({column} AS DOUBLE),CAST({column} AS VARCHAR) FROM segmented WHERE segment=? AND field_id=? ORDER BY source_sequence LIMIT 4097"
+        "SELECT source_sequence,source_time_us,CAST({column} AS DOUBLE),CAST({column} AS VARCHAR) FROM telemetry.robot_{robot} WHERE source_id=? AND field_id=? ORDER BY source_time_us,source_sequence LIMIT 4097"
     );
     let mut statement = conn.prepare(&sql)?;
-    let mut rows = statement.query(params![p.source, p.segment, field])?;
+    let mut rows = statement.query(params![p.source, field])?;
     let mut samples = Vec::new();
     while let Some(row) = rows.next()? {
         c.check()?;
@@ -189,7 +182,7 @@ fn samples(
     }
     if samples.is_empty() || samples.len() > 4096 {
         return Err(invalid(
-            "Select a segment with 1 to 4096 numeric observations",
+            "Choose a field with 1 to 4096 numeric observations",
         ));
     }
     Ok((
@@ -201,15 +194,15 @@ fn samples(
 }
 fn build(conn: &Connection, request: &CandidateRequest, c: &Control) -> Result<Candidate> {
     c.check()?;
-    let target = placement(conn, &request.source, request.segment)?;
-    let reference = placement(conn, &request.reference_source, request.reference_segment)?;
+    let target = placement(conn, &request.source)?;
+    let reference = placement(conn, &request.reference_source)?;
     if target.session != request.session
         || reference.session != request.session
         || target.method.as_deref() == Some("source_reference")
         || reference.method.as_deref() != Some("source_reference")
     {
         return Err(invalid(
-            "Choose a target and the established reference segment in the same session",
+            "Choose a target and the established reference source in the same session",
         ));
     }
     let (target_label, kind, _, target_samples) = samples(conn, &target, &request.field, c)?;
@@ -391,14 +384,12 @@ fn render(candidate: &Candidate) -> Result<CandidateReport> {
         format!(" Similarity: {score:.6}; {} matching observations. Similarity does not measure timing uncertainty.", candidate.overlap)
     });
     let mut html = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Alignment candidate</title><style>body{{font:16px sans-serif;max-width:1100px;margin:2em auto}}td,th{{padding:.4em;border:1px solid #bbb}}svg{{border:1px solid #aaa;width:100%;height:220px}}polyline{{fill:none;stroke-width:2}}</style><h1>Alignment candidate</h1><p>Digest: {digest}</p><p>{}; proposed offset: {} us. Timing uncertainty unknown. Values carry forward only within each source.{similarity}</p><details><summary>Sources and field details</summary><p>Target: {} segment {} — {}<br>Reference: {} segment {} — {}</p></details>",
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Alignment candidate</title><style>body{{font:16px sans-serif;max-width:1100px;margin:2em auto}}td,th{{padding:.4em;border:1px solid #bbb}}svg{{border:1px solid #aaa;width:100%;height:220px}}polyline{{fill:none;stroke-width:2}}</style><h1>Alignment candidate</h1><p>Digest: {digest}</p><p>{}; proposed offset: {} us. Timing uncertainty unknown. Values carry forward only within each source.{similarity}</p><details><summary>Sources and field details</summary><p>Target: {} — {}<br>Reference: {} — {}</p></details>",
         escape(method),
         candidate.offset_us,
         escape(&candidate.target.source),
-        candidate.target.segment,
         escape(&candidate.target_label),
         escape(&candidate.reference.source),
-        candidate.reference.segment,
         escape(&candidate.reference_label)
     );
     for (title, offset) in [
@@ -482,7 +473,9 @@ fn render(candidate: &Candidate) -> Result<CandidateReport> {
     }
     html.push_str(&format!("</table><details><summary>Candidate data</summary><pre id=\"candidate\">{}</pre></details></html>",escape(&payload)));
     if html.len() > MAX_ARTIFACT_BYTES {
-        return Err(invalid("Report exceeds 1 MiB; select a smaller segment"));
+        return Err(invalid(
+            "Report exceeds 1 MiB; choose a field with fewer observations",
+        ));
     }
     Ok(CandidateReport {
         html,
@@ -553,7 +546,7 @@ impl Library {
         if encode(&build(&conn, &candidate.request, c)?)? != encode(&candidate)? {
             return Err(invalid("Candidate does not match its bound inputs"));
         }
-        conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=? AND segment_id=?",params![candidate.offset_us,candidate.method,WARNING,payload,candidate.target.source,candidate.target.segment])?;
+        conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=?",params![candidate.offset_us,candidate.method,WARNING,payload,candidate.target.source])?;
         super::alignment::validate(&conn)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         c.check()?;
@@ -563,19 +556,17 @@ impl Library {
 }
 
 pub(crate) fn accepted(conn: &Connection) -> Result<Vec<(Candidate, String)>> {
-    let mut statement=conn.prepare("SELECT evidence_json,source_id,segment_id FROM catalog.alignments WHERE method IN ('manual_offset','manual_event','correlation')")?;
+    let mut statement=conn.prepare("SELECT evidence_json,source_id FROM catalog.alignments WHERE method IN ('manual_offset','manual_event','correlation')")?;
     let mut rows = statement.query([])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         let text: String = row.get(0)?;
         let candidate: Candidate = serde_json::from_str(&text)
             .map_err(|_| Error::new("invalid_catalog", "Invalid accepted alignment evidence"))?;
-        if candidate.target.source != row.get::<_, String>(1)?
-            || candidate.target.segment != row.get::<_, i64>(2)?
-        {
+        if candidate.target.source != row.get::<_, String>(1)? {
             return Err(Error::new(
                 "invalid_catalog",
-                "Accepted alignment evidence belongs to another segment",
+                "Accepted alignment evidence belongs to another source",
             ));
         }
         result.push((candidate, text));
@@ -583,26 +574,20 @@ pub(crate) fn accepted(conn: &Connection) -> Result<Vec<(Candidate, String)>> {
     Ok(result)
 }
 pub(crate) fn association_matches(conn: &Connection, candidate: &Candidate) -> Result<bool> {
-    let current = placement(conn, &candidate.target.source, candidate.target.segment)?;
+    let current = placement(conn, &candidate.target.source)?;
     Ok(current.session == candidate.target.session
         && current.start == candidate.target.start
         && current.end == candidate.target.end
-        && placement(
-            conn,
-            &candidate.reference.source,
-            candidate.reference.segment,
-        )? == candidate.reference)
+        && placement(conn, &candidate.reference.source)? == candidate.reference)
 }
 pub(crate) fn validate_accepted(conn: &Connection) -> Result<()> {
     let library: String = conn.query_row("SELECT id FROM catalog.library", [], |r| r.get(0))?;
     for (candidate, _) in accepted(conn)? {
-        let current = placement(conn, &candidate.target.source, candidate.target.segment)?;
+        let current = placement(conn, &candidate.target.source)?;
         let fields: i64 = conn.query_row("SELECT (SELECT count(*) FROM catalog.fields WHERE id=? AND source_id=?) + (SELECT count(*) FROM catalog.fields WHERE id=? AND source_id=?)",params![candidate.request.field,candidate.target.source,candidate.request.reference_field,candidate.reference.source],|r|r.get(0))?;
         if candidate.version != 1
             || candidate.request.source != candidate.target.source
-            || candidate.request.segment != candidate.target.segment
             || candidate.request.reference_source != candidate.reference.source
-            || candidate.request.reference_segment != candidate.reference.segment
             || candidate.request.session != candidate.target.session
             || candidate.reference.session != candidate.target.session
             || candidate.reference.method.as_deref() != Some("source_reference")
@@ -628,7 +613,7 @@ pub(crate) fn recompute_preserving(conn: &Connection, session: &str, c: &Control
     super::alignment::recompute(conn, session, c)?;
     for (candidate, evidence) in previous {
         if candidate.target.session == session && association_matches(conn, &candidate)? {
-            conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=? AND segment_id=?",params![candidate.offset_us,candidate.method,WARNING,evidence,candidate.target.source,candidate.target.segment])?;
+            conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=?",params![candidate.offset_us,candidate.method,WARNING,evidence,candidate.target.source])?;
         }
     }
     Ok(())

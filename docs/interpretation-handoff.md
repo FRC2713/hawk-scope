@@ -25,20 +25,21 @@ embedded double quotes. Do not derive identity from labels or construct columns
 from a renamed field. Unknown identifiers fail; SQL predicates alone select data.
 
 Raw relations preserve each observation, source timestamp, sequence and typed
-value. `epochs` and `signals` have robot, session and source keys, `segment_id`,
+value. `epochs` and `signals` have robot, session and source keys,
 `source_time_us` and `session_time_us`; offsets, methods and uncertainty are in
 `catalog.alignments`. Sessions remain separate
 timelines; comparisons must explicitly project, UNION or JOIN them. Catalog
 selection is not an implicit SQL filter. SQL without ORDER BY promises no order.
 
-`epochs` and `signals` have one row per source timestamp within a segment; the
-last value by source sequence wins at a timestamp, and `observations` keeps every
-value. Averages over them are per epoch. Local carry stays within the
-robot/session/recording/source/continuity segment. A reset or timestamp regression
-starts empty before the regressing observation. Outer time filters retain needed
-predecessors. No resampling or expiry is implicit. A value and its origin time
-travel together; absent values have absent origins. Compute local age from source
-time minus origin time within one segment.
+`epochs` and `signals` have one row per source timestamp; the last value by
+source sequence wins at a timestamp, and `observations` keeps every value.
+Averages over them are per epoch. Each source file has one continuous clock:
+neither WPILog nor Hoot restarts its clock inside a file, and Hoot logs store
+frames late (seconds late on a CANivore). Local carry follows source time within
+the robot/session/recording/source, so a late value takes its place by time.
+Outer time filters retain needed predecessors. No resampling or expiry is
+implicit. A value and its origin time travel together; absent values have absent
+origins. Compute local age from source time minus origin time.
 
 ## Names and reviewed placement
 
@@ -50,25 +51,25 @@ There is no fuzzy matching, alias chain, conversion or cross-robot association.
 All discovered names return the same value and actual origin. Raw data is unchanged.
 
 The first supported WPILog 1.0 or Hoot 19 source establishes the session reference.
-Its reference segment has offset zero without subtracting file start. Disconnected
-and reset segments retain null shared placement. Exact supported epoch anchors or
+The reference source has offset zero without subtracting file start. Other sources
+retain null shared placement until evidence places them. Exact supported epoch anchors or
 unique enable transitions can establish automatic offsets; headers and filenames
 cannot. Zero residual is not absolute timing accuracy. `signals` never carries
 across sources. The agent guide's cross-source query takes a strictly earlier
-value inside overlapping established intervals; ties and unknown alignment give
+value inside the overlapping time ranges of placed sources; ties and unknown alignment give
 null.
 
 For a correction, use `alignment-preview --request request.json --output review.html`
 then `alignment-apply --artifact review.html --digest DIGEST`. Target/reference
-must belong to the same session. The request names source/segment/field and
-reference source/segment/field plus a `manual_offset`, `manual_event` or
+must belong to the same session. The request names source/field and
+reference source/field plus a `manual_offset`, `manual_event` or
 `correlation` proposal. See [README examples](../README.md#preview-and-apply-an-alignment-correction).
 Preview writes an offline report outside the library, without changing placement.
 Review its observations, before/after placement, method, warning and digest. Apply
 checks the report and explicit digest against current inputs; `stale_candidate`
 requires a fresh preview and review. A digest verifies integrity/selection, not
 authorship. Manual/correlation placement leaves uncertainty and residual null and
-permits source-local carry only. Resets remain unplaced. Explicit alignment
+permits source-local carry only. Explicit alignment
 recomputation/reference selection clears corrections. Regeneration retains them.
 
 ## Query results and snapshots
@@ -101,7 +102,7 @@ Regeneration uses hash/length-verified managed originals, retaining source/field
 identities, mappings, placement, provenance and raw timestamps. Archive 6 includes
 all application tables and referenced originals with logical types/counts/hashes.
 Restore validates into a new library using matching DuckDB/DuckLake/SQLite runtime
-versions. Preserve schema 12/layout 1/archive 6 and extend round-trip tests when
+versions. Preserve schema 14/layout 1/archive 6 and extend round-trip tests when
 adding durable data. Future durable objects/files need explicit archive coverage.
 Do not delete original or lock files manually. Maintenance is not corruption repair.
 
@@ -119,7 +120,7 @@ All output destinations must be new. Comparison verification clears/restores
 and uses the adjacent runtime. Each child has a 30-second process deadline. Three
 normal-import synthetic WPILogs create two sessions: old-name A, reference B and
 renamed target C in session B. Nine observations exercise exact integers,
-equal-time updates, local carry, resets, aliases and reviewed -100 us placement.
+equal-time updates, local carry, late values, aliases and reviewed -100 us placement.
 `comparison-expected.json` is an independent literal oracle; only identity tokens
 are substituted. Complete selected raw/analytical rows are checked before/after
 preview, stale refusal and apply. Full rows, names, placement and original hashes
@@ -150,8 +151,8 @@ separately as exercised or not exercised, never inferred from relocation.
    Inspect old/new field bindings, shared names, target placement/warnings and
    distinct recordings. Verify no UI suggests that the sessions share a clock.
 3. In SQL, paste `comparison.sql`. Confirm nine rows against the bundled oracle,
-   including exact `9007199254740993`, target times 10/20, null uncertainty, and
-   reset rows with null session time and no carried speed at target sequence 2.
+   including exact `9007199254740993`, target session times -98/-97/10/20 after
+   review, null uncertainty, and target late values at source times 2 and 3 first.
    Inspect/copy the exact integer cell. Run `raw-comparison.sql` and confirm target
    raw times remain 110/120/2/3. Run either alias SQL and compare values/origins.
 4. Keep a result open, edit a shared name through field details, and confirm the

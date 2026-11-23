@@ -186,12 +186,12 @@ def main():
         raw = 'SELECT ' + identity + ',' + identifier(x['column_name']) + ' AS speed,' + identifier(y['column_name']) + ' AS y FROM ' + x['relation'] + where
         binding = next(b for b in discovery['analytical'] if x['id'] in b['field_ids'] and not b['signal_id'])
         speed_name = binding['column']
-        analytical = (literal(label) + ' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,segment_id AS segment,source_time_us AS time,session_time_us AS session_time,'
+        analytical = (literal(label) + ' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,source_time_us AS time,session_time_us AS session_time,'
             + identifier(speed_name) + ' AS speed,' + identifier(speed_name + '_origin_time_us') + ' AS speed_origin_time,y,y_origin_time_us AS y_origin_time FROM ' + binding['relation']
             + ' WHERE session_key=' + literal(tokens[f'SESSION_KEY_{label}']) + ' AND source_key=' + literal(tokens[f'SOURCE_KEY_{label}']))
         analytical = 'SELECT ' + analytical
         datasets = []
-        for name, sql, row_key, column_key, order in [('Raw', raw, 'raw_rows', 'raw_columns', '_hs_source_sequence'), ('Interpreted', analytical, 'before_rows', 'columns', 'segment_id,source_time_us')]:
+        for name, sql, row_key, column_key, order in [('Raw', raw, 'raw_rows', 'raw_columns', '_hs_source_sequence'), ('Interpreted', analytical, 'before_rows', 'columns', 'source_time_us')]:
             record = run(['query', '--sql', sql + ' ORDER BY ' + order, '--max-rows', '100', '--max-bytes', '65536'])
             data = record['response']['data']
             assert data['rows'] == [r for r in oracle[row_key] if r[0] == label], (label,name,data)
@@ -202,16 +202,16 @@ def main():
                 recording_id=recording['id'], recording_name=recording.get('name') or 'Recording ' + label,
                 source_id=source['id'], source_name=fixtures[0 if label == 'A' else 2][1], field_ids=[x['id'],y['id']])],
                 origins='Interpreted rows are epochs; speed_origin_time is the source time each filled value was logged. Raw values are observations.',
-                continuity='Source sequence orders observations; the interpreted segment column preserves resets. No lines connect observations.',
+                continuity='Source sequence orders observations; interpreted rows follow source time, one clock per source file. No lines connect observations.',
                 alignment='A is its source reference; C has unknown session placement. Datasets retain separate snapshots.',
                 uncertainty='Unknown; interpreted uncertainty is null, not zero.')
             datasets.append(dict(name=name, evidence=record, context=context, charts=[dict(title=name + ' speed', x=5,
                 x_label='Source sequence' if name == 'Raw' else 'Source time (us)', y_label='Speed (unit unknown)', series=[dict(column=7, label=name)])]))
         findings = (['Raw speed is 9007199254740993, 42, then null. Interpreted speed is 42 at 10 us, where 42 was logged last, and 42 carried at 20 us.',
                      'At time 20 us, interpreted speed carries from time 10 us. Timing uncertainty is unknown.']
-                    if label == 'A' else ['C resets at source time 2 us. Speed and its origin are absent there; the earlier speed is not carried across the reset.',
+                    if label == 'A' else ['C logged y at 2 us and speed at 3 us after its later values. They take their place by time: at 110 us y still carries 9 from 2 us.',
                                           'Session placement and timing uncertainty remain unknown.'])
-        documents.append(dict(title='Comparison / ' + session['name'] + ' / ' + label, question=QUESTION if label == 'A' else 'Inspect C reset continuity.', findings=findings, datasets=datasets))
+        documents.append(dict(title='Comparison / ' + session['name'] + ' / ' + label, question=QUESTION if label == 'A' else 'Inspect C late values.', findings=findings, datasets=datasets))
     # Render with the library unavailable. The writer has no CLI dependency.
     unavailable = output / 'library-unavailable'
     library.rename(unavailable)

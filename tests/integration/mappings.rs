@@ -4,7 +4,7 @@ use hawk_scope::core::{import::ImportDestination, mappings::SignalInput, query::
 use serde_json::json;
 
 #[test]
-fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
+fn aliases_follow_latest_binding_late_values_and_pinned_mapping() {
     let (dir, library, robot) = common::setup();
     let path = dir.path().join("renames.wpilog");
     fixture::write(
@@ -60,18 +60,18 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         )
         .unwrap();
     // Old and new both log at 10: the later one by source sequence wins that epoch.
-    // The reset at 2 starts a segment that carries nothing from before it.
+    // Ticks at 2 and old at 3 are logged late; they fill in time order, before 10.
     let _ = (&old, &new);
     let a_key = fixture::source_key(&library, &a);
     let expected = vec![
-        vec![json!("42"), json!("10")],
-        vec![json!("42"), json!("10")],
         vec![json!(null); 2],
         vec![json!("5"), json!("3")],
+        vec![json!("42"), json!("10")],
+        vec![json!("42"), json!("10")],
     ];
     for i in 0..10 {
         let sql = format!(
-            "SELECT alias{i},alias{i}_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY segment_id,source_time_us"
+            "SELECT alias{i},alias{i}_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY source_time_us"
         );
         assert_eq!(
             held.execute(&sql, Limits::default(), &fixture::control())
@@ -81,7 +81,7 @@ fn aliases_follow_latest_binding_reset_and_pinned_mapping() {
         );
     }
     let current_sql = format!(
-        "SELECT replacement,replacement_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY segment_id,source_time_us"
+        "SELECT replacement,replacement_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{a_key}' ORDER BY source_time_us"
     );
     assert_eq!(
         library
@@ -363,7 +363,8 @@ fn mappings_survive_reopen_regeneration_and_backup() {
     let mut saved = library
         .update_signal(&robot, &first.id, 1, &input, &fixture::control())
         .unwrap();
-    let sql = "SELECT speed,speed_origin_time_us FROM lake.signals.\"Test\" ORDER BY segment_id,source_time_us";
+    let sql =
+        "SELECT speed,speed_origin_time_us FROM lake.signals.\"Test\" ORDER BY source_time_us";
     let expected = library
         .query(sql, Limits::default(), &fixture::control())
         .unwrap()

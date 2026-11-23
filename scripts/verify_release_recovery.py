@@ -180,7 +180,7 @@ def _verify(c):
     queries += ['SELECT * FROM catalog.signals ORDER BY id',
                 'SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name',
                 'SELECT * FROM catalog.signal_fields ORDER BY signal_id,field_id',
-                'SELECT * FROM catalog.alignments ORDER BY source_id,segment_id',
+                'SELECT * FROM catalog.alignments ORDER BY source_id',
                 'SELECT * FROM catalog.sessions ORDER BY id',
                 'SELECT * FROM catalog.sources ORDER BY id']
     baseline = []

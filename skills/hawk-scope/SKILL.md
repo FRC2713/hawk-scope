@@ -38,9 +38,9 @@ Choose the requested action before following the analysis steps below:
 3. Read [knowledge-contract.md](knowledge-contract.md) and proactively search applicable knowledge now, before analysis. Inspect its source evidence and distinguish recalled claims from current telemetry. For a general inventory question, discover robot/season scope first; do not use maintenance-wide recall.
 4. Write one SELECT/WITH using discovered identifiers and explicit robot, session
    and source predicates. Quote identifiers with doubled embedded double quotes.
-   Order observations by source sequence (including equal timestamps and resets).
+   Order observations by source time, then source sequence for equal times.
    From `signals`, name only the signals you need, and select each one's
-   `<name>_origin_time_us` with attribution, time, segment and alignment.
+   `<name>_origin_time_us` with attribution, time and alignment.
    Averages over `signals` are per epoch, not per recorded value or per second. For aggregates, retain the contributing context in
    accompanying evidence. Execute bounded queries through the helper only.
    Use the four published readable examples and the observations/epochs/signals distinction in query-contract.md.

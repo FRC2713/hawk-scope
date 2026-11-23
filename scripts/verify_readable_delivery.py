@@ -23,9 +23,9 @@ def require(condition, message):
 # same rows even when a predicate or ordering clause has disappeared.
 TASK_CLAUSES = {
     'raw': """FROM observations."Readable robot" WHERE session_key='Duplicate' AND source_key='old_speed' AND "old_speed" IS NOT NULL ORDER BY source_sequence LIMIT 1000""",
-    'session': """FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, segment_id, source_time_us LIMIT 1000""",
+    'session': """FROM signals."Readable robot" WHERE session_key='Duplicate' ORDER BY source_key, source_time_us LIMIT 1000""",
     'comparison': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') GROUP BY robot_key, session_key ORDER BY session_key LIMIT 1000""",
-    'rename': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, segment_id, source_time_us LIMIT 1000""",
+    'rename': """FROM signals."Readable robot" WHERE session_key IN ('Duplicate','Duplicate_2') ORDER BY session_key, source_key, source_time_us LIMIT 1000""",
 }
 
 

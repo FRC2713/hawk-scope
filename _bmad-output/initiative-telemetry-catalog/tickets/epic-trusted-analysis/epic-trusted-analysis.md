@@ -47,7 +47,7 @@ An analyst can compare recordings with explicit signal identity, alignment and c
 ## Done when
 
 - Robot-isolated raw and analytical queries preserve attribution and resolve equivalent renames without semantic/unit/type conversion.
-- Paired fixtures verify offsets, uncertainty, resets and safe continuity; candidate previews do not mutate metadata and stale apply is rejected.
+- Paired fixtures verify offsets, uncertainty, late values and safe continuity; candidate previews do not mutate metadata and stale apply is rejected.
 - Concurrent desktop/CLI runs retain starting inputs while later queries observe committed changes.
 - Deliver an installed comparison increment demonstrating two sessions across a rename and alignment correction.
 

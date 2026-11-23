@@ -861,7 +861,7 @@ fn cli_alignment_discovery_reference_and_stale_request() {
     assert_eq!(discovery["ok"], true, "{discovery}");
     let revision = discovery["data"]["snapshot_id"].as_str().unwrap();
     let sql = format!(
-        "SELECT a.session_time_us,g.offset_us,g.method,g.residual_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+        "SELECT a.session_time_us,g.offset_us,g.method,g.residual_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' WHERE a.source_key='{}' ORDER BY a.source_time_us",
         b::source_key(&lib, &target)
     );
     let before = run(&["query", "--sql", &sql]);
@@ -940,7 +940,7 @@ fn cli_candidate_preview_apply_and_exact_rows() {
         );
         let method = ["manual_offset", "manual_event", "correlation"][index];
         let sql = format!(
-            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{}' WHERE a.source_key='{}' ORDER BY a.source_time_us",
             request.source,
             b::source_key(&lib, &request.source)
         );

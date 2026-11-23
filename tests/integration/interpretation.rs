@@ -106,7 +106,7 @@ fn interpretation_oracle_snapshot_and_recovery() {
         .rows[0][0],
         "1"
     );
-    // Eight metadata columns, then each signal and its origin time.
+    // Seven metadata columns, then each signal and its origin time.
     assert_eq!(
         old.columns
             .iter()
@@ -118,7 +118,6 @@ fn interpretation_oracle_snapshot_and_recovery() {
             "session_key",
             "session_name",
             "source_key",
-            "segment_id",
             "source_time_us",
             "session_time_us",
             "x",
@@ -362,91 +361,78 @@ fn carried_arrays_opaque_values_and_field_lifecycles_remain_exact() {
 }
 
 #[test]
-fn repeated_times_after_a_reset_stay_in_their_own_segment() {
+fn late_values_fill_in_time_order_within_one_clock() {
     let (dir, library, robot) = common::setup();
-    let path = dir.path().join("repeated-reset.wpilog");
-    // The clock goes back to 10 and repeats both earlier timestamps.
-    fixture::integers(&path, &[(1, 10, 1), (2, 20, 2), (2, 10, 3), (1, 20, 4)]);
+    let path = dir.path().join("late-values.wpilog");
+    // File order is not time order: y at 10 and x at 10 arrive after later times, as Hoot frames
+    // do. A source file has one clock, so these are late values, not a restart.
+    fixture::integers(
+        &path,
+        &[
+            (1, 10, 1),
+            (2, 30, 2),
+            (2, 10, 3),
+            (1, 20, 4),
+            (2, 20, 5),
+            (1, 10, 6),
+        ],
+    );
     let source = fixture::import(
         &library,
         &path,
         &robot,
         ImportDestination::CreateSession {
-            label: "Reset".into(),
+            label: "Late".into(),
         },
     );
     let key = fixture::source_key(&library, &source);
-    let expected = vec![
-        vec![
-            json!("0"),
-            json!("10"),
-            json!("1"),
-            Value::Null,
-            json!("10"),
-            Value::Null,
-        ],
-        vec![
-            json!("0"),
-            json!("20"),
-            json!("1"),
-            json!("2"),
-            json!("10"),
-            json!("20"),
-        ],
-        vec![
-            json!("1"),
-            json!("10"),
-            Value::Null,
-            json!("3"),
-            Value::Null,
-            json!("10"),
-        ],
-        vec![
-            json!("1"),
-            json!("20"),
-            json!("4"),
-            json!("3"),
-            json!("20"),
-            json!("10"),
-        ],
-    ];
+    // At equal times the value later in the file wins (x is 6 at 10), and filling follows time.
     assert_eq!(
         rows(
             &library,
             &format!(
-                "SELECT segment_id,source_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{key}' ORDER BY segment_id,source_time_us"
-            )
-        ),
-        expected
-    );
-    // The bounds come from publication, not from the order of values at query time.
-    assert_eq!(
-        rows(
-            &library,
-            &format!(
-                "SELECT segment_id,first_sequence,last_sequence FROM catalog.source_segments WHERE source_id='{source}' ORDER BY segment_id"
+                "SELECT source_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{key}' ORDER BY source_time_us"
             )
         ),
         vec![
-            vec![json!("0"), json!("0"), json!("1")],
-            vec![json!("1"), json!("2"), json!("3")]
+            vec![
+                json!("10"),
+                json!("6"),
+                json!("3"),
+                json!("10"),
+                json!("10")
+            ],
+            vec![
+                json!("20"),
+                json!("4"),
+                json!("5"),
+                json!("20"),
+                json!("20")
+            ],
+            vec![
+                json!("30"),
+                json!("4"),
+                json!("2"),
+                json!("20"),
+                json!("30")
+            ],
         ]
     );
-    // Filtering after filling keeps the carried value; it never crosses the reset.
+    // One placement covers the whole file.
     assert_eq!(
         rows(
             &library,
             &format!(
-                "SELECT segment_id,y FROM lake.signals.\"Test\" WHERE source_key='{key}' AND source_time_us=20 ORDER BY segment_id"
+                "SELECT start_time_us,end_time_us FROM catalog.alignments WHERE source_id='{source}'"
             )
         ),
-        vec![vec![json!("0"), json!("2")], vec![json!("1"), json!("3")]]
+        vec![vec![json!("10"), json!("30")]]
     );
     assert_eq!(
         rows(
             &library,
             &format!("SELECT count(*) FROM lake.observations.\"Test\" WHERE source_key='{key}'")
         ),
-        vec![vec![json!("4")]]
+        vec![vec![json!("6")]]
     );
 }

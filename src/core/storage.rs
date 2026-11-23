@@ -3,7 +3,7 @@ use duckdb::{Connection, params};
 use locking::Lock;
 
 /// Library metadata version. Libraries in another version are recreated and reimported.
-pub(crate) const SCHEMA_VERSION: i64 = 13;
+pub(crate) const SCHEMA_VERSION: i64 = 14;
 /// The raw SQL star projection is a durable part of the catalog contract.
 pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
     let invalid: i64 = conn.query_row("SELECT
@@ -412,9 +412,7 @@ impl Library {
  CREATE TABLE IF NOT EXISTS catalog.sessions (id VARCHAR, robot_id VARCHAR, kind VARCHAR, event VARCHAR, match_number BIGINT, match_type BIGINT, name VARCHAR, modified_sequence BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.practice_metadata (session_id VARCHAR, tags VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.session_references (session_id VARCHAR, source_id VARCHAR, method VARCHAR, version INTEGER);
- CREATE TABLE IF NOT EXISTS catalog.source_segments (source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT, first_sequence BIGINT, last_sequence BIGINT, session_key VARCHAR, source_key VARCHAR);
- CREATE TABLE IF NOT EXISTS catalog.alignment_settings (session_id VARCHAR, segment_id BIGINT, revision BIGINT);
- CREATE TABLE IF NOT EXISTS catalog.alignments (session_id VARCHAR, source_id VARCHAR, segment_id BIGINT, start_time_us BIGINT, end_time_us BIGINT, offset_us BIGINT, method VARCHAR, residual_us BIGINT, uncertainty_us BIGINT, anchor_count BIGINT, warning VARCHAR, evidence_json VARCHAR);
+ CREATE TABLE IF NOT EXISTS catalog.alignments (session_id VARCHAR, source_id VARCHAR, session_key VARCHAR, source_key VARCHAR, start_time_us BIGINT, end_time_us BIGINT, offset_us BIGINT, method VARCHAR, residual_us BIGINT, uncertainty_us BIGINT, anchor_count BIGINT, warning VARCHAR, evidence_json VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.recordings (id VARCHAR, session_id VARCHAR, clock VARCHAR, alignment VARCHAR);
  CREATE TABLE IF NOT EXISTS catalog.sources (id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, sha256 VARCHAR, byte_length BIGINT, retained_path VARCHAR, original_path VARCHAR, decoder VARCHAR, format_version INTEGER, revision BIGINT, modified_sequence BIGINT, publication_token VARCHAR, observations BIGINT);
  CREATE TABLE IF NOT EXISTS catalog.fields (id VARCHAR, robot_id VARCHAR, source_id VARCHAR, entry_id BIGINT, lifecycle BIGINT, name VARCHAR, declared_type VARCHAR, column_name VARCHAR, metadata VARCHAR);
@@ -754,13 +752,13 @@ impl Library {
             let filter = robot
                 .map(|r| format!(" WHERE s.robot_id={}", literal(r)))
                 .unwrap_or_default();
-            return snapshot.execute(&format!("SELECT a.*,s.robot_id,ref.source_id AS reference_source_id,cfg.segment_id AS reference_segment_id FROM catalog.alignments a JOIN catalog.sources s ON s.id=a.source_id LEFT JOIN catalog.session_references ref ON ref.session_id=a.session_id LEFT JOIN catalog.alignment_settings cfg ON cfg.session_id=a.session_id{filter}"),query::Limits::default(),c);
+            return snapshot.execute(&format!("SELECT a.*,s.robot_id,ref.source_id AS reference_source_id FROM catalog.alignments a JOIN catalog.sources s ON s.id=a.source_id LEFT JOIN catalog.session_references ref ON ref.session_id=a.session_id{filter}"),query::Limits::default(),c);
         }
         if kind == "sources" {
             let filter = robot
                 .map(|id| format!(" WHERE s.robot_id={}", literal(id)))
                 .unwrap_or_default();
-            return snapshot.execute(&format!("SELECT s.*, coalesce((SELECT string_agg(coalesce(a.method,'unknown'), ', ' ORDER BY a.segment_id) FROM catalog.alignments a WHERE a.source_id=s.id),'unknown') AS alignment,ref.method AS reference_method,ref.version AS reference_version FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id{filter}"), query::Limits::default(),c);
+            return snapshot.execute(&format!("SELECT s.*, coalesce((SELECT a.method FROM catalog.alignments a WHERE a.source_id=s.id),'unknown') AS alignment,ref.method AS reference_method,ref.version AS reference_version FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id LEFT JOIN catalog.session_references ref ON ref.session_id=r.session_id AND ref.source_id=s.id{filter}"), query::Limits::default(),c);
         }
         let filter = if let Some(robot) = robot {
             if kind == "recordings" {

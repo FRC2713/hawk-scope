@@ -11,7 +11,6 @@ const METADATA: &[&str] = &[
     "session_key",
     "session_name",
     "source_key",
-    "segment_id",
     "source_time_us",
     "source_sequence",
     "session_time_us",
@@ -584,7 +583,7 @@ impl Discovery {
             .iter()
             .find(|s| s.entity_id == decl.source_id)?;
         Some(format!(
-            "SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY segment_id, source_time_us LIMIT 1000",
+            "SELECT robot_key, session_key, source_key, source_time_us, session_time_us, {} FROM {} WHERE session_key={} AND source_key={} ORDER BY source_time_us LIMIT 1000",
             quote_identifier(&binding.column),
             binding.relation,
             literal(&session.key),
@@ -758,8 +757,8 @@ pub(crate) fn analytical_bindings(
             aliases: names.into_iter().skip(1).collect(), logical_type, declared_type: declared,
             origin_columns: vec![format!("{column}{ORIGIN_TIME}")],
             relation: relation.clone(),
-            session_example: format!("SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, segment_id, source_time_us LIMIT 1000"),
-            rename_example: format!("SELECT robot_key, session_key, source_key, segment_id, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, segment_id, source_time_us LIMIT 1000"),
+            session_example: format!("SELECT robot_key, session_key, source_key, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {session_predicate} ORDER BY source_key, source_time_us LIMIT 1000"),
+            rename_example: format!("SELECT robot_key, session_key, source_key, source_time_us, session_time_us, {quoted} FROM {relation} WHERE {rename_predicate} ORDER BY session_key, source_key, source_time_us LIMIT 1000"),
             comparison_example,
         });
     };
@@ -912,7 +911,7 @@ impl query::Snapshot {
             c.check()?;
             validate(conn)?;
             c.check()?;
-            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"One row per source timestamp within a clock segment. Each named signal is filled forward within its session, source and segment, and <name>_origin_time_us is the source time it was logged. Filtering after filling keeps carried values. Averages are per epoch, not per recorded value or per second. Each named signal adds work, so name only the signals you need. Times are microseconds; session_time_us is null when alignment is unknown.".into(),semantics:"Raw observations grouped by recorded signal and SQL type. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
+            let mut result=Discovery{snapshot_id:self.snapshot_id.clone(),robots:vec![],sessions:vec![],sources:vec![],fields:vec![],analytical:vec![],analytical_relations:vec![],analytical_semantics:"One row per source timestamp. Each named signal is filled forward in time within its session and source, and <name>_origin_time_us is the source time it was logged. Filtering after filling keeps carried values. Averages are per epoch, not per recorded value or per second. Each named signal adds work, so name only the signals you need. Times are microseconds; session_time_us is null when alignment is unknown.".into(),semantics:"Raw observations grouped by recorded signal and SQL type. Times are source microseconds. Sparse fields are null. Equal-time events retain source_sequence; sources have independent clocks.".into()};
             let title = SESSION_TITLE_SQL;
             let practice = practice_join("lake.");
             let sql = format!(
@@ -1055,10 +1054,7 @@ impl query::Snapshot {
                         .map(|n| {
                             (
                                 n.to_string(),
-                                if matches!(
-                                    *n,
-                                    "segment_id" | "source_time_us" | "session_time_us"
-                                ) {
+                                if matches!(*n, "source_time_us" | "session_time_us") {
                                     "BIGINT"
                                 } else {
                                     "VARCHAR"

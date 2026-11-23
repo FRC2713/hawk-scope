@@ -44,10 +44,8 @@ fn singleton_series_remain_visible_when_aligned() {
             &CandidateRequest {
                 session,
                 source: target.clone(),
-                segment: 0,
                 field: base::declaration(&lib, &target, "speed"),
                 reference_source: reference.clone(),
-                reference_segment: 0,
                 reference_field: base::declaration(&lib, &reference, "speed"),
                 proposal: Proposal::ManualOffset { offset_us: -100 },
             },
@@ -105,15 +103,13 @@ fn preview_apply_exact_rows_and_snapshot() {
     let mut request = CandidateRequest {
         session,
         source: target.clone(),
-        segment: 0,
         field: base::declaration(&lib, &target, "speed"),
         reference_source: reference.clone(),
-        reference_segment: 0,
         reference_field: base::declaration(&lib, &reference, "speed"),
         proposal: Proposal::ManualOffset { offset_us: -100 },
     };
     let sql = format!(
-        "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+        "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"Test\" a JOIN catalog.alignments g ON g.source_id='{target}' WHERE a.source_key='{}' ORDER BY a.source_time_us",
         base::source_key(&lib, &target)
     );
     let held = lib.snapshot(&base::control()).unwrap();
@@ -247,10 +243,7 @@ fn preview_apply_exact_rows_and_snapshot() {
             .collect();
         assert_eq!(actual, expected);
     }
-    let placement = rows(
-        &lib,
-        "SELECT * FROM catalog.alignments ORDER BY source_id,segment_id",
-    );
+    let placement = rows(&lib, "SELECT * FROM catalog.alignments ORDER BY source_id");
     let before_import = lib
         .preview_alignment_candidate(&request, &base::control())
         .unwrap();
@@ -307,13 +300,8 @@ fn preview_apply_exact_rows_and_snapshot() {
         .snapshot_id
         .parse()
         .unwrap();
-    lib.establish_alignment(
-        &request.session,
-        Some((&target, 0)),
-        revision,
-        &base::control(),
-    )
-    .unwrap();
+    lib.establish_alignment(&request.session, Some(&target), revision, &base::control())
+        .unwrap();
     assert_eq!(
         lib.apply_alignment_candidate(
             &before_reference.html,
@@ -331,10 +319,7 @@ fn preview_apply_exact_rows_and_snapshot() {
 fn invalid_stale_cancelled_and_wrong_library_are_atomic() {
     let (dir, lib, robot) = common::setup();
     let mut request = fixture::candidate_requests(&lib, dir.path(), &robot).remove(0);
-    let before = rows(
-        &lib,
-        "SELECT * FROM catalog.alignments ORDER BY source_id,segment_id",
-    );
+    let before = rows(&lib, "SELECT * FROM catalog.alignments ORDER BY source_id");
     let report = lib
         .preview_alignment_candidate(&request, &base::control())
         .unwrap();
@@ -398,10 +383,7 @@ fn invalid_stale_cancelled_and_wrong_library_are_atomic() {
     );
     assert_eq!(
         before,
-        rows(
-            &lib,
-            "SELECT * FROM catalog.alignments ORDER BY source_id,segment_id"
-        )
+        rows(&lib, "SELECT * FROM catalog.alignments ORDER BY source_id")
     );
     // Even an unrelated catalog mutation invalidates the starting review snapshot.
     lib.create_robot("Changed", 2026, None, &base::control())
@@ -414,10 +396,7 @@ fn invalid_stale_cancelled_and_wrong_library_are_atomic() {
     );
     assert_eq!(
         before,
-        rows(
-            &lib,
-            "SELECT * FROM catalog.alignments ORDER BY source_id,segment_id"
-        )
+        rows(&lib, "SELECT * FROM catalog.alignments ORDER BY source_id")
     );
 }
 
@@ -478,9 +457,7 @@ fn correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples() {
             session: session.clone(),
             field: base::declaration(&lib, &source, "signal"),
             source,
-            segment: 0,
             reference_source: reference.clone(),
-            reference_segment: 0,
             reference_field: reference_field.clone(),
             proposal: Proposal::Correlation {
                 min_offset_us: -120,
@@ -511,7 +488,7 @@ fn correlation_rejects_periodic_flat_insufficient_and_nonfinite_samples() {
 }
 
 #[test]
-fn corrected_reset_segment_keeps_empty_local_history() {
+fn manual_alignment_places_late_values_at_their_own_time() {
     let (dir, lib, robot) = common::setup();
     let path = dir.path().join("reference.wpilog");
     fixture::numeric(&path, 0);
@@ -520,14 +497,15 @@ fn corrected_reset_segment_keeps_empty_local_history() {
         &path,
         &robot,
         ImportDestination::CreateSession {
-            label: "Reset".into(),
+            label: "Late".into(),
         },
     );
     let session = rows(&lib, "SELECT id FROM catalog.sessions")[0][0]
         .as_str()
         .unwrap()
         .to_owned();
-    let path = dir.path().join("reset.wpilog");
+    // Times 10 and 20 are logged after 100 and 110: late values, not a new clock.
+    let path = dir.path().join("late.wpilog");
     base::integers(&path, &[(1, 100, 7), (2, 110, 8), (2, 10, 9), (1, 20, 10)]);
     let source = base::import(
         &lib,
@@ -540,10 +518,8 @@ fn corrected_reset_segment_keeps_empty_local_history() {
     let request = CandidateRequest {
         session,
         source: source.clone(),
-        segment: 1,
         field: base::declaration(&lib, &source, "y"),
         reference_source: reference.clone(),
-        reference_segment: 0,
         reference_field: base::declaration(&lib, &reference, "speed"),
         proposal: Proposal::ManualOffset { offset_us: 0 },
     };
@@ -556,15 +532,15 @@ fn corrected_reset_segment_keeps_empty_local_history() {
         serde_json::json!(rows(
             &lib,
             &format!(
-                "SELECT segment_id,source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{}' ORDER BY segment_id,source_time_us",
+                "SELECT source_time_us,session_time_us,x,y,x_origin_time_us,y_origin_time_us FROM lake.signals.\"Test\" WHERE source_key='{}' ORDER BY source_time_us",
                 base::source_key(&lib, &source)
             )
         )),
         json!([
-            ["0", "100", null, "7", null, "100", null],
-            ["0", "110", null, "7", "8", "100", "110"],
-            ["1", "10", "10", null, "9", null, "10"],
-            ["1", "20", "20", "10", "9", "20", "10"]
+            ["10", "10", null, "9", null, "10"],
+            ["20", "20", "10", "9", "20", "10"],
+            ["100", "100", "7", "9", "100", "10"],
+            ["110", "110", "7", "8", "100", "110"]
         ])
     );
 }
@@ -622,10 +598,8 @@ fn correlation_rejects_finite_samples_with_overflowed_variance() {
     let request = CandidateRequest {
         session,
         source: sources[1].clone(),
-        segment: 0,
         field: fields[1].clone(),
         reference_source: sources[0].clone(),
-        reference_segment: 0,
         reference_field: fields[0].clone(),
         proposal: Proposal::Correlation {
             min_offset_us: 0,

@@ -109,16 +109,16 @@ stored SQL hashes, and published column discovery before reporting success.
 
 ## Application queries and interpretation
 
-`raw.robot_<id>` is the durable raw computation relation, and readable `observations` projects it. `epochs.<robot>` has one row per session, source, clock segment and source timestamp, and `signals.<robot>` fills each signal over it with `<name>_origin_time_us`. Queries bind directly to durable relations; historical memory relations are not synthesized. Query history retains submitted SQL unchanged.
+`raw.robot_<id>` is the durable raw computation relation, and readable `observations` projects it. `epochs.<robot>` has one row per session, source and source timestamp (each source file has one clock), and `signals.<robot>` fills each signal over it with `<name>_origin_time_us`. Queries bind directly to durable relations; historical memory relations are not synthesized. Query history retains submitted SQL unchanged.
 
 Read snapshots validate native
 stored SQL and the ordered column manifest against their publication fingerprint;
 they never invoke the publisher's semantic generator or rebind every unused view. Missing or modified views
 fail explicitly. Mapping changes publish affected robot definitions in the same
-transaction. Alignment joins authoritative segment/alignment tables dynamically.
+transaction. Epochs join the authoritative per-source alignment table dynamically.
 Use `BEGIN`/`COMMIT` around related external queries to retain one interpretation.
 `signals` contains sample-driven carry with field/source/sequence/source-time/
-session-time origins. Unknown alignment, reset boundaries and competing origins
+session-time origins. Unknown alignment and competing origins
 remain meaningful nulls; cross-source carry is strictly earlier and bounded by
 established alignment evidence. See `discovery.contract` and `discovery.columns`.
 

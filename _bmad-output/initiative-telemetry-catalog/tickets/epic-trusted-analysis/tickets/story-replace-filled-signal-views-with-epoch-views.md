@@ -19,24 +19,24 @@ Today's `signals` views fill every column for every recorded value, so a two-col
 The published shape, with metadata columns shortened:
 
 ```sql
--- one row per session, source, segment and timestamp; null means not logged at that timestamp
+-- one row per session, source and timestamp; null means not logged at that timestamp
 CREATE VIEW epochs."148" AS
-SELECT session_key, source_key, segment_id, source_time_us,
+SELECT session_key, source_key, source_time_us,
        arg_max(value_double, CASE WHEN column_name = '<column>' THEN source_sequence END)
          AS "SystemStats/BatteryVoltage"
        -- one line per signal
-FROM <telemetry joined to fields and to segment bounds, which store session_key and source_key>
-GROUP BY session_key, source_key, segment_id, source_time_us;
+FROM <telemetry joined to fields and to each source's placement row, which stores session_key and source_key>
+GROUP BY session_key, source_key, source_time_us;
 -- display names and session titles are joined afterwards, without correlated subqueries
 
 CREATE VIEW signals."148" AS
-SELECT session_key, source_key, segment_id, source_time_us,
+SELECT session_key, source_key, source_time_us,
        last_value("SystemStats/BatteryVoltage" IGNORE NULLS) OVER w AS "SystemStats/BatteryVoltage",
        last_value(CASE WHEN "SystemStats/BatteryVoltage" IS NOT NULL THEN source_time_us END IGNORE NULLS)
          OVER w AS "SystemStats/BatteryVoltage_origin_time_us"
        -- two lines per signal
 FROM epochs."148"
-WINDOW w AS (PARTITION BY session_key, source_key, segment_id ORDER BY source_time_us
+WINDOW w AS (PARTITION BY session_key, source_key ORDER BY source_time_us
              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
 
 -- what a user writes
@@ -68,30 +68,31 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
    **When** `signals` is queried for x and y,
    **Then** it returns exactly these seven rows:
 
-   | Source | Segment | Time (us) | x | y | x origin time | y origin time |
-   | --- | --- | --- | --- | --- | --- | --- |
-   | A | 0 | 10 | 42 | null | 10 | null |
-   | A | 0 | 15 | 42 | 7 | 10 | 15 |
-   | A | 0 | 20 | 42 | 8 | 10 | 20 |
-   | A | 1 | 2 | null | 9 | null | 2 |
-   | A | 1 | 3 | 5 | 9 | 3 | 2 |
-   | B | 0 | 10 | null | 11 | null | 10 |
-   | B | 0 | 12 | 6 | 11 | 12 | 10 |
+   | Source | Time (us) | x | y | x origin time | y origin time |
+   | --- | --- | --- | --- | --- | --- |
+   | A | 2 | null | 9 | null | 2 |
+   | A | 3 | 5 | 9 | 3 | 2 |
+   | A | 10 | 42 | 9 | 10 | 2 |
+   | A | 15 | 42 | 7 | 10 | 15 |
+   | A | 20 | 42 | 8 | 10 | 20 |
+   | B | 10 | null | 11 | null | 10 |
+   | B | 12 | 6 | 11 | 12 | 10 |
 
    **And** the last value by source sequence wins within a timestamp, while `observations` still returns all eight values.
    **And** a timestamp where none of the requested signals changed still has a row, without needing a `/Timestamp` field.
 
-3. **Clock resets** (R4, R6)
-   **Given** a source whose clock goes backward and repeats timestamps from its earlier segment,
+3. **Late values in one clock** (R4, R6)
+   **Given** a source whose values are not stored in time order, as Hoot logs store frames late,
    **When** either relation is queried,
-   **Then** the segments never share a row and no value carries across the reset.
-   **And** segment membership comes from sequence bounds recorded at publication, not from a window over every value at query time. Each bound also records the immutable session and source keys, so a session filter reaches the telemetry scan (1 of 61 files for the smallest match) and `count(*)` computes no signal.
+   **Then** each value takes its place by source time, filling follows source time, and at equal times the value later in the file wins.
+   **And** each source file has one clock and one placement row, never split by file order. The row records the immutable session and source keys, so a session filter reaches the telemetry scan and `count(*)` computes no signal.
+   _(Replaced 2026-11-22. The original criterion split a source at every backwards timestamp; see Notes.)_
 
 4. **Filters after filling** (R1, R6)
    **Given** a signal last logged before a requested time range,
    **When** the query filters `signals` by that range,
    **Then** every row in the range has the carried value.
-   **And** filling never crosses a session, source or segment.
+   **And** filling never crosses a session or source.
 
 5. **Column selection** (R1, R7)
    **Given** a query naming some columns of `signals`,
@@ -108,8 +109,8 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 7. **Age and provenance** (R4, R6)
    **Given** any filled value, including one from a mapped field,
    **When** `signals` is queried,
-   **Then** `<name>_origin_time_us` is the source time of the observation that supplied it, on the same source clock and segment, and is null exactly when the value is null. A repeated identical value that was logged again moves it forward.
-   **And** age is `source_time_us` minus that time, and origin session time is that time plus the segment's offset, or null when alignment is unknown.
+   **Then** `<name>_origin_time_us` is the source time of the observation that supplied it, on the same source clock, and is null exactly when the value is null. A repeated identical value that was logged again moves it forward.
+   **And** age is `source_time_us` minus that time, and origin session time is that time plus the source's offset, or null when alignment is unknown.
    **And** the documented provenance query on `observations` or `raw` returns the contributing field and sequence. The contributing source is the row's own source.
 
 8. **Sampling and other sources** (R4, R6)
@@ -178,7 +179,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 ## Notes
 
 - Decision: 2026-11-22 - The user chose import as is, an epoch view for easier queries, a macro that fills selected columns, and a story that begins with a runtime test of that macro.
-- Source conflict: interpretation contract, Samples - It requires a row for every recorded value and forbids timestamp-only deduplication. Epochs give one row per timestamp within a segment.
+- Source conflict: interpretation contract, Samples - It requires a row for every recorded value and forbids timestamp-only deduplication. Epochs give one row per timestamp within a source.
 - Source conflict: interpretation contract, Value origin; external DuckLake contract, Acceptance - They keep six per-value origin fields and cross-source carry in the analytical view. This story keeps origin time in the `signals` view and moves the rest to documented queries.
 - Decision: 2026-11-22 - Averages are per epoch. The old average repeated a value once for every value logged in that loop, so loops with more changes counted more. On the ten matches, mean roboRIO input current (`SystemStats/BatteryCurrent`) is 0.1–1.8% lower per epoch, and weighting epochs by values logged reproduces the old averages within 0.002%.
 - Decision: 2026-11-22 - Cross-source carry leaves the default relation and becomes a documented query. A helper may follow if that query is needed often; it is not part of this story.
@@ -201,4 +202,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
   - With the parser's connection limited to 256 MB, operator-dense SQL validated at 128 KiB and failed with a normal out-of-memory error at 256 KiB. A larger parser limit has not been tested.
 - Risk: high, because wrong grouping or filling silently changes conclusions. Beyond the criteria, have someone who did not write the SQL check the expected-row manifest and compare a real match with an independent decoder such as bigdata.
 - Decision: 2026-11-22 - Accepted for now and to revisit: planning grows with a robot's total signal count, about 1.1 ms per signal even when a query names three (2.85 s at 2,488 signals; results-3.md). Revisit when a robot nears 1,200 signals. Options then include narrower published views, for example one per subsystem.
-- Evidence: 2026-11-22 criterion 8 ran on the only surviving real pair, a truncated Q48 WPILog and Hoot. Automatic alignment was refused and manual alignment needs numeric fields, so only the unknown-alignment path was exercised; it returned null as specified. An aligned real pair remains untested.
+- Evidence: 2026-11-22 criterion 8 first ran on the short Q48 recording made after a code restart (complete files, earlier misdescribed as truncated). Automatic alignment was refused and manual alignment needs numeric fields, so only the unknown-alignment path was exercised; it returned null as specified. An aligned real pair remains untested.
+- Decision: 2026-11-22 - The user replaced criterion 3 and removed segments: each source file has one continuous clock. Neither WPILog nor Hoot restarts its clock inside a file. Hoot logs store frames late (27,467 late values in the full Q48 roboRIO log, up to 1.66 s; 55,731 frames in its CANivore log, up to 8 s), so splitting at every backwards timestamp cut the roboRIO log into 2,341 segments and restarted filling at each. A threshold could not separate lateness from a restart. The reset rule came from story 3.1's test plan, not from real logs. Library format 14, SQL contract and generator 4; `catalog.source_segments` and `catalog.alignment_settings` are removed and `catalog.alignments` has one row per source. The earlier decision to store sequence bounds per segment is superseded.
+- Evidence: 2026-11-22 full Q48 import (WPILog, roboRIO and CANivore Hoot) stopped at the 4 GiB cap on the CANivore log before this change; not retried. The memory cause is not yet measured. See results-3.md.
+- Open: 2026-11-22 - WPILog clock anchors on real logs differ by up to about 1.2 s, so the exact-equality rule never accepts them ("Conflicting clock anchors"). A tolerance is a separate decision, deferred by the user until after the segment removal.

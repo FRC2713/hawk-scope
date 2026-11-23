@@ -110,66 +110,18 @@ pub fn expected() -> Vec<Value> {
     vec![
         json!([["10", "10"]]),
         json!([
-            [
-                "Readable robot",
-                "new speed",
-                "new speed",
-                "0",
-                "10",
-                "10",
-                "30"
-            ],
-            [
-                "Readable robot",
-                "new speed",
-                "new speed",
-                "0",
-                "20",
-                "20",
-                "30"
-            ]
+            ["Readable robot", "new speed", "new speed", "10", "10", "30"],
+            ["Readable robot", "new speed", "new speed", "20", "20", "30"]
         ]),
         json!([
             ["Readable robot", "new speed", 30.0],
             ["Readable robot", "old speed", 10.0]
         ]),
         json!([
-            [
-                "Readable robot",
-                "new speed",
-                "new speed",
-                "0",
-                "10",
-                "10",
-                "30"
-            ],
-            [
-                "Readable robot",
-                "new speed",
-                "new speed",
-                "0",
-                "20",
-                "20",
-                "30"
-            ],
-            [
-                "Readable robot",
-                "old speed",
-                "old speed",
-                "0",
-                "10",
-                "10",
-                "10"
-            ],
-            [
-                "Readable robot",
-                "old speed",
-                "old speed",
-                "0",
-                "20",
-                "20",
-                "10"
-            ]
+            ["Readable robot", "new speed", "new speed", "10", "10", "30"],
+            ["Readable robot", "new speed", "new speed", "20", "20", "30"],
+            ["Readable robot", "old speed", "old speed", "10", "10", "10"],
+            ["Readable robot", "old speed", "old speed", "20", "20", "10"]
         ]),
     ]
 }

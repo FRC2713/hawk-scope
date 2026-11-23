@@ -86,7 +86,7 @@ prompts, attempts, commands, raw responses and answers. The automation runner's
 
 An independent reviewer compares actual executed SQL and answers with the
 withheld oracle: exact integers/nulls, duplicate observations, source/time origins,
-reset boundaries, context, limits, empty/rejected/unavailable distinctions,
+late values, context, limits, empty/rejected/unavailable distinctions,
 changed count, original history/report preservation, scope and revision behavior.
 Record name/date, per-phase pass/fail and evidence paths. Retain failed attempts;
 record recovery separately from first-attempt success.

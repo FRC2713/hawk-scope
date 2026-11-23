@@ -158,10 +158,8 @@ impl Fixture {
         CandidateRequest {
             session: self.session.clone(),
             source: self.sources[1].clone(),
-            segment: 0,
             field: self.x[1].clone(),
             reference_source: self.sources[0].clone(),
-            reference_segment: 0,
             reference_field: self.x[0].clone(),
             proposal: Proposal::ManualOffset { offset_us: -100 },
         }

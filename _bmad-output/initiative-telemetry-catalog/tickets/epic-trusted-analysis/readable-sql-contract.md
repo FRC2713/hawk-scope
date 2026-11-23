@@ -8,7 +8,7 @@ Adopted for planning on 2026-11-16 from research-readable-sql/research-readable-
 
 ## Published interface
 
-Story 3.17 amendment, 2026-11-22: `epochs.<robot_key>` has one row per session, source, clock segment and source timestamp, and `signals.<robot_key>` fills each signal over it with `<name>_origin_time_us`. Both replace the per-value filled views, with no legacy wrappers. Their metadata is `segment_id` and `session_time_us` instead of `source_sequence`. Comparisons average per epoch. Cross-source values and other provenance are documented queries in the agent guide.
+Story 3.17 amendment, 2026-11-22: `epochs.<robot_key>` has one row per session, source and source timestamp, and `signals.<robot_key>` fills each signal over it with `<name>_origin_time_us`. Both replace the per-value filled views, with no legacy wrappers. Their metadata is `session_time_us` instead of `source_sequence` (`segment_id` was removed in a later 2026-11-22 amendment: one clock per source file). Comparisons average per epoch. Cross-source values and other provenance are documented queries in the agent guide.
 
 Use native DuckDB `observations.<robot_key>` for raw observations and `signals.<robot_key>` for analytical samples. Register ordinary projections over the existing raw/analytical relations in each query snapshot, including their dependencies. No custom name resolver, SQL rewrite language, materialized telemetry copy, universal wide relation or per-session view fleet. Existing read-only SQL validation remains binding. Clients consume published identifiers, never derive them from display names.
 

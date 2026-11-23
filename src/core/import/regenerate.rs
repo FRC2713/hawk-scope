@@ -431,8 +431,11 @@ mod tests {
                 .code,
                 "indeterminate"
             );
-            conn.execute_batch("UPDATE catalog.raw_publications SET generator_version=3")
-                .unwrap();
+            conn.execute_batch(&format!(
+                "UPDATE catalog.raw_publications SET generator_version={}",
+                super::publication::GENERATOR_VERSION
+            ))
+            .unwrap();
         }
         assert_eq!(
             l.reconcile_regeneration(&source, result.revision, &initial.token, &cause)
@@ -443,7 +446,10 @@ mod tests {
         for (change, restore) in [
             (
                 "UPDATE catalog.library SET schema_version=99".to_string(),
-                "UPDATE catalog.library SET schema_version=13".to_string(),
+                format!(
+                    "UPDATE catalog.library SET schema_version={}",
+                    super::storage::SCHEMA_VERSION
+                ),
             ),
             (
                 "UPDATE catalog.sources SET decoder='unsupported'".to_string(),

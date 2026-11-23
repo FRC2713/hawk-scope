@@ -60,7 +60,7 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
         .unwrap();
     let held = library.snapshot(&fixture::control()).unwrap();
     let lazy = library.snapshot(&fixture::control()).unwrap();
-    let sql = "SELECT segment_id,source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_time_us\",y_origin_time_us FROM signals.\"Competition Robot\" WHERE session_key='Qualification test' ORDER BY segment_id,source_time_us";
+    let sql = "SELECT source_time_us,\"signal:signal:session_key\",y,\"signal:signal:session_key_origin_time_us\",y_origin_time_us FROM signals.\"Competition Robot\" WHERE session_key='Qualification test' ORDER BY source_time_us";
     let actual = held
         .execute(sql, Limits::default(), &fixture::control())
         .unwrap();
@@ -98,7 +98,9 @@ fn readable_signals_manifest_mapping_origins_and_snapshot() {
             .collect::<Vec<_>>()
             .join(",");
         held.execute(
-            &format!("SELECT {columns} FROM lake.signals.\"Competition Robot\" ORDER BY segment_id,source_time_us"),
+            &format!(
+                "SELECT {columns} FROM lake.signals.\"Competition Robot\" ORDER BY source_time_us"
+            ),
             Limits::default(),
             &fixture::control(),
         )

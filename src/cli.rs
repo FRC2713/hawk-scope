@@ -75,14 +75,12 @@ enum Command {
         #[arg(long)]
         digest: String,
     },
-    /// Establish alignment again, or select a reference segment in this session.
+    /// Establish alignment again, or select a reference source in this session.
     Alignment {
         #[arg(long)]
         session: String,
         #[arg(long)]
         reference: Option<String>,
-        #[arg(long, default_value_t = 0, requires = "reference")]
-        segment: i64,
         /// Snapshot ID returned by catalog discovery.
         #[arg(long)]
         expected_revision: i64,
@@ -763,12 +761,11 @@ fn dispatch(
             Command::Alignment {
                 session,
                 reference,
-                segment,
                 expected_revision,
             } => {
                 library.establish_alignment(
                     &session,
-                    reference.as_deref().map(|s| (s, segment)),
+                    reference.as_deref(),
                     expected_revision,
                     &control,
                 )?;

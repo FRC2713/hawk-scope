@@ -76,11 +76,10 @@ The counts differ because the log has long stretches without epochs; the grid fi
 
 ## Criterion 8 on a real WPILog and Hoot pair
 
-No complete pair exists any more. The team 2713 Qualification 48 logs listed in earlier notes are gone from
-Downloads, and the Desktop holds only WPILogs. The only surviving pair is the truncated copy an earlier import benchmark
-kept: the first 1.5 MB of the AdvantageKit WPILog (27,643 values, 294 epochs) and the first 80 KB of the roboRIO Hoot log
-(6,551 values, 5 Driver Station signals). Both were copied to the scratchpad and imported into one session of a
-disposable library.
+The first check used the short Q48 recording that started after a code restart at 00:19, kept by an earlier import
+benchmark: the 1.5 MB AdvantageKit WPILog (27,643 values, 294 epochs) and the 80 KB roboRIO Hoot log (6,551 values, 5
+Driver Station signals). An earlier version of this section called them truncated copies; they are complete files. Both
+were copied to the scratchpad and imported into one session of a disposable library.
 
 - Automatic alignment refused the Hoot log: the WPILog reference has 293 clock anchors that disagree, and the truncated
   Hoot log has no enable transitions. Its warning is "Conflicting clock anchors".
@@ -91,6 +90,52 @@ disposable library.
 
 So the query ran on real data only on its unknown-alignment path. Values from an aligned real pair, ties between real
 devices, and cost on a full Hoot log remain untested.
+
+### Full Q48 recording (2026-11-22, later)
+
+The user supplied the full match: `akit_26-03-15_00-12-14_marea_q48.wpilog` (49.5 MB), the roboRIO Hoot log (1.6 MB) and
+the CANivore Hoot log (31.3 MB, 1,489,413 raw frames), all from 00:12. Copies were imported into one session of a new
+disposable library, one CLI process per batch under a 4 GiB cap.
+
+- WPILog: 1,268,204 values in 21.9 s, peak 970 MiB, one segment.
+- Both Hoot logs in one batch: stopped at the cap (peak 4,098 MiB after 254 s). The roboRIO log was published (544,234
+  values); the CANivore log was not. Per AGENTS.md this was not retried.
+- The roboRIO log was split into **2,341 segments** (10 to 22,056 values, median 169). `alignment::segments` starts a new
+  segment whenever a value's time is earlier than the previous value's in source order. Hoot logs are not stored in
+  time order (the CANivore log has 55,731 out-of-order frames, up to 8 s late), so every late frame is treated as a clock
+  reset. In the epoch views this restarts last-value filling at every one of those boundaries.
+- Which import phase used the memory was not measured. Candidates: decoding, the segment query (which sorts every value
+  in the session by source and sequence) and the per-segment alignment work.
+
+## One clock per source file (format 14)
+
+Source state: `1757d02` plus the uncommitted segment removal. Library format 14, SQL contract and generator 4.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --lib -- --test-threads=4` | 138 passed, 5 failed (old version numbers hard-coded in tests, one consumer oracle); the 5 passed after fixes |
+| `cargo test --test integration --no-fail-fast -- --test-threads=4` | 115 passed, 9 failed, 2 ignored (schema 13 hard-coded in the external reader scripts, one late-value oracle); the 9 passed after fixes |
+| `cargo test --test isolated --bins -- --test-threads=4` | 23 and 3 passed |
+| `python -B -m unittest discover -s tests -p "test_*.py"` | 53 passed |
+| `verify-comparisons.ps1`, `verify_reports.py`, `verify_agent_skills.py` on a packaged debug build | all passed |
+
+Peak commit for the Rust suites was 3,472 MiB under the 4 GiB cap. Only `rustfmt` ran after these results.
+`verify_readable_delivery.py` needs build provenance and was not run.
+
+The full Q48 match, imported one log per capped process into a new disposable library:
+
+| Log | Values | Import | Peak commit | Before (segments) |
+| --- | --- | --- | --- | --- |
+| AdvantageKit WPILog | 1,268,204 | 16.0 s | 264 MiB | 21.9 s, 970 MiB |
+| roboRIO Hoot | 544,234 | 8.7 s | 200 MiB | with the CANivore log: stopped at 4,098 MiB |
+| CANivore Hoot | 37,127,859 | 191.6 s | 532 MiB | (as above) |
+
+Each source has one placement row. Filling now runs across the whole CANivore log: 840,343 epochs, of which 840,334 have
+`canivore_RobotEnable` (9 precede its first value). Alignment is still refused: the WPILog reference's 9,853 anchors
+differ by up to about 1.2 s, so it is marked "Conflicting clock anchors", which also blocks transition alignment of
+the Hoot logs. The documented cross-source query (WPILog target, `canivore_RobotEnable`) returned null for all 9,855
+epochs in 11.2 s and 11.8 s whole-process, peak 622 MiB under a 2 GiB cap. An aligned real pair still waits on the
+anchor tolerance decision.
 
 ## Fixes found by the suite
 

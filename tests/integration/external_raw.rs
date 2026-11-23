@@ -295,7 +295,7 @@ fn ordinary_readers_exact_rows_types_aliases_and_rollback() {
             "first_reader",
             "SELECT contract_version,generator_version,metadata_version FROM discovery.contract"
         )["rows"],
-        json!([[3, 3, 13]])
+        json!([[4, 4, 14]])
     );
     assert_eq!(
         external(
@@ -409,7 +409,7 @@ fn wider_publication_keeps_unrelated_robots_stable() {
         "24 fields / 4 robots fresh attach, bind, query: {:?}",
         start.elapsed()
     );
-    let sql = "SELECT \"field 0\",\"field 23\" FROM signals.\"Robot 0\" ORDER BY segment_id,source_time_us";
+    let sql = "SELECT \"field 0\",\"field 23\" FROM signals.\"Robot 0\" ORDER BY source_time_us";
     let start = std::time::Instant::now();
     assert_eq!(
         external(&root, "analytical_reader", sql)["rows"],

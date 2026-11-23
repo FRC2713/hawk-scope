@@ -13,14 +13,13 @@
       ["robot_key", "VARCHAR"],
       ["session_key", "VARCHAR"],
       ["source_key", "VARCHAR"],
-      ["segment_id", "BIGINT"],
       ["source_time_us", "BIGINT"],
       ["session_time_us", "BIGINT"],
       ["speed", "BIGINT"]
     ],
     "rows": [
-      ["Readable robot", "Duplicate", "old_speed", "0", "10", "10", "10"],
-      ["Readable robot", "Duplicate", "old_speed", "0", "20", "20", "10"]
+      ["Readable robot", "Duplicate", "old_speed", "10", "10", "10"],
+      ["Readable robot", "Duplicate", "old_speed", "20", "20", "10"]
     ]
   },
   "comparison": {
@@ -39,16 +38,15 @@
       ["robot_key", "VARCHAR"],
       ["session_key", "VARCHAR"],
       ["source_key", "VARCHAR"],
-      ["segment_id", "BIGINT"],
       ["source_time_us", "BIGINT"],
       ["session_time_us", "BIGINT"],
       ["speed", "BIGINT"]
     ],
     "rows": [
-      ["Readable robot", "Duplicate", "old_speed", "0", "10", "10", "10"],
-      ["Readable robot", "Duplicate", "old_speed", "0", "20", "20", "10"],
-      ["Readable robot", "Duplicate_2", "new_speed", "0", "10", "10", "30"],
-      ["Readable robot", "Duplicate_2", "new_speed", "0", "20", "20", "30"]
+      ["Readable robot", "Duplicate", "old_speed", "10", "10", "10"],
+      ["Readable robot", "Duplicate", "old_speed", "20", "20", "10"],
+      ["Readable robot", "Duplicate_2", "new_speed", "10", "10", "30"],
+      ["Readable robot", "Duplicate_2", "new_speed", "20", "20", "30"]
     ]
   }
 }

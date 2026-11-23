@@ -3,9 +3,9 @@ use super::*;
 use duckdb::{Connection, params};
 
 /// Version of the published SQL relations. Readers check it with the metadata version.
-pub(crate) const CONTRACT_VERSION: i64 = 3;
+pub(crate) const CONTRACT_VERSION: i64 = 4;
 /// Version of the SQL generator that wrote the relations.
-pub(crate) const GENERATOR_VERSION: i64 = 3;
+pub(crate) const GENERATOR_VERSION: i64 = 4;
 
 pub(crate) fn initialize(conn: &Connection) -> Result<()> {
     initialize_schema(conn)?;
@@ -22,7 +22,7 @@ pub(crate) fn initialize_schema(conn: &Connection) -> Result<()> {
 
 pub(crate) fn rebuild_discovery(conn: &Connection) -> Result<()> {
     conn.execute_batch(&format!("DELETE FROM catalog.discovery_publication;
-        CREATE OR REPLACE VIEW discovery.contract AS SELECT {CONTRACT_VERSION} AS contract_version,{GENERATOR_VERSION} AS generator_version,{} AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Epochs have one row per source timestamp within a clock segment; the last value logged at that time wins and null means not logged. Signals fill each value forward within its session, source and segment, and <name>_origin_time_us is the source time it was logged. Averages are per epoch.' AS semantics;
+        CREATE OR REPLACE VIEW discovery.contract AS SELECT {CONTRACT_VERSION} AS contract_version,{GENERATOR_VERSION} AS generator_version,{} AS metadata_version,'development-only' AS support_status,'microseconds' AS time_unit,'Observations are sparse raw rows. Epochs have one row per source timestamp; the last value logged at that time wins and null means not logged. Signals fill each value forward in time within its session and source, and <name>_origin_time_us is the source time it was logged. Averages are per epoch.' AS semantics;
         CREATE OR REPLACE VIEW discovery.identities AS SELECT b.kind,b.scope,b.entity_id,b.stable_key,b.preferred,a.name AS alias FROM catalog.name_bindings b JOIN catalog.name_aliases a ON a.kind=b.kind AND a.scope=b.scope AND a.entity_id=b.entity_id;
         CREATE OR REPLACE VIEW discovery.columns AS SELECT p.*,r.name AS robot_name,b.stable_key AS robot_key,c.signal_id,f.id AS field_id,f.name AS field_name,f.source_id,f.declared_type,f.metadata FROM catalog.published_columns p JOIN catalog.robots r ON r.id=p.robot_id JOIN catalog.name_bindings b ON b.kind='robot' AND b.entity_id=r.id LEFT JOIN catalog.name_aliases a ON a.kind='field' AND a.scope=p.robot_id AND a.name=p.column_name LEFT JOIN catalog.fields f ON f.id=a.entity_id LEFT JOIN catalog.signal_columns c ON c.field_id=f.id;
         CREATE OR REPLACE VIEW discovery.signal_declarations AS SELECT c.signal_id,f.* FROM catalog.fields f JOIN catalog.signal_columns c ON f.column_name='f_' || c.field_id;
@@ -162,7 +162,8 @@ fn published(conn: &Connection, robot: &str, c: &Control) -> Result<Vec<Publishe
     Ok(output)
 }
 
-/// One row per session, source, segment and source time. A signal is null where it was not logged.
+/// One row per session, source and source time. A signal is null where it was not logged.
+/// Each source file has one continuous clock, so values logged late still land at their own time.
 fn epochs_sql(signals: &[Published], robot: &str) -> String {
     let (mut pivot, mut projection) = (String::new(), String::new());
     for (index, signal) in signals.iter().enumerate() {
@@ -185,15 +186,15 @@ fn epochs_sql(signals: &[Published], robot: &str) -> String {
         }
     }
     let (title, practice) = (names::SESSION_TITLE_SQL, names::practice_join(""));
-    // Segment bounds carry the keys, so a filter on either reaches the telemetry scan.
+    // Placement rows carry the keys, so a filter on either reaches the telemetry scan.
     format!(
-        "WITH p AS (SELECT t.source_id,g.segment_id,g.session_key,g.source_key,t.source_time_us{pivot} FROM telemetry.robot_{robot} t JOIN catalog.fields f ON f.id=t.field_id JOIN catalog.source_segments g ON g.source_id=t.source_id AND t.source_sequence BETWEEN g.first_sequence AND g.last_sequence GROUP BY t.source_id,g.segment_id,g.session_key,g.source_key,t.source_time_us) SELECT rb.stable_key AS robot_key,r.name AS robot_name,p.session_key,{title} AS session_name,p.source_key,p.segment_id,p.source_time_us,p.source_time_us+a.offset_us AS session_time_us{projection} FROM p JOIN catalog.sources so ON so.id=p.source_id JOIN catalog.recordings rec ON rec.id=so.recording_id JOIN catalog.sessions s ON s.id=rec.session_id JOIN catalog.robots r ON r.id=so.robot_id JOIN catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope=''{practice} LEFT JOIN catalog.alignments a ON a.source_id=p.source_id AND a.segment_id=p.segment_id AND a.session_id=s.id"
+        "WITH p AS (SELECT t.source_id,a.session_id,a.session_key,a.source_key,a.offset_us,t.source_time_us{pivot} FROM telemetry.robot_{robot} t JOIN catalog.fields f ON f.id=t.field_id JOIN catalog.alignments a ON a.source_id=t.source_id GROUP BY t.source_id,a.session_id,a.session_key,a.source_key,a.offset_us,t.source_time_us) SELECT rb.stable_key AS robot_key,r.name AS robot_name,p.session_key,{title} AS session_name,p.source_key,p.source_time_us,p.source_time_us+p.offset_us AS session_time_us{projection} FROM p JOIN catalog.sources so ON so.id=p.source_id JOIN catalog.sessions s ON s.id=p.session_id JOIN catalog.robots r ON r.id=so.robot_id JOIN catalog.name_bindings rb ON rb.kind='robot' AND rb.entity_id=r.id AND rb.scope=''{practice}"
     )
 }
 
-/// Each signal filled forward within its session, source and segment, with the time it was logged.
+/// Each signal filled forward in time within its session and source, with the time it was logged.
 fn signals_sql(signals: &[Published], epochs: &str) -> String {
-    const WINDOW: &str = "OVER (PARTITION BY e.session_key,e.source_key,e.segment_id ORDER BY e.source_time_us ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)";
+    const WINDOW: &str = "OVER (PARTITION BY e.session_key,e.source_key ORDER BY e.source_time_us ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)";
     let mut projection = String::new();
     for name in signals.iter().flat_map(|s| &s.names) {
         let column = names::quote_identifier(name);
@@ -203,7 +204,7 @@ fn signals_sql(signals: &[Published], epochs: &str) -> String {
         ));
     }
     format!(
-        "SELECT e.robot_key,e.robot_name,e.session_key,e.session_name,e.source_key,e.segment_id,e.source_time_us,e.session_time_us{projection} FROM {epochs} e"
+        "SELECT e.robot_key,e.robot_name,e.session_key,e.session_name,e.source_key,e.source_time_us,e.session_time_us{projection} FROM {epochs} e"
     )
 }
 

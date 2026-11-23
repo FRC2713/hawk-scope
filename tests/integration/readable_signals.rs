@@ -318,7 +318,7 @@ fn readable_signals_competing_origins_remain_null() {
         actual
             .rows
             .iter()
-            .all(|row| row[3].is_null() && row[4].is_null())
+            .all(|row| row[2].is_null() && row[3].is_null())
     );
 }
 #[test]

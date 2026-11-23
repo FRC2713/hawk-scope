@@ -2643,7 +2643,7 @@ fn rendered_alignment_status_and_ordered_query() {
         .parse()
         .unwrap();
     app.library
-        .establish_alignment(&session, Some((&target, 0)), revision, &c())
+        .establish_alignment(&session, Some(&target), revision, &c())
         .unwrap();
     app.catalog = Catalog::load(&app.library, &c()).unwrap();
     let source = app.catalog.sources.iter().find(|s| s.id == target).unwrap();
@@ -2685,7 +2685,7 @@ fn rendered_accepted_alignment_methods_and_warnings() {
             "{visible}"
         );
         app.query.sql = format!(
-            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"{}\" a JOIN catalog.alignments g ON g.source_id='{}' AND g.segment_id=a.segment_id WHERE a.source_key='{}' ORDER BY a.source_time_us",
+            "SELECT a.session_time_us,g.method,g.uncertainty_us FROM lake.signals.\"{}\" a JOIN catalog.alignments g ON g.source_id='{}' WHERE a.source_key='{}' ORDER BY a.source_time_us",
             interpretation_fixture::robot_name(&app.library, &robot),
             request.source,
             interpretation_fixture::source_key(&app.library, &request.source)

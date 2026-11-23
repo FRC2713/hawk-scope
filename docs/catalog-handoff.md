@@ -380,3 +380,21 @@ The current development target is metadata 12 / typed-payload layout 1 / SQL con
 `repair` rebuilds missing or corrupt owned definitions and validates a fresh connection before success. Repeated successful calls preserve identity and publication sequence. Reads never run recovery implicitly. Archive 6 requires metadata 12 and reconstructs definitions from authoritative naming, mapping, alignment and telemetry tables in private staging, then atomically publishes only to an absent destination. Unknown public-name objects are never taken over; restore rejects unsupported versions and invalid paths/hashes/runtime.
 
 Routine maintenance retains historical snapshots and files. This is Windows development evidence only; installed release-platform acceptance and full epic regression remain deferred. See [the direct SQL guide](external-raw-development.md) for native-client preflight, exact runtime compatibility and recovery diagnostics.
+
+## One clock per source file (story 3.17 follow-up)
+
+The current development target is metadata 14 / typed-payload layout 1 / SQL contract 4 / generator 4 / archive 6.
+
+Earlier stories split a source into continuity segments whenever a value's time was earlier than the one before it in
+the file. Neither WPILog nor Hoot restarts its clock inside a file: WPILog uses the roboRIO's FPGA clock, which only
+resets on a reboot that ends the file, and a Phoenix logger restart writes a new Hoot file. Hoot logs do store frames
+late. The full MAREA Q48 roboRIO log has 27,467 late values (up to 1.66 s); its CANivore log has 55,731 late frames (up
+to 8 s). Segmenting on them split the 1.6 MB roboRIO log into 2,341 segments and restarted filling at each one.
+
+Each supported source file now has one continuous clock. `catalog.source_segments` and `catalog.alignment_settings`
+are removed; `catalog.alignments` has one row per supported source with observations, carrying its session and source
+keys, raw time range and placement. `epochs` and `signals` drop `segment_id`; filling follows source time within each
+session and source, and the value later in the file wins at equal times. The `alignment` command takes
+`--reference SOURCE` without a segment, and candidate requests name sources and fields only. Alignment reads only the
+clock and enable evidence fields, in time order, plus each source's time range. Startup validates key bindings, ranges,
+reference consistency and one row per source without scanning telemetry.

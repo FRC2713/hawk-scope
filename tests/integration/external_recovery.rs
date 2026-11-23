@@ -136,7 +136,7 @@ fn native_repair_archive_and_managed_regeneration() {
     let origins = external(
         &root,
         "origin_reader",
-        "SELECT * FROM signals.robot ORDER BY source_key,segment_id,source_time_us",
+        "SELECT * FROM signals.robot ORDER BY source_key,source_time_us",
     );
     mutate(&root, "DROP VIEW discovery.sources");
     let cancelled = Control::default();
@@ -199,7 +199,7 @@ fn native_repair_archive_and_managed_regeneration() {
         external(
             &root,
             "repaired",
-            "SELECT * FROM signals.renamed ORDER BY source_key,segment_id,source_time_us"
+            "SELECT * FROM signals.renamed ORDER BY source_key,source_time_us"
         ),
         origins
     );
@@ -243,7 +243,7 @@ fn native_repair_archive_and_managed_regeneration() {
                 external(
                     &destination,
                     alias,
-                    "SELECT * FROM signals.renamed ORDER BY source_key,segment_id,source_time_us"
+                    "SELECT * FROM signals.renamed ORDER BY source_key,source_time_us"
                 ),
                 origins
             );
@@ -262,7 +262,7 @@ fn native_repair_archive_and_managed_regeneration() {
             external(
                 &destination,
                 "regenerated",
-                "SELECT * FROM signals.robot ORDER BY source_key,segment_id,source_time_us"
+                "SELECT * FROM signals.robot ORDER BY source_key,source_time_us"
             ),
             origins
         );

@@ -77,7 +77,7 @@ fn anchors_exact_rejected_and_reference_snapshot() {
     let raw_before = rows(&lib, &raw);
     let held = lib.snapshot(&base::control()).unwrap();
     let old = revision(&lib);
-    lib.establish_alignment(&session, Some((&second, 0)), old, &base::control())
+    lib.establish_alignment(&session, Some(&second), old, &base::control())
         .unwrap();
     assert_eq!(
         rows(
@@ -100,13 +100,8 @@ fn anchors_exact_rejected_and_reference_snapshot() {
         "stale_revision"
     );
     assert!(
-        lib.establish_alignment(
-            &session,
-            Some(("foreign", 0)),
-            revision(&lib),
-            &base::control()
-        )
-        .is_err()
+        lib.establish_alignment(&session, Some("foreign"), revision(&lib), &base::control())
+            .is_err()
     );
     assert_eq!(rows(&lib, &raw), raw_before);
     for (name, delta, valid) in [("one-microsecond", 1, true), ("invalid-clock", 0, false)] {
@@ -181,7 +176,7 @@ fn transitions_require_real_edges_and_unique_offset() {
     );
     lib.establish_alignment(
         &session_id,
-        Some((&reference, 0)),
+        Some(&reference),
         revision(&lib),
         &base::control(),
     )
@@ -205,7 +200,7 @@ fn transitions_require_real_edges_and_unique_offset() {
     );
 }
 #[test]
-fn overlap_reset_equal_times_and_competing_mapped_origins() {
+fn overlap_equal_times_and_competing_mapped_origins() {
     use hawk_scope::core::mappings::SignalInput;
     let (dir, lib, robot) = common::setup();
     let fields = |value_path| {
@@ -215,19 +210,15 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             (value_path, "int64"),
         ]
     };
-    let observations = |shift: u64, value: i64, reset: bool| {
-        let mut rows = vec![
+    let observations = |shift: u64, value: i64| {
+        vec![
             (1, 13 + shift, vec![1]),
             (2, 14 + shift, 1000014i64.to_le_bytes().to_vec()),
             (3, 16 + shift, value.to_le_bytes().to_vec()),
             (3, 16 + shift, (value + 1).to_le_bytes().to_vec()),
             (2, 20 + shift, 1000020i64.to_le_bytes().to_vec()),
             (2, 25 + shift, 1000025i64.to_le_bytes().to_vec()),
-        ];
-        if reset {
-            rows.push((3, 1, 99i64.to_le_bytes().to_vec()));
-        }
-        rows
+        ]
     };
     let path = dir.path().join("alignment-overlap-reference.wpilog");
     base::write(
@@ -251,7 +242,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     );
     let session = session(&lib);
     let path = dir.path().join("alignment-overlap-target.wpilog");
-    base::write(&path, &fields("target_value"), &observations(100, 7, true));
+    base::write(&path, &fields("target_value"), &observations(100, 7));
     let b = base::import(
         &lib,
         &path,
@@ -289,7 +280,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             &base::cross_source_sql("Test", &session_key, &a_key, signal),
         )
         .into_iter()
-        .map(|row| (row[2].clone(), row[3].clone(), row[4].clone()))
+        .map(|row| (row[1].clone(), row[2].clone(), row[3].clone()))
         .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -302,16 +293,6 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
             (json!("30"), Value::Null, Value::Null)
         ]
     );
-    // After B's clock reset, its unaligned segment is separate and fills only itself.
-    assert_eq!(
-        rows(
-            &lib,
-            &format!(
-                "SELECT reference_value,target_value,session_time_us FROM lake.signals.\"Test\" WHERE source_key='{b_key}' AND segment_id=1"
-            )
-        ),
-        vec![vec![Value::Null, json!("99"), Value::Null]]
-    );
     // This path is shared without an explicit mapping. At aligned time 20 the latest
     // other-source update is B's validity sample at 13.
     let validity = "/SystemStats/SystemTimeValid";
@@ -319,7 +300,7 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
     assert_eq!(valid_column, base::field(&lib, &b, validity));
     assert_eq!(cross(validity)[3], (json!("20"), json!(true), json!("13")));
     let path = dir.path().join("alignment-competing-target.wpilog");
-    base::write(&path, &fields("other_value"), &observations(200, 9, false));
+    base::write(&path, &fields("other_value"), &observations(200, 9));
     let d = base::import(
         &lib,
         &path,
@@ -357,9 +338,9 @@ fn overlap_reset_equal_times_and_competing_mapped_origins() {
         ),
         vec![vec![json!("8"), json!("8"), json!("116"), json!("16")]]
     );
-    let sql = "SELECT source_key,segment_id,source_time_us,session_time_us,shared,shared_origin_time_us FROM lake.signals.\"Test\" ORDER BY source_key,segment_id,source_time_us";
+    let sql = "SELECT source_key,source_time_us,session_time_us,shared,shared_origin_time_us FROM lake.signals.\"Test\" ORDER BY source_key,source_time_us";
     let before = rows(&lib, sql);
-    let continuity_sql = "SELECT * FROM catalog.source_segments ORDER BY source_id,segment_id";
+    let continuity_sql = "SELECT * FROM catalog.alignments ORDER BY source_id";
     let continuity = rows(&lib, continuity_sql);
     lib.regenerate(&b, &base::control()).unwrap();
     assert_eq!(rows(&lib, sql), before);
@@ -385,13 +366,8 @@ fn supported_hoot_reference_has_only_relative_identity() {
         },
     );
     let session = session(&lib);
-    lib.establish_alignment(
-        &session,
-        Some((&source, 0)),
-        revision(&lib),
-        &base::control(),
-    )
-    .unwrap();
+    lib.establish_alignment(&session, Some(&source), revision(&lib), &base::control())
+        .unwrap();
     // A reference has offset 0, so each epoch's session time is its source time.
     let raw = rows(
         &lib,

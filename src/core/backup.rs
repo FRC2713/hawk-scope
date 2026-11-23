@@ -941,7 +941,7 @@ mod tests {
         let manifest_path = archive.join("manifest.json");
         let original_manifest = fs::read(&manifest_path).unwrap();
         let target = root.path().join("restored");
-        for missing in ["telemetry", "source_segments"] {
+        for missing in ["telemetry", "alignments"] {
             let mut manifest: Manifest = serde_json::from_slice(&original_manifest).unwrap();
             manifest.tables.retain(|t| {
                 if missing == "telemetry" {

@@ -38,14 +38,14 @@ doubling apostrophes. Never use IDs, `robot_<hex>`, `f_<id>`, catalog joins or
 | Relation | One row per | Values |
 | --- | --- | --- |
 | `observations` | recorded value | sparse; null where another field was logged |
-| `epochs` | session, source, clock segment and source timestamp | the last value logged at that time; null where not logged |
-| `signals` | the same rows as `epochs` | each signal filled forward within its session, source and segment, with `<name>_origin_time_us` |
+| `epochs` | session, source and source timestamp | the last value logged at that time; null where not logged |
+| `signals` | the same rows as `epochs` | each signal filled forward in time within its session and source, with `<name>_origin_time_us` |
 
 Raw metadata includes `robot_key`, `robot_name`, `session_key`, `session_name`,
 `source_key`, `source_time_us` and `source_sequence`. `epochs` and `signals` have
-`segment_id` and `session_time_us` instead of `source_sequence`. A clock reset
-starts a new segment, and values never carry across one. `session_time_us` is null
-when the source's alignment is unknown.
+`session_time_us` instead of `source_sequence`. Each source file has one clock;
+values logged late, as Hoot logs often are, take their place by time.
+`session_time_us` is null when the source's alignment is unknown.
 
 Name only the signals you need. Each named signal adds work, so `SELECT *` or a long
 column list can exhaust memory even with `LIMIT`. Averages over `signals` are per
@@ -54,7 +54,7 @@ by time. Sample at a fixed interval in the query; changing the interval needs no
 republishing. Each reference to `signals` fills it again, so read it once:
 
 - Last value in each interval that has an epoch, in one pass:
-  `SELECT segment_id, source_time_us // 20000 AS slot, arg_max("<name>", source_time_us) AS "<name>" FROM signals.<robot> WHERE session_key = '<key>' GROUP BY segment_id, slot`
+  `SELECT source_key, source_time_us // 20000 AS slot, arg_max("<name>", source_time_us) AS "<name>" FROM signals.<robot> WHERE session_key = '<key>' GROUP BY source_key, slot`
 - A value at every grid point, including gaps with no epochs: generate the grid
   with `range` and join it to `signals` with `ASOF JOIN`. This reads `signals`
   twice, once for the grid's bounds, and takes about three times as long.
@@ -63,49 +63,46 @@ republishing. Each reference to `signals` fills it again, so read it once:
 source in the same session, run the cross-source query below with the robot's
 published relation, the session and target source keys, and one signal. It takes
 the latest value logged strictly earlier in session time by another aligned source,
-only inside the overlap of the two clock segments. Unknown alignment gives null, and
+only inside the overlap of the two sources' time ranges. Unknown alignment gives null, and
 values from two sources at the same session time are a tie and give null.
 
 <!-- cross-source query: tests run this text -->
 ```sql
-WITH target_segments AS (
-  SELECT segment_id, min(session_time_us) AS lo, max(session_time_us) AS hi
+WITH target AS (
+  SELECT min(session_time_us) AS lo, max(session_time_us) AS hi
   FROM epochs."{robot}"
   WHERE session_key = '{session}' AND source_key = '{target}' AND session_time_us IS NOT NULL
-  GROUP BY segment_id
-), origin_segments AS (
-  SELECT source_key, segment_id, min(session_time_us) AS lo, max(session_time_us) AS hi
+), origins AS (
+  SELECT source_key, min(session_time_us) AS lo, max(session_time_us) AS hi
   FROM epochs."{robot}"
   WHERE session_key = '{session}' AND source_key <> '{target}' AND session_time_us IS NOT NULL
-  GROUP BY source_key, segment_id
+  GROUP BY source_key
 ), pairs AS (
-  SELECT t.segment_id AS target_segment, o.source_key, o.segment_id,
-         greatest(t.lo, o.lo) AS lo, least(t.hi, o.hi) AS hi
-  FROM target_segments t JOIN origin_segments o ON o.lo <= t.hi AND o.hi >= t.lo
+  SELECT o.source_key, greatest(t.lo, o.lo) AS lo, least(t.hi, o.hi) AS hi
+  FROM target t JOIN origins o ON o.lo <= t.hi AND o.hi >= t.lo
 ), candidates AS (
-  SELECT v.target_segment, e.session_time_us, max(v.hi) AS overlap_end,
+  SELECT e.session_time_us, max(v.hi) AS overlap_end,
          CASE WHEN count(*) = 1 THEN any_value(e."{signal}") END AS value
   FROM pairs v JOIN epochs."{robot}" e
     ON e.session_key = '{session}' AND e.source_key = v.source_key
-   AND e.segment_id = v.segment_id AND e.session_time_us BETWEEN v.lo AND v.hi
+   AND e.session_time_us BETWEEN v.lo AND v.hi
   WHERE e."{signal}" IS NOT NULL
-  GROUP BY v.target_segment, e.session_time_us
+  GROUP BY e.session_time_us
 )
-SELECT t.segment_id, t.source_time_us, t.session_time_us,
+SELECT t.source_time_us, t.session_time_us,
        CASE WHEN t.session_time_us <= c.overlap_end THEN c.value END AS value,
        CASE WHEN t.session_time_us <= c.overlap_end AND c.value IS NOT NULL
             THEN c.session_time_us END AS origin_session_time_us
 FROM epochs."{robot}" t
-ASOF LEFT JOIN candidates c
-  ON t.segment_id = c.target_segment AND t.session_time_us > c.session_time_us
+ASOF LEFT JOIN candidates c ON t.session_time_us > c.session_time_us
 WHERE t.session_key = '{session}' AND t.source_key = '{target}'
-ORDER BY t.segment_id, t.source_time_us
+ORDER BY t.source_time_us
 ```
 
 For the source, field and sequence behind a filled value, query `observations` for
 the same session and source at `<name>_origin_time_us`; the last row by
 `source_sequence` at that time supplied it. Join raw and filled rows on
-robot/session/source keys and source time, within one segment.
+robot/session/source keys and source time.
 
 On an unknown relation or column error refresh `names discover` and inspect the
 exact candidate again. Do not silently substitute a different field, broaden the
@@ -130,9 +127,9 @@ query completion means complete for its SQL, not complete for a broader question
 
 Filled values can be carried. Report `<name>_origin_time_us` with each filled
 value, not the current row's time as an invented origin. Carry never crosses a
-session, source or clock segment. Time filtering does not erase carried values.
-Explain age only within one segment: `source_time_us` minus the origin time. The
-origin's session time is that time plus the segment's offset, or unknown when
+session or source. Time filtering does not erase carried values.
+Explain age within one source: `source_time_us` minus the origin time. The
+origin's session time is that time plus the source's offset, or unknown when
 alignment is unknown. Different sessions are separate timelines.
 Unknown uncertainty, alignment or units stay unknown; zero offset is not measured
 timing accuracy.
@@ -160,7 +157,7 @@ does not establish interactive OS cancellation or installed-agent behavior.
 
 For portable HTML, follow [report-contract.md](report-contract.md). Retain each
 complete query helper envelope and all contributing robot/session/recording/source
-names and identities, field identities, source sequence/time, continuity segment,
+names and identities, field identities, source sequence/time,
 placement and unknown uncertainty. Select each filled value's `<name>_origin_time_us`
 alongside it. Raw relations do not contain origin columns. Aggregate results need explicit contributing context;
 never recover missing attribution from a later query snapshot. Separate executions

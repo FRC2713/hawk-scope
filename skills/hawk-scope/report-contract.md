@@ -50,7 +50,7 @@ If a recording has no name, use "Unnamed recording" and retain its ID in details
         "field_ids": ["captured old_speed field ID"]
       }],
       "origins": "Identify the positional columns for actual field/source/sequence/time origins; explain carry from those rows.",
-      "continuity": "Identify segment columns and source order; resets start separate segments.",
+      "continuity": "Identify source and time columns; each source file has one clock and values fill in time order.",
       "alignment": "State captured placement and clock; unknown when not established.",
       "uncertainty": "Unknown unless measured uncertainty is present."
     },
