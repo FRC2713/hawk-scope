@@ -152,8 +152,12 @@ def main():
     fields = objects(schema['fields'])
     x = next(f for f in fields if f['source_id'] == source_a and f['name'] == 'old_speed')
     y = next(f for f in fields if f['source_id'] == source_a and f['name'] == 'y')
+    discovery = run(['names', 'discover', '--robot', robot])
+    key = lambda kind, entity: next(b['key'] for b in discovery[kind] if b['entity_id'] == entity)
     tokens = {'ROBOT': robot, 'SESSION_A': recording['session_id'],
-              'RECORDING_A': source['recording_id'], 'SOURCE_A': source_a, 'FIELD_A': x['id']}
+              'RECORDING_A': source['recording_id'], 'SOURCE_A': source_a, 'FIELD_A': x['id'],
+              'ROBOT_KEY': key('robots', robot), 'SESSION_KEY_A': key('sessions', recording['session_id']),
+              'SOURCE_KEY_A': key('sources', source_a)}
     oracle = (ROOT / 'tests/fixtures/comparison-expected.json').read_text(encoding='utf-8')
     for key, value in tokens.items():
         oracle = oracle.replace('@' + key + '@', value)
@@ -161,32 +165,31 @@ def main():
     identity = "'A' AS fixture,_hs_robot_id AS robot,_hs_session_id AS session,_hs_recording_id AS recording,_hs_source_id AS source,_hs_source_sequence AS sequence,_hs_source_time_us AS time"
     where = ' WHERE _hs_robot_id=' + literal(robot) + ' AND _hs_session_id=' + literal(recording['session_id']) + ' AND _hs_source_id=' + literal(source_a)
     raw = 'SELECT ' + identity + ',' + identifier(x['column_name']) + ' AS speed,' + identifier(y['column_name']) + ' AS y FROM ' + x['relation'] + where
-    columns = [('column_name', 'speed'), ('origin_field_column', 'origin_field'),
-               ('origin_source_column', 'origin_source'), ('origin_sequence_column', 'origin_sequence'),
-               ('origin_time_column', 'origin_time'), ('origin_session_time_column', 'origin_session_time')]
-    analytical = ('SELECT ' + identity + ',_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,'
-        + ','.join(identifier(x[key]) + ' AS ' + alias for key, alias in columns)
-        + ',' + identifier(y['column_name']) + ' AS y,' + identifier(y['origin_sequence_column']) + ' AS y_origin_sequence,'
-        + identifier(y['origin_time_column']) + ' AS y_origin_time FROM ' + x['analytical_relation'] + where)
-    for name, sql, row_key, column_key in [('raw', raw, 'raw_rows', 'raw_columns'),
-                                        ('analytical', analytical, 'before_rows', 'columns')]:
-        sql += ' ORDER BY _hs_source_sequence'
+    # The filled signals view, by readable names: one row per source timestamp.
+    binding = next(b for b in discovery['analytical'] if x['id'] in b['field_ids'] and not b['signal_id'])
+    speed = binding['column']
+    analytical = ("SELECT 'A' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,"
+        + 'segment_id AS segment,source_time_us AS time,session_time_us AS session_time,'
+        + identifier(speed) + ' AS speed,' + identifier(speed + '_origin_time_us') + ' AS speed_origin_time,'
+        + 'y,y_origin_time_us AS y_origin_time FROM ' + binding['relation']
+        + ' WHERE session_key=' + literal(tokens['SESSION_KEY_A']) + ' AND source_key=' + literal(tokens['SOURCE_KEY_A']))
+    for name, sql, row_key, column_key, order in [('raw', raw, 'raw_rows', 'raw_columns', '_hs_source_sequence'),
+                                        ('analytical', analytical, 'before_rows', 'columns', 'segment_id,source_time_us')]:
+        sql += ' ORDER BY ' + order
         (evidence / (name + '.sql')).write_text(sql, encoding='utf-8')
         result = run(['query', '--sql', sql])
         assert result['rows'] == [r for r in oracle[row_key] if r[0] == 'A'], name
         assert [c['name'] for c in result['columns']] == oracle[column_key], name
     # Execute the published example consumed by the shipped guidance.
-    discovery = run(['names', 'discover', '--robot', robot])
     binding = next(f for f in discovery['fields'] if f['entity_id'] == x['id'])
     samples = run(['query', '--sql', binding['raw_example']])
     assert samples['rows'] == [['10', '9007199254740993'], ['10', '42']]
     history = run(['query', '--sql', binding['full_history_example']])
     assert history['rows'] == [['10', '9007199254740993'], ['10', '42'], ['20', None]]
-    for relation, analytical_side in [(x['relation'], False), (x['analytical_relation'], True)]:
-        probe = run(['query', '--sql', 'SELECT * FROM ' + relation + where + ' AND 1=0'], 'empty')
-        names = {c['name'] for c in probe['columns']}
-        assert ('_hs_segment_id' in names) == analytical_side
-        assert (x['origin_sequence_column'] in names) == analytical_side
+    raw_names = {c['name'] for c in run(['query', '--sql', 'SELECT * FROM ' + x['relation'] + where + ' AND 1=0'], 'empty')['columns']}
+    assert '_hs_source_sequence' in raw_names and speed + '_origin_time_us' not in raw_names
+    filled = run(['query', '--sql', analytical + ' AND 1=0'], 'empty')
+    assert [c['name'] for c in filled['columns']] == oracle['columns']
     run(['query', '--sql', raw + ' AND 1=0'], 'empty')
     limited = run(['query', '--sql', raw + ' ORDER BY _hs_source_sequence', '--max-rows', '2'], 'limited')
     assert len(limited['rows']) == 2 and limited['limit_reason']

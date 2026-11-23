@@ -162,7 +162,9 @@ def main():
     discovered = {kind: objects(run(['catalog', kind, '--robot', robot])['response']['data']) for kind in runner.CATALOGS[1:]}
     fields = objects(run(['schema', '--robot', robot])['response']['data']['fields'])
     oracle_text = (ROOT / 'tests/fixtures/comparison-expected.json').read_text(encoding='utf-8')
-    tokens = {'ROBOT': robot}
+    discovery = run(['names', 'discover', '--robot', robot])['response']['data']
+    key = lambda kind, entity: next(b['key'] for b in discovery[kind] if b['entity_id'] == entity)
+    tokens = {'ROBOT': robot, 'ROBOT_KEY': key('robots', robot)}
     selected = {}
     for label in ('A', 'C'):
         source = next(s for s in discovered['sources'] if s['id'] == imported[label])
@@ -171,9 +173,10 @@ def main():
         speed = next(f for f in fields if f['source_id'] == source['id'] and f['name'] in ('old_speed', 'new_speed'))
         y = next(f for f in fields if f['source_id'] == source['id'] and f['name'] == 'y')
         selected[label] = source, recording, session, speed, y
-        tokens.update({f'SESSION_{label}': session['id'], f'RECORDING_{label}': recording['id'], f'SOURCE_{label}': source['id'], f'FIELD_{label}': speed['id']})
-    for key,value in tokens.items():
-        oracle_text = oracle_text.replace('@' + key + '@', value)
+        tokens.update({f'SESSION_{label}': session['id'], f'RECORDING_{label}': recording['id'], f'SOURCE_{label}': source['id'], f'FIELD_{label}': speed['id'],
+                       f'SESSION_KEY_{label}': key('sessions', session['id']), f'SOURCE_KEY_{label}': key('sources', source['id'])})
+    for token,value in tokens.items():
+        oracle_text = oracle_text.replace('@' + token + '@', value)
     oracle = json.loads(oracle_text)
     documents, comparisons = [], []
     for label in ('A', 'C'):
@@ -181,12 +184,15 @@ def main():
         identity = literal(label) + ' AS fixture,_hs_robot_id AS robot,_hs_session_id AS session,_hs_recording_id AS recording,_hs_source_id AS source,_hs_source_sequence AS sequence,_hs_source_time_us AS time'
         where = ' WHERE _hs_robot_id=' + literal(robot) + ' AND _hs_session_id=' + literal(session['id']) + ' AND _hs_source_id=' + literal(source['id'])
         raw = 'SELECT ' + identity + ',' + identifier(x['column_name']) + ' AS speed,' + identifier(y['column_name']) + ' AS y FROM ' + x['relation'] + where
-        origin = [('column_name','speed'), ('origin_field_column','origin_field'), ('origin_source_column','origin_source'), ('origin_sequence_column','origin_sequence'), ('origin_time_column','origin_time'), ('origin_session_time_column','origin_session_time')]
-        analytical = ('SELECT ' + identity + ',_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,'
-            + ','.join(identifier(x[key]) + ' AS ' + alias for key,alias in origin) + ',' + identifier(y['column_name']) + ' AS y,' + identifier(y['origin_sequence_column']) + ' AS y_origin_sequence,' + identifier(y['origin_time_column']) + ' AS y_origin_time FROM ' + x['analytical_relation'] + where)
+        binding = next(b for b in discovery['analytical'] if x['id'] in b['field_ids'] and not b['signal_id'])
+        speed_name = binding['column']
+        analytical = (literal(label) + ' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,segment_id AS segment,source_time_us AS time,session_time_us AS session_time,'
+            + identifier(speed_name) + ' AS speed,' + identifier(speed_name + '_origin_time_us') + ' AS speed_origin_time,y,y_origin_time_us AS y_origin_time FROM ' + binding['relation']
+            + ' WHERE session_key=' + literal(tokens[f'SESSION_KEY_{label}']) + ' AND source_key=' + literal(tokens[f'SOURCE_KEY_{label}']))
+        analytical = 'SELECT ' + analytical
         datasets = []
-        for name, sql, row_key, column_key in [('Raw', raw, 'raw_rows', 'raw_columns'), ('Interpreted', analytical, 'before_rows', 'columns')]:
-            record = run(['query', '--sql', sql + ' ORDER BY _hs_source_sequence', '--max-rows', '100', '--max-bytes', '65536'])
+        for name, sql, row_key, column_key, order in [('Raw', raw, 'raw_rows', 'raw_columns', '_hs_source_sequence'), ('Interpreted', analytical, 'before_rows', 'columns', 'segment_id,source_time_us')]:
+            record = run(['query', '--sql', sql + ' ORDER BY ' + order, '--max-rows', '100', '--max-bytes', '65536'])
             data = record['response']['data']
             assert data['rows'] == [r for r in oracle[row_key] if r[0] == label], (label,name,data)
             assert [c['name'] for c in data['columns']] == oracle[column_key]
@@ -195,15 +201,15 @@ def main():
                 robot_id=robot, robot_name='Comparison', session_id=session['id'], session_name=session['name'],
                 recording_id=recording['id'], recording_name=recording.get('name') or 'Recording ' + label,
                 source_id=source['id'], source_name=fixtures[0 if label == 'A' else 2][1], field_ids=[x['id'],y['id']])],
-                origins='Interpreted columns 13–17 retain actual field, source, sequence, source time and session time origins; raw values are observations.',
-                continuity='Source sequence orders observations; interpreted segment column 7 preserves resets. No lines connect observations.',
+                origins='Interpreted rows are epochs; speed_origin_time is the source time each filled value was logged. Raw values are observations.',
+                continuity='Source sequence orders observations; the interpreted segment column preserves resets. No lines connect observations.',
                 alignment='A is its source reference; C has unknown session placement. Datasets retain separate snapshots.',
                 uncertainty='Unknown; interpreted uncertainty is null, not zero.')
             datasets.append(dict(name=name, evidence=record, context=context, charts=[dict(title=name + ' speed', x=5,
-                x_label='Source sequence', y_label='Speed (unit unknown)', series=[dict(column=7 if name == 'Raw' else 12, label=name)])]))
-        findings = (['Raw speed is 9007199254740993, 42, then null. Interpreted speed is 9007199254740993, 42, 42.',
-                     'At source sequence 2 / time 20 us, interpreted speed carries from sequence 1 / time 10 us. Timing uncertainty is unknown.']
-                    if label == 'A' else ['C resets at sequence 2 / source time 2 us. Speed and its origin are absent there; the earlier speed is not carried across the reset.',
+                x_label='Source sequence' if name == 'Raw' else 'Source time (us)', y_label='Speed (unit unknown)', series=[dict(column=7, label=name)])]))
+        findings = (['Raw speed is 9007199254740993, 42, then null. Interpreted speed is 42 at 10 us, where 42 was logged last, and 42 carried at 20 us.',
+                     'At time 20 us, interpreted speed carries from time 10 us. Timing uncertainty is unknown.']
+                    if label == 'A' else ['C resets at source time 2 us. Speed and its origin are absent there; the earlier speed is not carried across the reset.',
                                           'Session placement and timing uncertainty remain unknown.'])
         documents.append(dict(title='Comparison / ' + session['name'] + ' / ' + label, question=QUESTION if label == 'A' else 'Inspect C reset continuity.', findings=findings, datasets=datasets))
     # Render with the library unavailable. The writer has no CLI dependency.

@@ -155,7 +155,9 @@ try {
         $sourceIds = @($first,$reference,$target)
         $fieldNames = @('old_speed','reference_speed','new_speed')
         $bindings = @()
-        $tokens = @{ ROBOT=$robot }
+        $discovery = (Invoke-Hawk @('names','discover','--robot',$robot)).data
+        $robotKey = @($discovery.robots | Where-Object entity_id -eq $robot)[0].key
+        $tokens = @{ ROBOT=$robot; ROBOT_KEY=$robotKey }
         $rawBranches = @()
         $branches = @()
         for ($i=0; $i -lt 3; $i++) {
@@ -167,18 +169,20 @@ try {
             $metadata = (Query "SELECT r.session_id,s.recording_id FROM catalog.sources s JOIN catalog.recordings r ON r.id=s.recording_id WHERE s.id='$id'" "source-$i").rows[0]
             $label = @('A','B','C')[$i]
             $tokens["SOURCE_$label"]=$id; $tokens["SESSION_$label"]=$metadata[0]; $tokens["RECORDING_$label"]=$metadata[1]; $tokens["FIELD_$label"]=$x.id
+            $sourceKey = @($discovery.sources | Where-Object entity_id -eq $id)[0].key
+            $tokens["SOURCE_KEY_$label"]=$sourceKey; $tokens["SESSION_KEY_$label"]=@($discovery.sessions | Where-Object entity_id -eq $metadata[0])[0].key
             $identity = "'$label' AS fixture,_hs_robot_id AS robot,_hs_session_id AS session,_hs_recording_id AS recording,_hs_source_id AS source,_hs_source_sequence AS sequence,_hs_source_time_us AS time"
             $rawBranches += "SELECT $identity,$($x.column_name) AS speed,$($y.column_name) AS y FROM $($x.relation) WHERE _hs_source_id='$id'"
-            $branches += "SELECT $identity,_hs_segment_id AS segment,_hs_session_time_us AS session_time,_hs_offset_us AS offset,_hs_alignment_method AS method,_hs_uncertainty_us AS uncertainty,{0} AS speed,{1} AS origin_field,{2} AS origin_source,{3} AS origin_sequence,{4} AS origin_time,{5} AS origin_session_time,$($y.column_name) AS y,$($y.origin_sequence_column) AS y_origin_sequence,$($y.origin_time_column) AS y_origin_time FROM $($x.analytical_relation) WHERE _hs_source_id='$id'"
+            $branches += "SELECT '$label' AS fixture,robot_key AS robot,session_key AS session,source_key AS source,segment_id AS segment,source_time_us AS time,session_time_us AS session_time,{0} AS speed,{1} AS speed_origin_time,y,y_origin_time_us AS y_origin_time FROM {2} WHERE source_key='$($sourceKey.Replace("'","''"))'"
         }
         Assert-Check ($tokens.SESSION_A -ne $tokens.SESSION_B -and $tokens.SESSION_B -eq $tokens.SESSION_C) 'Fixture sessions are not distinct A / shared B-C'
         Assert-Check (@($sourceIds | Select-Object -Unique).Count -eq 3) 'Fixture sources are not distinct'
-        $signal = (Invoke-Hawk (@('robot','signal','--robot',$robot,'create','--name','speed','--alias','old_speed','--alias','new_speed') + @($bindings | ForEach-Object { '--field'; $_ }))).data
+        $signal = (Invoke-Hawk (@('robot','signal','--robot',$robot,'create','--name','speed','--alias','speed_before','--alias','speed_after') + @($bindings | ForEach-Object { '--field'; $_ }))).data
         $names = @(Objects (Invoke-Hawk @('catalog','signal_names','--robot',$robot)).data)
         Assert-Check ($names.Count -eq 3) 'Shared-name discovery missing'
         $name = @($names | Where-Object column_name -eq 'speed')[0]
-        $columns = @($name.column_name,$name.origin_field_column,$name.origin_source_column,$name.origin_sequence_column,$name.origin_time_column,$name.origin_session_time_column) | ForEach-Object { Quote-Identifier $_ }
-        $comparisonSql = (($branches | ForEach-Object { $_ -f $columns }) -join ' UNION ALL ') + ' ORDER BY fixture,sequence'
+        $columns = @(@($name.column_name,$name.origin_time_column) | ForEach-Object { Quote-Identifier $_ }) + @($name.relation)
+        $comparisonSql = (($branches | ForEach-Object { $_ -f $columns }) -join ' UNION ALL ') + ' ORDER BY fixture,segment,time'
         $rawSql = ($rawBranches -join ' UNION ALL ') + ' ORDER BY fixture,sequence'
         $oracleText = Get-Content -Raw -LiteralPath (Join-Path $packagePath 'verification/comparison-expected.json')
         foreach ($key in $tokens.Keys) { $oracleText = $oracleText.Replace("@$key@",$tokens[$key]) }
@@ -207,12 +211,12 @@ try {
         Assert-Rows (Query $comparisonSql 'comparison') $expected.after_rows 'applied'
         Assert-Rows (Query $rawSql 'raw-comparison') $expected.raw_rows 'raw after apply'
         foreach ($alias in @($names | Where-Object column_name -ne 'speed')) {
-            $aliasColumns = @($alias.column_name,$alias.origin_field_column,$alias.origin_source_column,$alias.origin_sequence_column,$alias.origin_time_column,$alias.origin_session_time_column) | ForEach-Object { Quote-Identifier $_ }
-            $aliasSql = (($branches | ForEach-Object { $_ -f $aliasColumns }) -join ' UNION ALL ') + ' ORDER BY fixture,sequence'
+            $aliasColumns = @(@($alias.column_name,$alias.origin_time_column) | ForEach-Object { Quote-Identifier $_ }) + @($alias.relation)
+            $aliasSql = (($branches | ForEach-Object { $_ -f $aliasColumns }) -join ' UNION ALL ') + ' ORDER BY fixture,segment,time'
             Assert-Rows (Query $aliasSql "alias-$($alias.column_name)") $expected.after_rows 'alias equivalence'
         }
         # Regeneration advances source revision/publication bookkeeping; compare stable metadata.
-        $recoverySql = @('SELECT * FROM catalog.signals ORDER BY id','SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name','SELECT * FROM catalog.signal_fields ORDER BY signal_id,field_id','SELECT * FROM catalog.alignments ORDER BY source_id,segment_id','SELECT id,robot_id,recording_id,sha256,byte_length,original_path FROM catalog.sources ORDER BY id',"SELECT * FROM lake.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence", "SELECT * FROM lake.analytical.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence")
+        $recoverySql = @('SELECT * FROM catalog.signals ORDER BY id','SELECT * FROM catalog.signal_aliases ORDER BY signal_id,name','SELECT * FROM catalog.signal_fields ORDER BY signal_id,field_id','SELECT * FROM catalog.alignments ORDER BY source_id,segment_id','SELECT id,robot_id,recording_id,sha256,byte_length,original_path FROM catalog.sources ORDER BY id',"SELECT * FROM lake.raw.robot_$robot ORDER BY _hs_source_id,_hs_source_sequence", "SELECT * FROM $($name.relation) ORDER BY source_key,segment_id,source_time_us")
         $baseline = @()
         for ($i=0; $i -lt $recoverySql.Count; $i++) { $q=Query $recoverySql[$i] "recovery-$i"; $baseline += Json ([ordered]@{columns=$q.columns;rows=$q.rows}) }
         $originalHashes = @{}

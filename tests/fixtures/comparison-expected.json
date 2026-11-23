@@ -1,6 +1,6 @@
 {
-  "description": "Independent literal semantic oracle. Tokens substitute discovered identities only. A is session A; B and C are separate recordings in session B. No timestamps, values or provenance are inferred from query output.",
-  "columns": ["fixture", "robot", "session", "recording", "source", "sequence", "time", "segment", "session_time", "offset", "method", "uncertainty", "speed", "origin_field", "origin_source", "origin_sequence", "origin_time", "origin_session_time", "y", "y_origin_sequence", "y_origin_time"],
+  "description": "Independent literal semantic oracle. Tokens substitute discovered identities and keys only. A is session A; B and C are separate recordings in session B. Interpreted rows are signals epochs: one row per source timestamp within a clock segment. No timestamps, values or provenance are inferred from query output.",
+  "columns": ["fixture", "robot", "session", "source", "segment", "time", "session_time", "speed", "speed_origin_time", "y", "y_origin_time"],
   "raw_columns": ["fixture", "robot", "session", "recording", "source", "sequence", "time", "speed", "y"],
   "raw_rows": [
     ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "0", "10", "9007199254740993", null],
@@ -14,25 +14,23 @@
     ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "3", "3", "8", null]
   ],
   "before_rows": [
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "0", "10", "0", "10", "0", "source_reference", null, "9007199254740993", "@FIELD_A@", "@SOURCE_A@", "0", "10", "10", null, null, null],
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "1", "10", "0", "10", "0", "source_reference", null, "42", "@FIELD_A@", "@SOURCE_A@", "1", "10", "10", null, null, null],
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "2", "20", "0", "20", "0", "source_reference", null, "42", "@FIELD_A@", "@SOURCE_A@", "1", "10", "10", "7", "2", "20"],
-    ["B", "@ROBOT@", "@SESSION_B@", "@RECORDING_B@", "@SOURCE_B@", "0", "10", "0", "10", "0", "source_reference", null, "3", "@FIELD_B@", "@SOURCE_B@", "0", "10", "10", null, null, null],
-    ["B", "@ROBOT@", "@SESSION_B@", "@RECORDING_B@", "@SOURCE_B@", "1", "20", "0", "20", "0", "source_reference", null, "3", "@FIELD_B@", "@SOURCE_B@", "0", "10", "10", "4", "1", "20"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "0", "110", "0", null, null, null, null, "5", "@FIELD_C@", "@SOURCE_C@", "0", "110", null, null, null, null],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "1", "120", "0", null, null, null, null, "5", "@FIELD_C@", "@SOURCE_C@", "0", "110", null, "6", "1", "120"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "2", "2", "1", null, null, null, null, null, null, null, null, null, null, "9", "2", "2"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "3", "3", "1", null, null, null, null, "8", "@FIELD_C@", "@SOURCE_C@", "3", "3", null, "9", "2", "2"]
+    ["A", "@ROBOT_KEY@", "@SESSION_KEY_A@", "@SOURCE_KEY_A@", "0", "10", "10", "42", "10", null, null],
+    ["A", "@ROBOT_KEY@", "@SESSION_KEY_A@", "@SOURCE_KEY_A@", "0", "20", "20", "42", "10", "7", "20"],
+    ["B", "@ROBOT_KEY@", "@SESSION_KEY_B@", "@SOURCE_KEY_B@", "0", "10", "10", "3", "10", null, null],
+    ["B", "@ROBOT_KEY@", "@SESSION_KEY_B@", "@SOURCE_KEY_B@", "0", "20", "20", "3", "10", "4", "20"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "0", "110", null, "5", "110", null, null],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "0", "120", null, "5", "110", "6", "120"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "1", "2", null, null, null, "9", "2"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "1", "3", null, "8", "3", "9", "2"]
   ],
   "after_rows": [
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "0", "10", "0", "10", "0", "source_reference", null, "9007199254740993", "@FIELD_A@", "@SOURCE_A@", "0", "10", "10", null, null, null],
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "1", "10", "0", "10", "0", "source_reference", null, "42", "@FIELD_A@", "@SOURCE_A@", "1", "10", "10", null, null, null],
-    ["A", "@ROBOT@", "@SESSION_A@", "@RECORDING_A@", "@SOURCE_A@", "2", "20", "0", "20", "0", "source_reference", null, "42", "@FIELD_A@", "@SOURCE_A@", "1", "10", "10", "7", "2", "20"],
-    ["B", "@ROBOT@", "@SESSION_B@", "@RECORDING_B@", "@SOURCE_B@", "0", "10", "0", "10", "0", "source_reference", null, "3", "@FIELD_B@", "@SOURCE_B@", "0", "10", "10", null, null, null],
-    ["B", "@ROBOT@", "@SESSION_B@", "@RECORDING_B@", "@SOURCE_B@", "1", "20", "0", "20", "0", "source_reference", null, "3", "@FIELD_B@", "@SOURCE_B@", "0", "10", "10", "4", "1", "20"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "0", "110", "0", "10", "-100", "manual_offset", null, "5", "@FIELD_C@", "@SOURCE_C@", "0", "110", "10", null, null, null],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "1", "120", "0", "20", "-100", "manual_offset", null, "5", "@FIELD_C@", "@SOURCE_C@", "0", "110", "10", "6", "1", "120"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "2", "2", "1", null, null, null, null, null, null, null, null, null, null, "9", "2", "2"],
-    ["C", "@ROBOT@", "@SESSION_C@", "@RECORDING_C@", "@SOURCE_C@", "3", "3", "1", null, null, null, null, "8", "@FIELD_C@", "@SOURCE_C@", "3", "3", null, "9", "2", "2"]
+    ["A", "@ROBOT_KEY@", "@SESSION_KEY_A@", "@SOURCE_KEY_A@", "0", "10", "10", "42", "10", null, null],
+    ["A", "@ROBOT_KEY@", "@SESSION_KEY_A@", "@SOURCE_KEY_A@", "0", "20", "20", "42", "10", "7", "20"],
+    ["B", "@ROBOT_KEY@", "@SESSION_KEY_B@", "@SOURCE_KEY_B@", "0", "10", "10", "3", "10", null, null],
+    ["B", "@ROBOT_KEY@", "@SESSION_KEY_B@", "@SOURCE_KEY_B@", "0", "20", "20", "3", "10", "4", "20"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "0", "110", "10", "5", "110", null, null],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "0", "120", "20", "5", "110", "6", "120"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "1", "2", null, null, null, "9", "2"],
+    ["C", "@ROBOT_KEY@", "@SESSION_KEY_C@", "@SOURCE_KEY_C@", "1", "3", null, "8", "3", "9", "2"]
   ]
 }

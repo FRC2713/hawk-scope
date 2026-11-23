@@ -128,9 +128,9 @@ value, not the current row's time as an invented origin. Carry never crosses a
 session, source or clock segment. Time filtering does not erase carried values.
 Explain age only within one segment: `source_time_us` minus the origin time. The
 origin's session time is that time plus the segment's offset, or unknown when
-alignment is unknown. Different sessions are separate timelines. Unknown
-uncertainty, alignment or units stay unknown; zero offset is not measured timing
-accuracy.
+alignment is unknown. Different sessions are separate timelines.
+Unknown uncertainty, alignment or units stay unknown; zero offset is not measured
+timing accuracy.
 
 Every query's SQL, command, raw stdout/stderr, exit status, limits and envelope live
 in its own evidence file. Retain `run_id` and `snapshot_id` with that query and its

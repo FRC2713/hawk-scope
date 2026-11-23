@@ -24,7 +24,7 @@ class ReleaseHandoff(unittest.TestCase):
         self.bundle = package(self.root / 'skills')
 
     def test_exact_bundle_and_existing_destination(self):
-        self.assertEqual(len(check_package(self.bundle)['files']), 12)
+        self.assertEqual(len(check_package(self.bundle)['files']), 14)
         before = digest(self.bundle / 'package-manifest.json')
         with self.assertRaises(FileExistsError):
             package(self.bundle)

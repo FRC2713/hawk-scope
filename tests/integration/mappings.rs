@@ -318,6 +318,23 @@ fn evidence_namespace_ownership_and_atomic_validation() {
         .discover("signal_names", Some(&robot), &fixture::control())
         .unwrap();
     assert_eq!(names.rows.len(), 3);
+    // Every listed name and origin column binds in the relation it names.
+    let column = |name: &str| names.columns.iter().position(|c| c.name == name).unwrap();
+    for row in &names.rows {
+        let quoted = |i: usize| format!("\"{}\"", row[i].as_str().unwrap().replace('"', "\"\""));
+        library
+            .query(
+                &format!(
+                    "SELECT {},{} FROM {}",
+                    quoted(column("column_name")),
+                    quoted(column("origin_time_column")),
+                    row[column("relation")].as_str().unwrap()
+                ),
+                Limits::default(),
+                &fixture::control(),
+            )
+            .unwrap();
+    }
 }
 
 #[test]
