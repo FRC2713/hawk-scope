@@ -116,7 +116,7 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 8. **Sampling and other sources** (R4, R6)
    **Given** the documented query patterns,
    **When** a user samples at a chosen interval or joins two aligned sources,
-   **Then** the interval can change without republishing. A cross-source value comes only from a strictly earlier time inside the established overlap, and unknown alignment or an equal-time tie gives null.
+   **Then** the interval can change without republishing. A cross-source value comes only from a strictly earlier time inside the established overlap. Unknown alignment, or different values from several sources at the same time, gives null; equal values at the same time give that value.
    **And** the cross-source pattern is tested on a real Hoot and WPILog pair as well as the fixtures. If no pair is available, that is reported as untested.
 
 9. **One publication** (R5, R8)
@@ -207,3 +207,4 @@ Verify: Pass the runtime test in criterion 1 and record its output. Then compare
 - Evidence: 2026-11-22 full Q48 import (WPILog, roboRIO and CANivore Hoot) stopped at the 4 GiB cap on the CANivore log before this change; not retried. The memory cause is not yet measured. See results-3.md.
 - Open: 2026-11-22 - WPILog clock anchors on real logs differ by up to about 1.2 s, so the exact-equality rule never accepts them ("Conflicting clock anchors"). A tolerance is a separate decision, deferred by the user until after the segment removal.
 - Decision: 2026-11-22 - The user approved measured alignment after a check on five more real matches (results-3.md). Anchors: smallest delay, uncertainty from the drift of 10-second minima after startup, refused above 100 ms of drift. Transitions: the WPILog's `/DriverStation/Enabled` or the Hoot logger's bus-level `RobotEnable` (per-device strings as fallback), merged and de-glitched within 100 ms, at least three events paired at a unique offset within 100 ms. Anchor conflicts no longer block transitions. Measured placements store residual and uncertainty. Library format 15. This settles the open anchor item above.
+- Decision: 2026-11-23 - The user approved letting equal values meet at one time in the cross-source query. In E11 every roboRIO bus `RobotEnable` sample (14,617) shares its microsecond with an equal CANivore sample, so a signal mapped to both buses was null almost everywhere. Different values at one time still give null, and earlier values are not used instead (results-3.md).

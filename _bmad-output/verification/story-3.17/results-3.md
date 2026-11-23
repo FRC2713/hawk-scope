@@ -223,3 +223,27 @@ returned a value for 22,435 of 22,443 WPILog epochs (the 8 precede the Hoot log'
 whole-process, peak 1,247 MiB under a 2 GiB cap. Compared with the WPILog's own `/DriverStation/Enabled` at the same
 epoch, the borrowed value differed at 2 epochs, one WPILog loop at each disable, where the CANivore edge lands 18–34 ms
 later in session time, inside the measured uncertainty. Ties between real devices were not exercised.
+
+## Equal-time values from two Hoot logs (2026-11-23)
+
+The roboRIO and CANivore Hoot logs are written on one clock and get the same offset.
+Unmapped, their shared bus fields (`RobotEnable`, `RobotMode`, `AllianceStation`,
+`DS:IsDSAttached`, `DS:IsFMSAttached`) publish under bus-prefixed names, so they never
+meet in one column. A signal mapped to both buses does.
+
+E11 in `scratchpad/tol/lib15`, one pass filtered by session and source keys, 2 GiB cap,
+peak 1,126 MiB: roboRIO `RobotEnable` at 14,617 session times, CANivore at 14,708; all
+14,617 roboRIO times coincide with a CANivore sample and none disagree. Under the old
+rule every such time was a tie, so a WPILog row got a value only after one of the 91
+CANivore-only times. An earlier attempt filtered by session name, which does not narrow
+the telemetry scan, and referenced the result three times; it stopped at the 2 GiB cap
+("Out of Memory Error: Allocation failure") and was not retried in that form.
+
+Rule change approved by the user: equal values from several sources at one session time
+give that value; different values still give null, without falling back to an earlier
+time. `one_clock_sources_agree_or_conflict_at_one_time` covers agreement, a conflict and
+a lone later update; the competing-origin tests now use different values.
+
+Checks: `cargo test --test integration -- --test-threads 4` under the 4 GiB cap, 125
+passed, 2 ignored, peak 3,084 MiB; `python -m unittest discover -s tests -p "test_*.py"`,
+53 passed. The mapped query was not rerun on E11.

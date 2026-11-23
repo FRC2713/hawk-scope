@@ -247,7 +247,26 @@ fn readable_signals_competing_origins_remain_null() {
     let mut fields = Vec::new();
     for (index, shift) in [0, 100, 200].into_iter().enumerate() {
         let path = dir.path().join(format!("anchors-{index}.wpilog"));
-        common::alignment_fixture::anchors(&path, shift, 0, true);
+        if index < 2 {
+            common::alignment_fixture::anchors(&path, shift, 0, true);
+        } else {
+            // The same clock evidence, with values that differ from the second log's.
+            fixture::write(
+                &path,
+                &[
+                    ("/SystemStats/SystemTimeValid", "boolean"),
+                    ("/SystemStats/EpochTimeMicros", "int64"),
+                    ("x", "int64"),
+                ],
+                &[
+                    (1, 10 + shift, vec![1]),
+                    (2, 11 + shift, 1000011i64.to_le_bytes().to_vec()),
+                    (3, 15 + shift, 52i64.to_le_bytes().to_vec()),
+                    (2, 20 + shift, 1000020i64.to_le_bytes().to_vec()),
+                    (3, 30 + shift, 53i64.to_le_bytes().to_vec()),
+                ],
+            );
+        }
         let source = fixture::import(
             &library,
             &path,
@@ -294,7 +313,7 @@ fn readable_signals_competing_origins_remain_null() {
         .unwrap();
     assert!(own.rows.iter().any(|row| !row[0].is_null()));
     assert!(own.rows.iter().all(|row| row[0] == row[1]));
-    // From other sources, both log at the same aligned times: every candidate is a tie.
+    // From other sources, both log different values at the same aligned times.
     let session_key = library
         .query(
             "SELECT session_key FROM discovery.sessions",

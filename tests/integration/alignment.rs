@@ -314,9 +314,8 @@ fn overlap_equal_times_and_competing_mapped_origins() {
         },
     );
     assert_eq!(valid_column, base::field(&lib, &d, validity));
-    // B and D now both log at aligned time 13. Even identical payloads cannot
-    // identify a unique origin, so the value and its origin are null.
-    assert_eq!(cross(validity)[3], (json!("20"), Value::Null, Value::Null));
+    // B and D now both log true at aligned time 13. Equal values give that value.
+    assert_eq!(cross(validity)[3], (json!("20"), json!(true), json!("13")));
     let y = base::field(&lib, &b, "target_value");
     let z = base::field(&lib, &d, "other_value");
     lib.create_signal(
@@ -329,7 +328,7 @@ fn overlap_equal_times_and_competing_mapped_origins() {
         &base::control(),
     )
     .unwrap();
-    // B and D both supply the mapped signal at aligned time 16: a tie.
+    // B and D supply different values of the mapped signal at aligned time 16.
     assert_eq!(cross("shared")[3], (json!("20"), Value::Null, Value::Null));
     assert_eq!(cross("alias"), cross("shared"));
     // Within B, the mapping takes B's own last value at that time.
@@ -357,6 +356,116 @@ fn overlap_equal_times_and_competing_mapped_origins() {
     let restored = Library::open(&restored).unwrap();
     assert_eq!(rows(&restored, sql), before);
     assert_eq!(rows(&restored, continuity_sql), continuity);
+}
+#[test]
+fn one_clock_sources_agree_or_conflict_at_one_time() {
+    use hawk_scope::core::mappings::SignalInput;
+    let (dir, lib, robot) = common::setup();
+    let fields = |value_path| {
+        [
+            ("/SystemStats/SystemTimeValid", "boolean"),
+            ("/SystemStats/EpochTimeMicros", "int64"),
+            (value_path, "int64"),
+        ]
+    };
+    let anchors = |shift: u64| {
+        vec![
+            (1, 13 + shift, vec![1]),
+            (2, 14 + shift, (1_000_014i64).to_le_bytes().to_vec()),
+            (2, 20 + shift, (1_000_020i64).to_le_bytes().to_vec()),
+            (2, 25 + shift, (1_000_025i64).to_le_bytes().to_vec()),
+        ]
+    };
+    let path = dir.path().join("tie-reference.wpilog");
+    let mut reference = vec![
+        (1, 10, vec![1]),
+        (2, 11, 1_000_011i64.to_le_bytes().to_vec()),
+        (2, 20, 1_000_020i64.to_le_bytes().to_vec()),
+        (2, 30, 1_000_030i64.to_le_bytes().to_vec()),
+    ];
+    reference.extend([16, 21, 23, 26].map(|t| (3, t, 0i64.to_le_bytes().to_vec())));
+    reference.sort_by_key(|r| r.1);
+    base::write(&path, &fields("reference_value"), &reference);
+    let a = base::import(
+        &lib,
+        &path,
+        &robot,
+        ImportDestination::CreateSession {
+            label: "Tie".into(),
+        },
+    );
+    let session = session(&lib);
+    // Two logs written on one clock, like a roboRIO and a CANivore Hoot log. Both
+    // log at 15, 20 and 25 and disagree only at 20; the second also logs at 22.
+    let bus = |name: &str, value_path, values: &[(u64, i64)]| {
+        let mut observations = anchors(100);
+        observations.extend(
+            values
+                .iter()
+                .map(|&(t, v)| (3, t + 100, v.to_le_bytes().to_vec())),
+        );
+        observations.sort_by_key(|o| o.1);
+        let path = dir.path().join(name);
+        base::write(&path, &fields(value_path), &observations);
+        base::import(
+            &lib,
+            &path,
+            &robot,
+            ImportDestination::AttachSession {
+                session_id: session.clone(),
+            },
+        )
+    };
+    let b = bus(
+        "tie-first.wpilog",
+        "first_enable",
+        &[(15, 1), (20, 1), (25, 1)],
+    );
+    let c = bus(
+        "tie-second.wpilog",
+        "second_enable",
+        &[(15, 1), (20, 0), (22, 1), (25, 1)],
+    );
+    assert_eq!(
+        rows(
+            &lib,
+            "SELECT DISTINCT offset_us FROM catalog.alignments WHERE method='clock_anchor'"
+        ),
+        vec![vec![json!("-100")]]
+    );
+    let (y, z) = (
+        base::field(&lib, &b, "first_enable"),
+        base::field(&lib, &c, "second_enable"),
+    );
+    lib.create_signal(
+        &robot,
+        &SignalInput {
+            name: "enable".into(),
+            aliases: vec![],
+            field_ids: vec![y[2..].into(), z[2..].into()],
+        },
+        &base::control(),
+    )
+    .unwrap();
+    let session_key = rows(&lib, "SELECT session_key FROM discovery.sessions")[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cross = rows(
+        &lib,
+        &base::cross_source_sql("Test", &session_key, &base::source_key(&lib, &a), "enable"),
+    )
+    .into_iter()
+    .map(|row| (row[1].clone(), row[2].clone(), row[3].clone()))
+    .collect::<Vec<_>>();
+    // Agreement at 15 gives its value; the conflict at 20 gives null rather than the
+    // earlier value until the lone update at 22. After the overlap ends at 25, null.
+    let expected = [10, 11, 16, 20, 21, 23, 26, 30].map(|t| match t {
+        16 | 20 => (json!(t.to_string()), json!("1"), json!("15")),
+        23 => (json!("23"), json!("1"), json!("22")),
+        t => (json!(t.to_string()), Value::Null, Value::Null),
+    });
+    assert_eq!(cross, expected);
 }
 #[test]
 fn supported_hoot_reference_has_only_relative_identity() {

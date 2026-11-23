@@ -89,3 +89,5 @@ Use tiny disposable fixtures and independent exact-row manifests, never the user
 Story 3.17 amendment, 2026-11-22: `signals` keeps one origin field, `<name>_origin_time_us`. Field, source and sequence provenance and cross-source carry are documented queries over the published views. The cross-source query stays strictly earlier, bounded by the aligned segment overlap, and null for unknown alignment or an equal-time tie. Legacy application relations and `SELECT *` shapes are not kept.
 
 Architecture reconciliation: AD-6 and LC-9 safety still bind, but app-only reader tracking is insufficient for R33. The earlier query-local-view delivery assumption is superseded only for the new increment. Preserve adopted architecture/UX and interpretation companions; a later bmad-architecture reconciliation may document the implemented mechanism. No data or semantics are migrated by this plan.
+
+Story 3.17 amendment, 2026-11-23: in the cross-source query, equal values from several sources at one session time give that value; different values still give null.

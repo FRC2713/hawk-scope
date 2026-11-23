@@ -58,8 +58,9 @@ establish automatic offsets; headers and filenames cannot. `catalog.alignments`
 records the measured residual and uncertainty, about 20–35 ms for transitions on
 real matches; it is the evidence's spread, not absolute timing accuracy. `signals` never carries
 across sources. The agent guide's cross-source query takes a strictly earlier
-value inside the overlapping time ranges of placed sources; ties and unknown alignment give
-null.
+value inside the overlapping time ranges of placed sources. Unknown alignment, and
+different values from several sources at one time, give null; equal values at one time
+give that value.
 
 For a correction, use `alignment-preview --request request.json --output review.html`
 then `alignment-apply --artifact review.html --digest DIGEST`. Target/reference

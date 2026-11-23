@@ -63,8 +63,9 @@ republishing. Each reference to `signals` fills it again, so read it once:
 source in the same session, run the cross-source query below with the robot's
 published relation, the session and target source keys, and one signal. It takes
 the latest value logged strictly earlier in session time by another aligned source,
-only inside the overlap of the two sources' time ranges. Unknown alignment gives null, and
-values from two sources at the same session time are a tie and give null.
+only inside the overlap of the two sources' time ranges. Unknown alignment gives null.
+When several sources log the signal at the same session time, equal values give that
+value and different values give null; earlier values are not used instead.
 
 <!-- cross-source query: tests run this text -->
 ```sql
@@ -82,7 +83,7 @@ WITH target AS (
   FROM target t JOIN origins o ON o.lo <= t.hi AND o.hi >= t.lo
 ), candidates AS (
   SELECT e.session_time_us, max(v.hi) AS overlap_end,
-         CASE WHEN count(*) = 1 THEN any_value(e."{signal}") END AS value
+         CASE WHEN count(DISTINCT e."{signal}") = 1 THEN any_value(e."{signal}") END AS value
   FROM pairs v JOIN epochs."{robot}" e
     ON e.session_key = '{session}' AND e.source_key = v.source_key
    AND e.session_time_us BETWEEN v.lo AND v.hi
@@ -102,7 +103,8 @@ ORDER BY t.source_time_us
 For the source, field and sequence behind a filled value, query `observations` for
 the same session and source at `<name>_origin_time_us`; the last row by
 `source_sequence` at that time supplied it. Join raw and filled rows on
-robot/session/source keys and source time.
+robot/session/source keys and source time. A cross-source origin is a session time;
+when equal values meet there, every source that logged the signal at that time supplied it.
 
 On an unknown relation or column error refresh `names discover` and inspect the
 exact candidate again. Do not silently substitute a different field, broaden the
