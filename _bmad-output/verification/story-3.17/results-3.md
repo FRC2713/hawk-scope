@@ -74,6 +74,24 @@ took 5.3 s. The guide now gives two shapes:
 
 The counts differ because the log has long stretches without epochs; the grid fills them and the buckets skip them.
 
+## Criterion 8 on a real WPILog and Hoot pair
+
+No complete pair exists any more. The team 2713 Qualification 48 logs listed in earlier notes are gone from
+Downloads, and the Desktop holds only WPILogs. The only surviving pair is the truncated copy an earlier import benchmark
+kept: the first 1.5 MB of the AdvantageKit WPILog (27,643 values, 294 epochs) and the first 80 KB of the roboRIO Hoot log
+(6,551 values, 5 Driver Station signals). Both were copied to the scratchpad and imported into one session of a
+disposable library.
+
+- Automatic alignment refused the Hoot log: the WPILog reference has 293 clock anchors that disagree, and the truncated
+  Hoot log has no enable transitions. Its warning is "Conflicting clock anchors".
+- The documented cross-source query, with the WPILog as target and the Hoot enable signal, returned 294 rows and no
+  values: unknown alignment gives null, as specified. It took 0.98 s.
+- A manual alignment could not be applied: candidates need numeric fields in both logs, and this Hoot copy has only
+  booleans and text.
+
+So the query ran on real data only on its unknown-alignment path. Values from an aligned real pair, ties between real
+devices, and cost on a full Hoot log remain untested.
+
 ## Fixes found by the suite
 
 - Five checks of the old format version (12) outside the constants, in restore, regeneration and repair.
@@ -84,7 +102,7 @@ The counts differ because the log has long stretches without epochs; the grid fi
 ## Not done
 
 - Publication time against the old publisher, and stepping `SELECT *` (criterion 11). The user chose to skip `SELECT *`.
-- A real Hoot and WPILog pair for the cross-source query (criterion 8). The fixtures pass; no real pair was run.
+- An aligned real Hoot and WPILog pair for the cross-source query (criterion 8); see the section above.
 - The parser connection's memory-limit error is evidenced by results-2.md, not by a suite test.
 - Resolved after this check: `verify-interpretation.ps1` was removed, the handoff docs updated, and the three release
   checkers rewritten; all three pass against a packaged debug build (commit `febc2e4`).
