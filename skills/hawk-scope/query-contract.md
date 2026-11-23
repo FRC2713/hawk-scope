@@ -50,9 +50,14 @@ when the source's alignment is unknown.
 Name only the signals you need. Each named signal adds work, so `SELECT *` or a long
 column list can exhaust memory even with `LIMIT`. Averages over `signals` are per
 epoch: one loop counts once however many values it logged, and it is not weighted
-by time. Sample at a fixed interval in the query, for example by joining a
-generated time grid to `signals` with `ASOF JOIN`; changing the interval needs no
-republishing.
+by time. Sample at a fixed interval in the query; changing the interval needs no
+republishing. Each reference to `signals` fills it again, so read it once:
+
+- Last value in each interval that has an epoch, in one pass:
+  `SELECT segment_id, source_time_us // 20000 AS slot, arg_max("<name>", source_time_us) AS "<name>" FROM signals.<robot> WHERE session_key = '<key>' GROUP BY segment_id, slot`
+- A value at every grid point, including gaps with no epochs: generate the grid
+  with `range` and join it to `signals` with `ASOF JOIN`. This reads `signals`
+  twice, once for the grid's bounds, and takes about three times as long.
 
 `signals` fills values only from the same source. To use a value from another
 source in the same session, run the cross-source query below with the robot's

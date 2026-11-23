@@ -46,6 +46,34 @@ them (results-2.md).
 The 20 ms sampling query was 1.76 s in the runtime test with a different grid query; it is not under a limit and was not
 tuned.
 
+## Width, 622 to 2,488 signals
+
+A temporary example wrote a synthetic WPILog with N int64 signals, each logged in every one of 50 loops, and imported it
+into a new library per width (each in its own process under a 2 GiB cap). With 50 epochs the query time is almost all
+binding and planning. Publication time is the app's own `raw_publication_generated` measurement.
+
+| Signals | Publish four views | Three-signal query, 50 epochs | `count(*)`, 50 epochs | Peak commit |
+| --- | --- | --- | --- | --- |
+| 622 | 1.73 s | 0.74 s | 0.69 s | 188 MiB |
+| 1,244 | 2.93 s | 1.35 s | 1.34 s | 292 MiB |
+| 2,488 | 5.55 s | 2.85 s | 2.81 s | 524 MiB |
+
+Both grow linearly with the robot's total signal count, about 1.1 ms of planning per signal, even for a query that
+names three. At 2,488 signals the planning alone exceeds the 2 s query limit that applies at 622. The old publisher's
+time was not measured: its logs had rotated away, and comparing would need a build of the old code.
+
+## 20 ms sampling
+
+On Qualification 87, each reference to `signals` fills it once (about 1.2 s). The earlier grid query read it twice and
+took 5.3 s. The guide now gives two shapes:
+
+| Shape | Rows | Query | Peak commit |
+| --- | --- | --- | --- |
+| Last value per 20 ms bucket that has an epoch, one pass | 21,499 | 1.33 s | 458 MiB |
+| `range` grid with `ASOF JOIN`, every grid point | 34,919 | 3.72 s | 459 MiB |
+
+The counts differ because the log has long stretches without epochs; the grid fills them and the buckets skip them.
+
 ## Fixes found by the suite
 
 - Five checks of the old format version (12) outside the constants, in restore, regeneration and repair.
@@ -55,9 +83,8 @@ tuned.
 
 ## Not done
 
-- Planning at 1,244 and 2,488 columns, publication time against the old publisher, and stepping `SELECT *` (criterion 11).
+- Publication time against the old publisher, and stepping `SELECT *` (criterion 11). The user chose to skip `SELECT *`.
 - A real Hoot and WPILog pair for the cross-source query (criterion 8). The fixtures pass; no real pair was run.
 - The parser connection's memory-limit error is evidenced by results-2.md, not by a suite test.
-- These earlier verification scripts and handoff docs still use the removed columns: `scripts/verify-comparisons.ps1`,
-  `scripts/verify-interpretation.ps1`, `scripts/verify_agent_skills.py`, `scripts/verify_reports.py`,
-  `docs/catalog-handoff.md`, `docs/external-raw-development.md`, `docs/interpretation-handoff.md`.
+- Resolved after this check: `verify-interpretation.ps1` was removed, the handoff docs updated, and the three release
+  checkers rewritten; all three pass against a packaged debug build (commit `febc2e4`).
