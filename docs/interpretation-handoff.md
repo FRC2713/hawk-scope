@@ -52,9 +52,11 @@ All discovered names return the same value and actual origin. Raw data is unchan
 
 The first supported WPILog 1.0 or Hoot 19 source establishes the session reference.
 The reference source has offset zero without subtracting file start. Other sources
-retain null shared placement until evidence places them. Exact supported epoch anchors or
-unique enable transitions can establish automatic offsets; headers and filenames
-cannot. Zero residual is not absolute timing accuracy. `signals` never carries
+retain null shared placement until evidence places them. WPILog epoch anchors (the
+smallest delay) or enable transitions matched within 100 ms at a unique offset can
+establish automatic offsets; headers and filenames cannot. `catalog.alignments`
+records the measured residual and uncertainty, about 20–35 ms for transitions on
+real matches; it is the evidence's spread, not absolute timing accuracy. `signals` never carries
 across sources. The agent guide's cross-source query takes a strictly earlier
 value inside the overlapping time ranges of placed sources; ties and unknown alignment give
 null.

@@ -21,7 +21,7 @@ fn revision(lib: &Library) -> i64 {
         .unwrap()
 }
 #[test]
-fn anchors_exact_rejected_and_reference_snapshot() {
+fn anchors_agree_steps_rejected_and_reference_snapshot() {
     let (dir, lib, robot) = common::setup();
     let a = dir.path().join("alignment-reference.wpilog");
     fixture::anchors(&a, 0, 0, true);
@@ -57,7 +57,7 @@ fn anchors_exact_rejected_and_reference_snapshot() {
             expected["anchor_offset"].clone(),
             expected["anchor_method"].clone(),
             expected["residual"].clone(),
-            Value::Null
+            expected["uncertainty"].clone()
         ]]
     );
     let _ = &robot;
@@ -104,9 +104,13 @@ fn anchors_exact_rejected_and_reference_snapshot() {
             .is_err()
     );
     assert_eq!(rows(&lib, &raw), raw_before);
-    for (name, delta, valid) in [("one-microsecond", 1, true), ("invalid-clock", 0, false)] {
+    for name in ["clock-step", "invalid-clock"] {
         let p = dir.path().join(format!("alignment-{name}.wpilog"));
-        fixture::anchors(&p, 200, delta, valid);
+        if name == "clock-step" {
+            fixture::stepped_anchors(&p, 200);
+        } else {
+            fixture::anchors(&p, 200, 0, false);
+        }
         let source = base::import(
             &lib,
             &p,
@@ -152,7 +156,7 @@ fn transitions_require_real_edges_and_unique_offset() {
         let source = base::import(&lib, &p, &robot, destination);
         let expected = match index {
             0 => json!("0"),
-            1 => json!("-100"),
+            1 => json!("-100000000"),
             _ => Value::Null,
         };
         assert_eq!(

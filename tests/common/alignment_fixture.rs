@@ -22,14 +22,37 @@ pub fn anchors(path: &Path, shift: u64, disagreement: i64, valid: bool) {
         ],
     );
 }
-pub fn transitions(path: &Path, times: &[u64]) {
+/// A clock step after startup: two agreeing anchors, then one 500 ms later 20 s on.
+pub fn stepped_anchors(path: &Path, shift: u64) {
+    write(
+        path,
+        &[
+            ("/SystemStats/SystemTimeValid", "boolean"),
+            ("/SystemStats/EpochTimeMicros", "int64"),
+            ("x", "int64"),
+        ],
+        &[
+            (1, 10 + shift, vec![1]),
+            (2, 11 + shift, (1000011i64).to_le_bytes().to_vec()),
+            (3, 15 + shift, 42i64.to_le_bytes().to_vec()),
+            (2, 20 + shift, (1000020i64).to_le_bytes().to_vec()),
+            (3, 30 + shift, 43i64.to_le_bytes().to_vec()),
+            (2, 20_000_011 + shift, 21_500_011i64.to_le_bytes().to_vec()),
+        ],
+    );
+}
+/// Enable states alternating from disabled, one per time, in whole seconds. Like a real log, it
+/// keeps recording 5 s past the last change.
+pub fn transitions(path: &Path, seconds: &[u64]) {
+    let last = seconds.len().saturating_sub(1);
     write(
         path,
         &[("/DriverStation/Enabled", "boolean")],
-        &times
+        &seconds
             .iter()
+            .chain(seconds.last().map(|t| t + 5).as_ref())
             .enumerate()
-            .map(|(i, t)| (1, *t, vec![(i % 2) as u8]))
+            .map(|(i, t)| (1, *t * 1_000_000, vec![(i.min(last) % 2) as u8]))
             .collect::<Vec<_>>(),
     );
 }
@@ -75,8 +98,8 @@ pub fn adapter_cases(
             ["130", "30", "43", "130"]
         ])),
     }];
-    let path = directory.join("alignment-adapter-rejected-one-microsecond.wpilog");
-    anchors(&path, 200, 1, true);
+    let path = directory.join("alignment-adapter-rejected-clock-step.wpilog");
+    stepped_anchors(&path, 200);
     let rejected = b::import(
         library,
         &path,
@@ -94,7 +117,8 @@ pub fn adapter_cases(
             ["211", null, null, null],
             ["215", null, "42", "215"],
             ["220", null, "42", "215"],
-            ["230", null, "43", "230"]
+            ["230", null, "43", "230"],
+            ["20000211", null, "43", "230"]
         ])),
     });
     let path = directory.join("alignment-adapter-staggered-overlap.wpilog");
@@ -178,10 +202,11 @@ pub fn adapter_cases(
         sql: project(&edge, "/DriverStation/Enabled"),
         status: "Repeated transitions",
         rows: rows(json!([
-            ["100", "0", false, "100"],
-            ["110", "10", true, "110"],
-            ["125", "25", false, "125"],
-            ["150", "50", true, "150"]
+            ["100000000", "0", false, "100000000"],
+            ["110000000", "10000000", true, "110000000"],
+            ["125000000", "25000000", false, "125000000"],
+            ["150000000", "50000000", true, "150000000"],
+            ["155000000", "55000000", true, "155000000"]
         ])),
     });
     cases

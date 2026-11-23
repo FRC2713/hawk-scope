@@ -3,7 +3,7 @@ use duckdb::{Connection, params};
 use locking::Lock;
 
 /// Library metadata version. Libraries in another version are recreated and reimported.
-pub(crate) const SCHEMA_VERSION: i64 = 14;
+pub(crate) const SCHEMA_VERSION: i64 = 15;
 /// The raw SQL star projection is a durable part of the catalog contract.
 pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
     let invalid: i64 = conn.query_row("SELECT

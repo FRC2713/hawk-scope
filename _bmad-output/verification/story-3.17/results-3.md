@@ -151,3 +151,75 @@ anchor tolerance decision.
 - The parser connection's memory-limit error is evidenced by results-2.md, not by a suite test.
 - Resolved after this check: `verify-interpretation.ps1` was removed, the handoff docs updated, and the three release
   checkers rewritten; all three pass against a packaged debug build (commit `febc2e4`).
+
+## Alignment tolerance check on five more matches (2026-11-22)
+
+Q5, Q58, E3, E8 and E11 (WPILog, roboRIO Hoot and CANivore Hoot each) were imported into a disposable library at
+`458efc5`, one log per capped process: WPILogs 13–29 s and up to 574 MiB, roboRIO Hoot logs 12–19 s and about 205 MiB,
+CANivore Hoot logs 166–352 s and up to 683 MiB. Clock and enable values were exported with one capped query (peak
+1,383 MiB under 2 GiB) and analysed offline (`scratchpad/tol/tools/analyze.py`); nothing in the application changed.
+
+WPILog anchors (wall clock minus loop time) only ever run late. With the minimum as the offset:
+
+| Match | Anchors | Median above minimum | Largest above minimum | Drift of 10 s minima after startup |
+| --- | --- | --- | --- | --- |
+| Q48 | 9,853 | 8.1 ms | 1,263 ms | about 3 ms |
+| Q5 | 10,140 | 12.2 ms | 362 ms | 3.9 ms |
+| Q58 | 13,100 | 7.3 ms | 1,486 ms | 5.3 ms |
+| E3 | 11,868 | 7.8 ms | 1,415 ms | 6.0 ms |
+| E8 | 15,964 | 7.8 ms | 2,654 ms | 4.3 ms |
+| E11 | 22,442 | 7.2 ms | 1,275 ms | 5.4 ms |
+
+The large values are startup loops (1–8 windows of 10 s). No wall clock step was seen after startup.
+
+Enable events, with same-direction edges merged and reversals dropped within 100 ms, matched against the WPILog's
+`/DriverStation/Enabled` within 100 ms:
+
+| Match | Offset (Hoot to WPILog) | Events matched | Largest miss |
+| --- | --- | --- | --- |
+| Q48 (CANivore, by hand) | 15.843–15.899 s | 4 | about 28 ms |
+| Q5 | 33.942 s | 3 (the WPILog has no final disable) | 33 ms |
+| Q58 | 15.166 s | 4 | 29 ms |
+| E3 | 15.123 s | 4 | 34 ms |
+| E8 | 19.518 s | 4 | 29 ms |
+| E11 | 15.826 s | 4 | 18 ms |
+
+Each match had exactly one candidate offset. The logger's bus-level `RobotEnable` boolean (source `custom`) gave the
+same four events in the roboRIO and CANivore logs to the millisecond, so both Hoot logs share one clock. The per-device
+`device_N_robot_enable` strings, which the app reads today, carry extra flips on the roboRIO bus (up to 8 events for 4
+real ones); matching still found the right offset, within 1–15 ms of the bus signal. Results were identical at 200 ms;
+at 50 ms, E8 matched only 3 of 4 events and its offset moved 17 ms.
+
+## Measured alignment (format 15)
+
+Source state: `458efc5` plus the uncommitted measured-alignment change.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --lib --no-fail-fast -- --test-threads=4` | 146 passed (includes three new rule tests) |
+| `cargo test --test integration --no-fail-fast -- --test-threads=4` | 124 passed, 2 ignored |
+| `cargo test --test isolated --bins --no-fail-fast -- --test-threads=4` | 23 and 3 passed |
+| `python -B -m unittest discover -s tests -p "test_*.py"` | passed |
+| `verify-comparisons.ps1`, `verify_reports.py`, `verify_agent_skills.py` on a packaged debug build | all passed |
+
+Peak commit 3,225 MiB under the 4 GiB cap. Only `rustfmt` ran after the Rust suites.
+
+The five matches were imported again into a new format-15 library through the CLI (WPILogs 13–27 s, up to 576 MiB;
+CANivore logs 166–348 s, up to 683 MiB). The application placed all ten Hoot logs by state transitions, with the same
+offsets and largest misses as the offline analysis:
+
+| Match | Offset | Residual and uncertainty |
+| --- | --- | --- |
+| Q5 | 33,942,416 us | 33,116 us |
+| Q58 | 15,166,162 us | 29,147 us |
+| E3 | 15,122,744 us | 33,553 us |
+| E8 | 19,517,951 us | 29,089 us |
+| E11 | 15,826,263 us | 18,168 us |
+
+The roboRIO and CANivore logs of each match got the same placement.
+
+Criterion 8 on a real aligned pair: the documented cross-source query on E11 (WPILog target, `canivore_RobotEnable`)
+returned a value for 22,435 of 22,443 WPILog epochs (the 8 precede the Hoot log's first value) in 13.9 s and 13.8 s
+whole-process, peak 1,247 MiB under a 2 GiB cap. Compared with the WPILog's own `/DriverStation/Enabled` at the same
+epoch, the borrowed value differed at 2 epochs, one WPILog loop at each disable, where the CANivore edge lands 18–34 ms
+later in session time, inside the measured uncertainty. Ties between real devices were not exercised.

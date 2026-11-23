@@ -398,3 +398,18 @@ session and source, and the value later in the file wins at equal times. The `al
 `--reference SOURCE` without a segment, and candidate requests name sources and fields only. Alignment reads only the
 clock and enable evidence fields, in time order, plus each source's time range. Startup validates key bindings, ranges,
 reference consistency and one row per source without scanning telemetry.
+
+## Measured alignment tolerance (story 3.17 follow-up)
+
+The current development target is metadata 15 / typed-payload layout 1 / SQL contract 4 / generator 4 / archive 6.
+
+Exact-equality alignment never accepted a real log: WPILog anchors read the wall clock partway through the loop, and
+enable edges are logged once per 20 ms loop in a WPILog and once per device in a Hoot log. Each source's epoch offset is
+now its smallest anchor, with the drift of later 10-second minima as its uncertainty (startup windows above the median
+are skipped; drift above 100 ms is a wall clock step and is refused). Enable transitions come from the WPILog's
+`/DriverStation/Enabled` or the Hoot logger's bus-level `RobotEnable` boolean, falling back to per-device enable strings;
+edges are merged and glitches dropped within 100 ms, and at least three events well inside the overlap must pair at one
+offset within 100 ms. Anchor conflicts no longer block transitions. Measured placements store a non-null residual and
+an equal uncertainty; references, manual corrections and correlation keep them null. On six real 2026 MAREA matches the
+anchors drifted 3–6 ms and transitions placed every Hoot log with a largest miss of 18–34 ms
+([evidence](../_bmad-output/verification/story-3.17/results-3.md)).

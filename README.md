@@ -454,14 +454,22 @@ Clock alignment uses the current schema-12 interpretation contract and archive f
 measured residual, warning and evidence. `catalog sources` summarizes each source's method.
 
 Only WPILog 1.0 `/SystemStats/EpochTimeMicros` int64 observations preceded by true
-`/SystemStats/SystemTimeValid` boolean are epoch anchors. At least two anchors
-must have exactly the same epoch-minus-source value. Conflicting valid anchors
-block alignment, including transition fallback. Otherwise three or more actual
-`/DriverStation/Enabled` edges, or supported Phoenix RobotEnable string edges,
-may establish a unique exact offset. Initial states are not transitions; repeated
-periodic matches remain ambiguous. Header dates, names and recording membership
-never establish alignment. Zero residual is an acceptance threshold, not measured
-absolute clock accuracy; absolute uncertainty remains unknown.
+`/SystemStats/SystemTimeValid` boolean are epoch anchors. The wall clock is read
+partway through each loop, so every anchor is late by a positive delay; a source's
+epoch offset is its smallest epoch-minus-source value, and its uncertainty is how
+far the 10-second minima drift above it after startup (3–6 ms on real matches).
+Drift above 100 ms means the wall clock was stepped, and the anchors are refused.
+Two sources with anchors are placed by the difference of their offsets.
+
+Otherwise enable transitions place a source: the WPILog's `/DriverStation/Enabled`,
+or a Hoot log's bus-level `RobotEnable` boolean (per-device Phoenix enable strings
+only when that is missing). Same-direction edges within 100 ms are one event and an
+event reversed within 100 ms is dropped. At least three events well inside the
+overlap must pair in order within 100 ms at exactly one offset; the offset is the
+median difference and its uncertainty the largest miss (18–34 ms on real matches).
+Initial states are not transitions; periodic patterns remain ambiguous. Header
+dates, names and recording membership never establish alignment. Uncertainty is
+the measured spread of the evidence, not a bound on a delay both sources share.
 
 Use the `snapshot_id` from discovery as the expected revision:
 

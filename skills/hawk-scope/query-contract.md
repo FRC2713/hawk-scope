@@ -132,7 +132,9 @@ Explain age within one source: `source_time_us` minus the origin time. The
 origin's session time is that time plus the source's offset, or unknown when
 alignment is unknown. Different sessions are separate timelines.
 Unknown uncertainty, alignment or units stay unknown; zero offset is not measured
-timing accuracy.
+timing accuracy. Automatic placement reports a measured uncertainty in microseconds
+(`catalog alignments`): a few milliseconds from clock anchors, about 20–35 ms from
+enable transitions. Do not order or compare events from two sources closer than it.
 
 Every query's SQL, command, raw stdout/stderr, exit status, limits and envelope live
 in its own evidence file. Retain `run_id` and `snapshot_id` with that query and its
