@@ -152,8 +152,8 @@ Closing a connection releases its transaction. This remains development evidence
 not an external-support rollout.
 
 Focused Windows verification commands, executed counts, source fingerprints and
-supporting logs are recorded in
-[`story-3.15` evidence](../_bmad-output/verification/story-3.15/commands.json).
+supporting logs are
+in git history (`git log -- _bmad-output/verification/story-3.15`; the folder was removed on 2026-11-23).
 
 ## Packaged executable companion
 

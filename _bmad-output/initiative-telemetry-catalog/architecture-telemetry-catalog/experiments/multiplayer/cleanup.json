@@ -1,9 +1,0 @@
-{
-  "container_removed": true,
-  "new_image_removed": true,
-  "emulator_stopped": true,
-  "private_runtime_removed": false,
-  "private_runtime_bytes": 144580801,
-  "reason": "automatic approval policy rejected recursive removal: blocked by policy; no bypass attempted",
-  "free_bytes": 49462611968
-}

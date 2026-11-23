@@ -1,7 +1,7 @@
 # Knowledge handoff
 
-Knowledge lives in the DuckLake catalog with metadata schema 12, payload layout 1,
-and archive format 6. Fresh initialization creates both knowledge tables. Earlier
+Knowledge lives in the DuckLake catalog with the current metadata schema, payload layout
+and archive format. Fresh initialization creates both knowledge tables. Earlier
 metadata is rejected before reads or writes; there are no first-write migrations
 or upgrade commands. See [history handoff](history-handoff.md) for history storage.
 

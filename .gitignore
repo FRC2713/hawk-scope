@@ -5,9 +5,6 @@
 **/target/
 **/__pycache__/
 *.pyc
-/_bmad/render/
-/_bmad-output/**/experiments/**/runtime/
-/_bmad-output/**/experiments/**/data/
 *.duckdb
 *.duckdb.wal
 *.ducklake
@@ -15,10 +12,7 @@
 *.ducklake-shm
 *.parquet
 
-# Local recording evidence; keep the inspection script and written findings
-/_bmad-output/**/fixture-evidence/*.json
-/_bmad-output/**/fixture-evidence/*.txt
-/_bmad-output/**/fixture-run-path.txt
+# Local recordings
 *.wpilog
 *.hoot
 *.revlog
@@ -36,7 +30,3 @@
 # Tiny synthetic Hoot preservation fixtures (never private recordings)
 !/tests/fixtures/synthetic-two-double.hoot
 !/tests/fixtures/typed-collisions.hoot
-.bmad-loop/runs/
-.bmad-loop/cache/
-.bmad-loop/policy.toml
-_bmad/render/

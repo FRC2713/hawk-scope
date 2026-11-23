@@ -6,7 +6,7 @@ validation or snapshot acquisition. SQL file and argument errors before submissi
 remain command errors. An initial save must be confirmed before execution starts.
 Retrying a save never executes SQL; choose Run or `history rerun` explicitly.
 
-Metadata schema 12 includes `catalog.history` and `catalog.history_operations`.
+The metadata schema includes `catalog.history` and `catalog.history_operations`.
 Fresh initialization creates both tables. Earlier metadata is rejected before
 history reads or writes; no first-write migration is performed. History bookkeeping
 does not change `modified_sequence`, telemetry identity, or retained result

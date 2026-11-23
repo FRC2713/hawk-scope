@@ -1,9 +1,0 @@
-   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
-    Finished `test` profile [unoptimized] target(s) in 16.80s
-     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
-
-running 2 tests
-test core::publication::tests::damaged_analytical_graph_fails_reads_and_discovery_without_repair ... ok
-test core::publication::tests::differently_cased_unowned_view_rejects_alias_and_rolls_back ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 14.82s

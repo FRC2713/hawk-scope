@@ -1,8 +1,0 @@
-   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
-    Finished `test` profile [unoptimized] target(s) in 18.34s
-     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
-
-running 1 test
-test core::import::tests::uncertain_commit_reconciles_durable_source_identity ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 19.64s

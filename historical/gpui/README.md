@@ -52,4 +52,4 @@ Results cap at **500 rows and 1 MiB of serialized row data**, with a visible tru
 | Ubuntu 24.04 | x86_64-unknown-linux-gnu | C/C++ tools, clang, cmake, pkg-config; ALSA, fontconfig/freetype, X11/XCB/xkbcommon, Wayland, Vulkan, OpenSSL, zstd development packages (exact apt command in workflow); display + GPU for GUI |
 | macOS 14 | aarch64-apple-darwin | Xcode command-line tools, SDK, Metal-capable desktop for GUI |
 
-`.github/workflows/build.yml` configures native build/test/CLI jobs. It has not been submitted to runners as part of this local spike. This matrix is provisional and does not establish release minimum OS versions. See [the evidence report](_bmad-output/initiative-telemetry-catalog/gpui-feasibility-results.md) for observed outcomes and adoption gates.
+`.github/workflows/build.yml` configures native build/test/CLI jobs. It has not been submitted to runners as part of this local spike. This matrix is provisional and does not establish release minimum OS versions. See the evidence report `_bmad-output/initiative-telemetry-catalog/gpui-feasibility-results.md` in git history for observed outcomes and adoption gates.

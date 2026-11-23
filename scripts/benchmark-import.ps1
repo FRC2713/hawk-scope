@@ -42,7 +42,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
-if (-not $Manifest) { $Manifest = Join-Path $repo '_bmad-output/initiative-telemetry-catalog/research-import-throughput/corpus-manifest.json' }
+if (-not $Manifest) { $Manifest = Join-Path $PSScriptRoot 'import-benchmark-corpus.json' }
 if (-not $OutputRoot) { $OutputRoot = Join-Path ([IO.Path]::GetTempPath()) ('hawk-import-benchmark-' + [guid]::NewGuid().ToString('N')) }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $OutputRoot) { throw "Output root must not exist: $OutputRoot" }

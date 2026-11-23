@@ -1,7 +1,0 @@
-    Finished `test` profile [unoptimized] target(s) in 1.65s
-     Running unittests src\lib.rs (target\debug\deps\hawk_scope-ac1c3e2db51314ec.exe)
-
-running 1 test
-test desktop::tests::states_do_not_render_failure_as_empty_success ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.13s

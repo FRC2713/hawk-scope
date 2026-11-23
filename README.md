@@ -274,11 +274,11 @@ storage inspection remain read-only.
 
 Regenerate one source from its managed original with `hawk-scope --library PATH regenerate --source SOURCE_ID`. The JSON result includes its new revision and publication token. External import paths are never consulted. Regeneration verifies the retained SHA-256 and length, preserves all durable IDs, field bindings, provenance, practice metadata and interpretation associations, and atomically replaces only the source's telemetry and controls. Readers already open keep their snapshot.
 
-Regeneration supports catalog schema 12, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Earlier library formats are rejected; import original logs into a new library. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
+Regeneration supports the current metadata schema, WPILog 1.0 with the current WPILog decoder, and Hoot compliancy 19 with the current Hoot decoder. Earlier library formats are rejected; import original logs into a new library. Unsupported versions and mismatched fields fail without changing committed data. Regeneration does not recreate missing schema, migrate decoder semantics, or reclaim files.
 
 ## Open a library
 
-Current libraries require metadata schema 12 and telemetry layout `typed_payload` version 1. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
+Current libraries require metadata schema 15, telemetry layout `typed_payload` version 1 and archive format 6. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
 
 ## Measure lifecycle performance
 
@@ -320,7 +320,7 @@ Both destinations must be new directories with existing parent directories. Back
 
 Archive format 6 is a portable directory containing `manifest.json`, logical Parquet exports of every application table in every DuckLake schema, and all referenced managed originals. The manifest records logical column types, row counts, file lengths and SHA-256 hashes. Backup holds the lifecycle and writer locks over one read transaction and original-file copying. Other writers wait or report a bounded timeout; existing readers retain their snapshots. Unreferenced files, external import paths, intermediate staging, and historical query results are not recovery inputs.
 
-Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 6 supports catalog schema 12 with the same DuckDB, DuckLake and SQLite extension runtime versions. Earlier archive and metadata versions are rejected without conversion. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
+Restore verifies archive paths (rejecting links), compatibility, file integrity, required tables, identity and original-file bindings before publishing a separate library. It executes no manifest-provided SQL. Format 6 supports the current metadata schema with the same DuckDB, DuckLake and SQLite extension runtime versions. Earlier archive and metadata versions are rejected without conversion. Incompatible archives are rejected without reinterpretation. Logical types that Parquet cannot preserve are rejected during backup. Keep the matching packaged runtime with long-lived backups. This integrity check detects damage, not authenticity: use backups from a trusted source.
 
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
@@ -361,40 +361,42 @@ Keep backups with their matching runtime. Maintenance is not a corruption-repair
 
 ## Integrated catalog delivery
 
-See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for schema 12/layout 1/archive 6 contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
+See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for the current contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
 
 See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
 
 ## Sample-driven analytical queries
 
-`schema --robot ID` lists exact raw/analytical relation names, typed field columns,
-and each field's origin sequence/time columns. Query `lake.analytical.robot_ID`
-using those names. Bindings remain source-specific; comparing sessions requires
-explicit projection/UNION/JOIN. SQL alone selects data, independently of Catalog selection.
+`names discover --robot ID` lists each robot's published relations, readable
+column names, session and source keys and executable examples. Each robot has
+three readable views, quoted by its published name:
 
-Each supported WPILog or Hoot observation produces one event. Each source file has
-one continuous clock: local values carry in time order within
-robot/session/recording/source, and values logged late (common in Hoot logs) take
-their place by time. Established alignment additionally permits bounded
-cross-source carry. Equal-time and identical observations remain separate. Filtering the
-analytical output preserves earlier predecessors; compute age as
-`_hs_source_time_us - f_ID_origin_time_us` for local observations, or
-`_hs_session_time_us - f_ID_origin_session_time_us` across aligned sources.
-There is no implicit expiry.
+| View | One row per | Values |
+| --- | --- | --- |
+| `observations."<robot>"` | recorded value | sparse; null where another field was logged |
+| `epochs."<robot>"` | session, source and timestamp | the last value logged at that time |
+| `signals."<robot>"` | the same rows as `epochs` | each signal filled forward with `<name>_origin_time_us` |
 
-The first successfully imported WPILog 1.0 or supported Hoot 19 in each session declares its local reference
-(metadata schema 12, reference evidence version 1). For the reference source, `_hs_session_time_us`
-is the original source time and `_hs_offset_us` is zero; file starts are never
-subtracted. `_hs_alignment_method` is `source_reference`; measured uncertainty stays
-null. Other sources have null session time/offset/method unless
-explicit clock evidence establishes placement as described below. Selecting another
-reference recomputes placement atomically. Relative identity alone does not
-synchronize files. Regeneration preserves the declaration and evidence.
-Archive format 4 preserves and validates it; older formats require original-log recovery.
+Filter by `session_key` and `source_key`; other filters do not narrow the telemetry
+read. Name only the signals you need. Comparing sessions requires an explicit
+projection, UNION or JOIN; SQL alone selects data, independently of Catalog selection.
+The [agent query guide](skills/hawk-scope/query-contract.md) has the full contract.
 
-Analytical views use the same starting snapshot, exact value encodings, limits,
-cancellation and read-only query boundary as raw views. They add no hidden columns
-to user projections and are built only when referenced.
+Each source file has one continuous clock. `signals` fills values in time order
+within one session and source, and values logged late (common in Hoot logs) take
+their place by time. Compute a value's age as `source_time_us - <name>_origin_time_us`.
+There is no implicit expiry. Values from another source come only from the
+documented cross-source query in the agent query guide.
+
+The first successfully imported WPILog 1.0 or supported Hoot 19 in each session
+declares its local reference. Its `session_time_us` is its original source time with
+offset zero; file starts are never subtracted. Other sources have null
+`session_time_us` unless clock evidence places them as described below. Selecting
+another reference recomputes placement atomically. Relative identity alone does
+not synchronize files. Regeneration and backup preserve the declaration and evidence.
+
+Readable views use the same starting snapshot, exact value encodings, limits,
+cancellation and read-only query boundary as the internal `raw.robot_ID` view.
 
 ### Equivalent field names
 
@@ -423,33 +425,31 @@ Generated robot, session, source and field names keep their recorded spelling,
 including case and punctuation such as `/Drive/Speed`. Only control characters
 and surrounding spaces are removed. Names that differ only in case collide.
 
-`schema --robot ID` includes `signal_names`. Each entry supplies its analytical
-relation, canonical signal ID and exact value/origin column names. Quote column
-names as SQL identifiers, doubling embedded double quotes. For example:
+`names discover` includes each signal's names. A signal and its aliases are columns
+of the robot's views. Quote column names as SQL identifiers, doubling embedded
+double quotes. For example:
 
 ```sql
-SELECT _hs_session_id, _hs_source_id, _hs_source_sequence,
-       "speed", "speed_origin_field_id", "speed_origin_sequence", "speed_origin_time_us"
-FROM lake.analytical.robot_ROBOT_ID
-ORDER BY _hs_session_id, _hs_source_id, _hs_source_sequence;
+SELECT session_key, source_key, source_time_us, "speed", "speed_origin_time_us"
+FROM signals."ROBOT"
+WHERE session_key = 'SESSION_KEY'
+ORDER BY source_key, source_time_us;
 ```
 
-Every name selects the same latest observation from any associated binding,
-including the last source sequence at equal timestamps. The value and actual
-origin field/sequence/time travel together. Carry remains bounded by source,
-session and recording. Mappings do not align sources or sessions.
+Every name selects the same latest value from any associated field, including the
+last source sequence at equal timestamps. Filling stays within one session and
+source. Mappings do not align sources or sessions.
 A held query snapshot keeps its mapping and durable view definitions after another
 client saves an edit.
 
 A stale revision rejects saving/removal. Desktop retains the entire draft; refresh
 the catalog, review current names and choose **Use current revision** before
 saving again. Removal identifies the signal, robot and affected field/name counts
-and requires confirmation. Schema 12 and archive format 6 persist and validate
+and requires confirmation. The library and its backups persist and validate
 signal identities, revisions, aliases and direct field associations through
 reopen, regeneration and backup/restore. Earlier metadata and archives are rejected
 without mutation or conversion; there is no upgrade command or automatic migration.
 
-Clock alignment uses the current schema-12 interpretation contract and archive format 6. Earlier library formats are rejected without migration.
 `catalog alignments --robot ID` reports each source's offset, method,
 measured residual, warning and evidence. `catalog sources` summarizes each source's method.
 
@@ -483,13 +483,11 @@ The chosen reference source has relative offset zero. Both operations recompute
 atomically and reject stale revisions. Discovery and desktop refresh show the
 committed interpretation; an existing query result does not silently refresh.
 
-Analytical rows compute session time as raw time plus offset. Fields and aliases
-expose `_origin_source_id`, `_origin_field_id`, `_origin_sequence`,
-`_origin_time_us` and `_origin_session_time_us`. Cross-source carry requires a
-strictly earlier observation inside the overlapping time ranges of placed sources.
-Equal-time updates within a source retain sequence order. Competing external
-origins at the same latest time are absent. Unsupported or unplaced sources
-retain independent local values. Raw telemetry is unchanged.
+Session time is source time plus offset. The cross-source query takes a strictly
+earlier value inside the overlapping time ranges of placed sources. When several
+sources log the signal at the same time, equal values give that value and different
+values give null. Equal-time updates within a source keep sequence order. Unplaced
+sources keep their own values. Raw telemetry is unchanged.
 
 ### Preview and apply an alignment correction
 

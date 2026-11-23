@@ -1,2 +1,0 @@
-git diff HEAD --check
-exit_code: 0

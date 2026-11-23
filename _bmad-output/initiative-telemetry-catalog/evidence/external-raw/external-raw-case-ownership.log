@@ -1,8 +1,0 @@
-   Compiling hawk-scope v0.2.0 (C:\Users\wtoth\Src\hawk-scope)
-    Finished `test` profile [unoptimized] target(s) in 14.46s
-     Running unittests src\lib.rs (target\debug\deps\hawk_scope-2c469be530030045.exe)
-
-running 1 test
-test core::publication::tests::differently_cased_unowned_view_rejects_alias_and_rolls_back ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 6.04s

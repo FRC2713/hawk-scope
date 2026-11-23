@@ -2,8 +2,8 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. The supported contract is **metadata schema 13, typed-payload
-layout 1, SQL contract 3, generator 3, archive format 6**. Earlier metadata and
+historical evidence. The supported contract is **metadata schema 15, typed-payload
+layout 1, SQL contract 4, generator 4, archive format 6**. Earlier metadata and
 archives are rejected without mutation or conversion. There is no upgrade command
 or automatic migration. See [knowledge handoff](knowledge-handoff.md) for knowledge
 storage and [the direct SQL guide](external-raw-development.md) for repair and restore.
@@ -105,7 +105,7 @@ Regeneration uses hash/length-verified managed originals, retaining source/field
 identities, mappings, placement, provenance and raw timestamps. Archive 6 includes
 all application tables and referenced originals with logical types/counts/hashes.
 Restore validates into a new library using matching DuckDB/DuckLake/SQLite runtime
-versions. Preserve schema 14/layout 1/archive 6 and extend round-trip tests when
+versions. Preserve the current schema, layout and archive format and extend round-trip tests when
 adding durable data. Future durable objects/files need explicit archive coverage.
 Do not delete original or lock files manually. Maintenance is not corruption repair.
 

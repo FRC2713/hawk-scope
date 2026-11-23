@@ -1,9 +1,0 @@
-COMMAND: cargo test --locked --features desktop --test concurrency simultaneous_identical_imports_publish_once -- --exact --test-threads=1
-SOURCE: 24d6f3303f288a2868b086c413830c43e2065a721031f7234161c60d2f3d7edb
-    Finished `test` profile [unoptimized] target(s) in 1.62s
-     Running tests\concurrency.rs (target\debug\deps\concurrency-a94cd1104b8d232f.exe)
-
-running 1 test
-test simultaneous_identical_imports_publish_once ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 10.33s

@@ -370,8 +370,8 @@ Closing a connection releases its transaction. This remains development evidence
 not an external-support rollout.
 
 Focused Windows verification commands, executed counts, source fingerprints and
-supporting logs are recorded in
-[`story-3.15` evidence](../_bmad-output/verification/story-3.15/commands.json).
+supporting logs are
+in git history (`git log -- _bmad-output/verification/story-3.15`; the folder was removed on 2026-11-23).
 
 ## Durable publication recovery (story 3.16)
 
@@ -412,4 +412,4 @@ edges are merged and glitches dropped within 100 ms, and at least three events w
 offset within 100 ms. Anchor conflicts no longer block transitions. Measured placements store a non-null residual and
 an equal uncertainty; references, manual corrections and correlation keep them null. On six real 2026 MAREA matches the
 anchors drifted 3–6 ms and transitions placed every Hoot log with a largest miss of 18–34 ms
-([evidence](../_bmad-output/verification/story-3.17/results-3.md)).
+([evidence](real-log-facts.md)).
