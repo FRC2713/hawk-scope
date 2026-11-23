@@ -215,8 +215,8 @@ have unknown shared placement. Hoot retains raw access and unknown alignment.
 Query views and reference metadata are read from the same pinned snapshot.
 
 The independent expected manifest is `tests/fixtures/interpretation-expected.json`.
-`verify-interpretation.ps1` writes named fixtures, comparison SQL and per-command
-measurements under `target`, enforcing 30-second process deadlines. Native Windows
+Its story-era `verify-interpretation.ps1` was removed in story 3.17; the integration
+tests run the current manifest. Native Windows
 agent-operated smoke and automated results are recorded in the story plan; neither
 substitutes for the later human installed acceptance gate.
 

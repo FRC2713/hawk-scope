@@ -2,8 +2,8 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. The supported contract is **metadata schema 12, typed-payload
-layout 1, SQL contract 2, generator 2, archive format 6**. Earlier metadata and
+historical evidence. The supported contract is **metadata schema 13, typed-payload
+layout 1, SQL contract 3, generator 3, archive format 6**. Earlier metadata and
 archives are rejected without mutation or conversion. There is no upgrade command
 or automatic migration. See [knowledge handoff](knowledge-handoff.md) for knowledge
 storage and [the direct SQL guide](external-raw-development.md) for repair and restore.
@@ -17,29 +17,28 @@ ordered per-file results in `error.details`; committed siblings survive failure.
 
 Use `schema --robot ID` and `catalog fields|signal_names|alignments --robot ID`.
 The returned tables provide exact relation and column identifiers. Fields expose
-`relation`, `analytical_relation`, `column_name`, `logical_type` and
-`origin_field_column`, `origin_source_column`, `origin_sequence_column`,
-`origin_time_column`, `origin_session_time_column`. Signal names supply the
-canonical signal ID, revision, declared type, canonical name and each available
-analytical name with those origin columns. Quote SQL identifiers by doubling
+`relation`, `column_name` and `logical_type`. Signal names supply the canonical
+signal ID, revision, declared type, canonical name and each available name.
+`names discover` gives the readable `signals` names, each with its
+`<name>_origin_time_us` column. Quote SQL identifiers by doubling
 embedded double quotes. Do not derive identity from labels or construct columns
 from a renamed field. Unknown identifiers fail; SQL predicates alone select data.
 
 Raw relations preserve each observation, source timestamp, sequence and typed
-value. Analytical relations retain robot/session/recording/source attribution,
-`_hs_segment_id`, `_hs_session_time_us`, `_hs_offset_us`,
-`_hs_alignment_method` and `_hs_uncertainty_us`. Sessions remain separate
+value. `epochs` and `signals` have robot, session and source keys, `segment_id`,
+`source_time_us` and `session_time_us`; offsets, methods and uncertainty are in
+`catalog.alignments`. Sessions remain separate
 timelines; comparisons must explicitly project, UNION or JOIN them. Catalog
 selection is not an implicit SQL filter. SQL without ORDER BY promises no order.
 
-Every supported observation is an event, including equal-time and repeated
-updates. Source sequence orders ties. Local carry stays within the
+`epochs` and `signals` have one row per source timestamp within a segment; the
+last value by source sequence wins at a timestamp, and `observations` keeps every
+value. Averages over them are per epoch. Local carry stays within the
 robot/session/recording/source/continuity segment. A reset or timestamp regression
 starts empty before the regressing observation. Outer time filters retain needed
-predecessors. No resampling or expiry is implicit. Values and all origin columns
+predecessors. No resampling or expiry is implicit. A value and its origin time
 travel together; absent values have absent origins. Compute local age from source
-time minus origin time, or aligned age from session time minus origin session
-time only where clocks are comparable.
+time minus origin time within one segment.
 
 ## Names and reviewed placement
 
@@ -54,9 +53,10 @@ The first supported WPILog 1.0 or Hoot 19 source establishes the session referen
 Its reference segment has offset zero without subtracting file start. Disconnected
 and reset segments retain null shared placement. Exact supported epoch anchors or
 unique enable transitions can establish automatic offsets; headers and filenames
-cannot. Zero residual is not absolute timing accuracy. Cross-source carry requires
-a strictly earlier observation inside overlapping established intervals; ambiguous
-latest external origins remain absent.
+cannot. Zero residual is not absolute timing accuracy. `signals` never carries
+across sources. The agent guide's cross-source query takes a strictly earlier
+value inside overlapping established intervals; ties and unknown alignment give
+null.
 
 For a correction, use `alignment-preview --request request.json --output review.html`
 then `alignment-apply --artifact review.html --digest DIGEST`. Target/reference

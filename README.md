@@ -395,12 +395,6 @@ Analytical views use the same starting snapshot, exact value encodings, limits,
 cancellation and read-only query boundary as raw views. They add no hidden columns
 to user projections and are built only when referenced.
 
-Run `powershell -NoProfile -File scripts/verify-interpretation.ps1` after building
-the desktop executable. The verifier writes a disposable two-session library,
-`comparison.sql`, exact oracle comparison and measured command logs under `target`.
-Each CLI process has a 30-second wall-clock deadline. It is agent-operated CLI
-evidence, separate from native desktop and human installed acceptance.
-
 ### Equivalent field names
 
 Select a field in Catalog and choose **Add shared name** (or **Edit shared names**).

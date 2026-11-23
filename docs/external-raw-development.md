@@ -109,7 +109,7 @@ stored SQL hashes, and published column discovery before reporting success.
 
 ## Application queries and interpretation
 
-`raw.robot_<id>` and `analytical.robot_<id>` are durable computation relations. Readable `observations` and `signals` projections share those definitions. Queries bind directly to durable relations; historical memory relations are not synthesized. Query history retains submitted SQL unchanged.
+`raw.robot_<id>` is the durable raw computation relation, and readable `observations` projects it. `epochs.<robot>` has one row per session, source, clock segment and source timestamp, and `signals.<robot>` fills each signal over it with `<name>_origin_time_us`. Queries bind directly to durable relations; historical memory relations are not synthesized. Query history retains submitted SQL unchanged.
 
 Read snapshots validate native
 stored SQL and the ordered column manifest against their publication fingerprint;
