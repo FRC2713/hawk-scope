@@ -104,6 +104,22 @@ values with `hawk-scope query`.
   summary over all matches 1.19 s, 207 MiB; over one match (21,520 epochs) 1.21 s,
   464 MiB. 20 ms grid: 1.33 s for the one-pass shape, 3.72 s with `range` and
   `ASOF JOIN`. (2026-11-22)
+- **Same library at format 15, three paths against an independent oracle** (2026-11-23).
+  Query: per match, epochs, average battery watts and peak drive module 0 velocity from
+  `signals`, plus the first 200 `signals` and `epochs` rows of the smallest match.
+
+  | Path | Open | Summary | Peak |
+  | --- | --- | --- | --- |
+  | App query path (desktop) | 0.76–0.81 s | 1.09–1.19 s | 206 MiB |
+  | CLI process | — | 3.6 s whole process | 214 MiB |
+  | Separate DuckDB 2.0.0 process, read-only attach | — | 0.86 s | 373 MiB |
+
+  A separately written Python WPILog decoder and oracle, built from the format spec
+  without reading the view SQL, matched all three: the 400 rows exactly, epoch counts,
+  peaks and null counts exactly, and averages within 1.3e-14 relative (summation
+  order). App and CLI averages are bit-identical; the separate process differs in the
+  last digits. Weak spot: battery voltage and current are logged at every match's first
+  epoch, so null filling is tested only by the velocity, which starts later.
 - **SQL parsing costs about 224 times the SQL's size** for operator-dense SQL: 64 KiB took
   272 MiB, 128 KiB 468 MiB, and 256 KiB failed at 866 MiB. Validation costs about 1.2 ms
   per query plus 31 ms to open the parser connection. (2026-11-22)

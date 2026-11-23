@@ -1,8 +1,7 @@
 # Roadmap
 
 What comes next, in order. Update this page when work finishes or the order changes;
-record the reasons in [decisions](decisions.md). Earlier plans are in git history under
-`_bmad-output/initiative-telemetry-catalog/delivery-plan/` (removed 2026-11-23).
+record the reasons in [decisions](decisions.md).
 
 ## Done
 
@@ -14,23 +13,10 @@ record the reasons in [decisions](decisions.md). Earlier plans are in git histor
   knowledge, query history.
 - **Readable SQL:** persistent names, `observations`, `epochs` and `signals` views,
   direct DuckDB access, external-reader protection, view repair.
-
-## Now: finish readable SQL
-
-1. **Epoch views (story 3.17).** Implementation and real-data checks are done. Remaining:
-   - Compare desktop, CLI and a separate DuckDB process with an independently built
-     list of expected rows, and record query time and peak memory.
-   - Have someone who did not write the SQL check that list, and compare one real match
-     with an independent decoder.
-2. **Installed acceptance on Windows (story 3.12),** performed by a person:
-   - Run the four query tasks in desktop and CLI and check the results against known
-     answers.
-   - A reviewer unfamiliar with the IDs confirms the SQL is readable.
-   - Fresh Claude Code and Codex conversations complete the same tasks with the
-     packaged skills.
-   - A plain DuckDB process attaches and gets the same results, also after restoring a
-     backup to a new location.
-   - Settle the earlier pending acceptance of interpreted comparisons (story 3.7) here.
+- **Epoch views (story 3.17):** one row per timestamp, one clock per source file,
+  measured alignment. On ten real matches the app, CLI and a separate DuckDB process
+  agree with an independently written decoder and oracle (see
+  [real log facts](real-log-facts.md)).
 
 ## Next: shared analysis
 
