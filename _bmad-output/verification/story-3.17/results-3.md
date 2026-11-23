@@ -43,8 +43,8 @@ Each was run twice; the table shows the first run, and the second was within 0.0
 limits. Opening and validating the library takes about 0.85 s after the old views were removed, against about 1.5 s with
 them (results-2.md).
 
-The 20 ms sampling query was 1.76 s in the runtime test with a different grid query; it is not under a limit and was not
-tuned.
+The 20 ms sampling query was 1.76 s in the runtime test with a different grid query. It is not under a limit; see
+"20 ms sampling" below for the faster shape.
 
 ## Width, 622 to 2,488 signals
 
