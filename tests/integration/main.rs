@@ -23,6 +23,7 @@ mod readable_consumers;
 mod readable_signals;
 mod readable_sql;
 mod real_fixtures;
+mod recipes;
 mod regeneration;
 mod server;
 mod sync;

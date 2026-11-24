@@ -30,6 +30,15 @@ enum NamesCommand {
         #[arg(long)]
         robot: Option<String>,
     },
+    /// Find a robot's columns from everyday words; synonyms such as flywheel and
+    /// shooter match each other.
+    Find {
+        #[arg(long)]
+        robot: String,
+        text: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     Edit {
         #[arg(value_parser=["robot","field"])]
         kind: String,
@@ -98,6 +107,13 @@ enum Command {
         work_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 2)]
         query_slots: usize,
+        /// Address people and MCP clients use, such as https://scope.example.org.
+        #[arg(long)]
+        public_url: Option<String>,
+        /// Header the proxy sets to the signed-in person, such as X-Token-User-Email.
+        /// Turns on OAuth sign-in for MCP clients and the token page.
+        #[arg(long, requires = "public_url")]
+        sign_in_header: Option<String>,
     },
     /// Manage tokens for the shared library.
     Token {
@@ -671,6 +687,8 @@ fn dispatch(
             listen,
             work_dir,
             query_slots,
+            public_url,
+            sign_in_header,
         } = command
         {
             let work = work_dir.unwrap_or_else(|| {
@@ -684,6 +702,8 @@ fn dispatch(
                     listen,
                     work,
                     query_slots,
+                    public_url,
+                    sign_in_header,
                 },
                 &control.cancelled,
             )?;
@@ -694,10 +714,10 @@ fn dispatch(
             #[cfg(feature = "server")]
             Command::Serve { .. } => unreachable!("handled above"),
             Command::Token { command } => match command {
-                TokenCommand::Create { name } => value(library.create_token(&name, &control)?),
-                TokenCommand::List => value(library.tokens(&control)?),
+                TokenCommand::Create { name } => value(library.create_token(&name, None)?),
+                TokenCommand::List => value(library.tokens(None)?),
                 TokenCommand::Revoke { id } => {
-                    library.revoke_token(&id, &control)?;
+                    library.revoke_token(&id, None)?;
                     Ok(json!({"status":"revoked"}))
                 }
             },
@@ -731,6 +751,9 @@ fn dispatch(
             Command::Names { command } => match command {
                 NamesCommand::Discover { robot } => {
                     value(library.readable_names(robot.as_deref(), &control)?)
+                }
+                NamesCommand::Find { robot, text, limit } => {
+                    value(library.find_fields(&robot, &text, limit, &control)?)
                 }
                 NamesCommand::Edit {
                     kind,

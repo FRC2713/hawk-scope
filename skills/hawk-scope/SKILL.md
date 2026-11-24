@@ -1,6 +1,6 @@
 ---
 name: hawk-scope
-description: Answer scoped robot telemetry questions from an explicitly selected, existing Hawk Scope library using bounded headless CLI discovery and SQL.
+description: Answer scoped robot telemetry questions from an explicitly selected, existing Hawk Scope library, on this computer through the CLI or on the team's shared server, using bounded discovery and SQL.
 ---
 
 Read [setup.md](setup.md) and [query-contract.md](query-contract.md) before operating.
@@ -27,8 +27,9 @@ Choose the requested action before following the analysis steps below:
 - **Answer a new telemetry question:** follow the analysis steps below.
 
 1. Verify a working Python 3.11+ interpreter as described in setup.md, then confirm
-   the supplied executable and existing library. If either is missing,
-   stop with the setup action needed. Never guess a library location. Import only when explicitly requested, following [import-contract.md](import-contract.md).
+   the supplied executable and existing library, or the shared server address and
+   token for remote mode (setup.md). If neither is set up, stop with the setup
+   action needed. Never guess a library location. Import only when explicitly requested, following [import-contract.md](import-contract.md).
 2. Use the helper for `runtime`, `catalog robots`, `names discover --robot ID`, then robot-scoped `catalog
    sessions`, `recordings`, `sources`, `fields`, `signal_names`, `alignments`,
    `source_provenance` and `schema`. Retain the responses. Resolve the requested
@@ -44,6 +45,10 @@ Choose the requested action before following the analysis steps below:
    Averages over `signals` are per epoch, not per recorded value or per second. For aggregates, retain the contributing context in
    accompanying evidence. Execute bounded queries through the helper only.
    Use the four published readable examples and the observations/epochs/signals distinction in query-contract.md.
+   For summaries, time above a threshold, value changes and values at a moment,
+   adapt [sql-recipes.md](sql-recipes.md). To find a column from everyday words, use
+   `names find --robot ID --text "shooter speed"`; synonyms match, and results are
+   candidates to confirm in discovery.
    Keep the same scope during error recovery and schema probes; a row LIMIT does
    not replace robot/session/source predicates.
 5. Check the actual outcome before using rows. Explain with readable names first,

@@ -1,4 +1,4 @@
-"""Bounded headless CLI runner with immutable pre-dispatch evidence."""
+"""Bounded headless CLI or shared-server runner with immutable pre-dispatch evidence."""
 import argparse
 import datetime
 import json
@@ -6,7 +6,13 @@ import subprocess
 import time
 import uuid
 import os
+import sys
 from pathlib import Path
+
+# Helpers may be loaded by file path; make their sibling modules importable.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import remote  # noqa: E402
 
 CATALOGS = ['robots', 'sessions', 'recordings', 'sources', 'fields', 'signals',
             'signal_names', 'alignments', 'source_provenance']
@@ -14,15 +20,18 @@ CATALOGS = ['robots', 'sessions', 'recordings', 'sources', 'fields', 'signals',
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--cli', type=Path, required=True)
-    p.add_argument('--library', type=Path, required=True)
+    p.add_argument('--cli', type=Path)
+    p.add_argument('--library', type=Path)
+    p.add_argument('--remote', help='Shared server address instead of --cli and --library')
     p.add_argument('--evidence', type=Path, required=True)
     p.add_argument('--timeout-seconds', type=int, default=30)
     commands = p.add_subparsers(dest='command', required=True)
     commands.add_parser('runtime')
     names = commands.add_parser('names')
-    names.add_argument('action', choices=['discover'])
+    names.add_argument('action', choices=['discover', 'find'])
     names.add_argument('--robot')
+    names.add_argument('--text', help='For find: words describing the field')
+    names.add_argument('--limit', type=int, default=20)
     catalog = commands.add_parser('catalog')
     catalog.add_argument('kind', choices=CATALOGS)
     catalog.add_argument('--robot')
@@ -73,10 +82,65 @@ def classify(code, response, query):
     return 'complete' if data['rows'] else 'empty'
 
 
-def run(args, prepare=None):
-    library = args.library.resolve()
+def route(args, record):
+    """The HTTP request matching a CLI command: method, path, parameters, body."""
+    robot = getattr(args, 'robot', None)
+    if args.command == 'runtime':
+        return 'GET', '/v1/runtime', {}, None
+    if args.command == 'names' and args.action == 'find':
+        return 'GET', '/v1/fields', {'robot': robot, 'text': args.text, 'limit': args.limit}, None
+    if args.command == 'names':
+        return 'GET', '/v1/names', {'robot': robot}, None
+    if args.command == 'catalog':
+        return 'GET', '/v1/catalog/' + args.kind, {'robot': robot}, None
+    if args.command == 'schema':
+        return 'GET', '/v1/schema', {'robot': robot}, None
+    if args.command == 'search':
+        return 'GET', '/v1/search', {'text': args.text, 'robot': robot}, None
+    body = {'sql': record['sql'], 'max_rows': args.max_rows, 'max_bytes': args.max_bytes,
+            'timeout_seconds': args.timeout_seconds}
+    for flag in ('name', 'robot', 'session', 'source'):
+        if getattr(args, flag, None):
+            body[flag] = getattr(args, flag)
+    return 'POST', '/v1/query', {}, body
+
+
+def check_target(args):
+    """Choose the local CLI and library or a shared server, never both."""
+    if getattr(args, 'remote', None) is not None:
+        if args.cli is not None or args.library is not None:
+            raise ValueError('Use --remote or --cli with --library, not both')
+        return remote.check_base(args.remote)
+    if args.cli is None or args.library is None:
+        raise ValueError('Supply --cli and --library, or --remote for a shared server')
+    return None
+
+
+def dispatch_remote(args, record, base, route_request, evidence):
+    method, path, params, body = route_request(args, record)
+    url = remote.address(base, path, params)
+    record['command'] = [method, url]
+    durable(evidence / (record['attempt_id'] + '-dispatch.json'),
+            {**record, 'outcome': 'dispatch_pending'})
+    status, text = remote.call(method, url, body, timeout=args.timeout_seconds + 30)
+    record.update(stdout=text, http_status=status, exit_code=0 if 200 <= status < 300 else 1)
+    try:
+        record['response'] = json.loads(text)
+    except ValueError:
+        pass
+
+
+def run(args, prepare=None, route_request=route):
     evidence = args.evidence.resolve()
-    if evidence == library or library in evidence.parents:
+    base = None
+    try:
+        base = check_target(args)
+    except ValueError as error:
+        target_error = str(error)
+    else:
+        target_error = None
+    library = args.library.resolve() if args.library is not None else None
+    if library is not None and (evidence == library or library in evidence.parents):
         raise ValueError('Evidence must be outside the library')
     evidence.mkdir(parents=True, exist_ok=True)
     record = dict(attempt_id=str(uuid.uuid4()), utc=datetime.datetime.now(
@@ -85,55 +149,81 @@ def run(args, prepare=None):
         else v for k, v in vars(args).items()}, command=[], sql=None, stdout='',
         stderr='', exit_code=None, response=None, outcome='setup_error')
     started = time.monotonic()
+    mutating = args.command == 'import' or (args.command == 'history' and args.action in ('rerun', 'retry'))
     try:
-        if not args.cli.is_absolute() or not args.cli.is_file():
-            raise ValueError('Supply the absolute path to an existing Hawk Scope executable')
-        if not args.library.is_absolute() or not library.is_dir() or not (library / 'catalog.sqlite').is_file():
-            raise ValueError('Select an existing library containing catalog.sqlite; do not create one')
+        if target_error is not None:
+            raise ValueError(target_error)
         if not 1 <= args.timeout_seconds <= 120:
             raise ValueError('timeout-seconds must be between 1 and 120')
-        command = [str(args.cli), '--library', str(library), '--timeout-seconds',
-                   str(args.timeout_seconds), args.command]
-        if args.command == 'names':
-            command.append(args.action)
-        if args.command == 'catalog':
-            command.append(args.kind)
-        if args.command == 'search':
-            command.append(args.text)
-        if getattr(args, 'robot', None):
-            command += ['--robot', args.robot]
-        if args.command == 'query':
-            record['sql'] = args.sql if args.sql is not None else args.file.read_text(encoding='utf-8')
-            if not 1 <= args.max_rows <= 1000000 or not 1 <= args.max_bytes <= 67108864:
-                raise ValueError('Use finite limits: 1..1000000 rows and 1..67108864 bytes')
-            command += ['--sql', record['sql'], '--max-rows', str(args.max_rows),
-                        '--max-bytes', str(args.max_bytes)]
-            for flag in ('name', 'session', 'source'):
-                if getattr(args, flag, None):
-                    command += ['--' + flag, getattr(args, flag)]
-        if prepare is not None:
-            command = prepare(args, record, command)
-        record['command'] = command
-        durable(evidence / (record['attempt_id'] + '-dispatch.json'),
-                {**record, 'outcome': 'dispatch_pending'})
-        env = os.environ.copy()
-        env.pop('HAWK_SCOPE_RUNTIME', None)
-        result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
-                                errors='replace', timeout=args.timeout_seconds, env=env)
-        record.update(stdout=result.stdout, stderr=result.stderr, exit_code=result.returncode)
-        try:
-            record['response'] = json.loads(result.stdout)
-        except (ValueError, TypeError):
-            pass
-        record['outcome'] = classify(result.returncode, record['response'],
-            args.command == 'query' or (args.command == 'history' and args.action == 'rerun'))
-        if record['outcome'] == 'invalid_response' and (args.command == 'import' or
-                (args.command == 'history' and args.action in ('rerun', 'retry'))):
-            record['outcome'] = 'uncertain'
+        if base is not None:
+            if args.command == 'names' and args.action == 'find' and (not args.robot or not args.text):
+                raise ValueError('names find needs --robot and --text')
+            if args.command == 'query':
+                record['sql'] = args.sql if args.sql is not None else args.file.read_text(encoding='utf-8')
+                if not 1 <= args.max_rows <= 1000000 or not 1 <= args.max_bytes <= 67108864:
+                    raise ValueError('Use finite limits: 1..1000000 rows and 1..67108864 bytes')
+            dispatch_remote(args, record, base, route_request, evidence)
+            record['outcome'] = classify(record['exit_code'], record['response'],
+                args.command == 'query' or (args.command == 'history' and args.action == 'rerun'))
+            code = (record['response'] or {}).get('error', {}).get('code') if isinstance(record['response'], dict) else None
+            if code in ('cancelled', 'timeout'):
+                record['outcome'] = code
+            if record['outcome'] == 'invalid_response' and mutating:
+                record['outcome'] = 'uncertain'
+        else:
+            if not args.cli.is_absolute() or not args.cli.is_file():
+                raise ValueError('Supply the absolute path to an existing Hawk Scope executable')
+            if not args.library.is_absolute() or not library.is_dir() or not (library / 'catalog.sqlite').is_file():
+                raise ValueError('Select an existing library containing catalog.sqlite; do not create one')
+            command = [str(args.cli), '--library', str(library), '--timeout-seconds',
+                       str(args.timeout_seconds), args.command]
+            if args.command == 'names':
+                command.append(args.action)
+            if args.command == 'catalog':
+                command.append(args.kind)
+            if args.command == 'search':
+                command.append(args.text)
+            if getattr(args, 'robot', None):
+                command += ['--robot', args.robot]
+            if args.command == 'names' and args.action == 'find':
+                if not args.robot or not args.text:
+                    raise ValueError('names find needs --robot and --text')
+                command += ['--limit', str(args.limit), args.text]
+            if args.command == 'query':
+                record['sql'] = args.sql if args.sql is not None else args.file.read_text(encoding='utf-8')
+                if not 1 <= args.max_rows <= 1000000 or not 1 <= args.max_bytes <= 67108864:
+                    raise ValueError('Use finite limits: 1..1000000 rows and 1..67108864 bytes')
+                command += ['--sql', record['sql'], '--max-rows', str(args.max_rows),
+                            '--max-bytes', str(args.max_bytes)]
+                for flag in ('name', 'session', 'source'):
+                    if getattr(args, flag, None):
+                        command += ['--' + flag, getattr(args, flag)]
+            if prepare is not None:
+                command = prepare(args, record, command)
+            record['command'] = command
+            durable(evidence / (record['attempt_id'] + '-dispatch.json'),
+                    {**record, 'outcome': 'dispatch_pending'})
+            env = os.environ.copy()
+            env.pop('HAWK_SCOPE_RUNTIME', None)
+            result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
+                                    errors='replace', timeout=args.timeout_seconds, env=env)
+            record.update(stdout=result.stdout, stderr=result.stderr, exit_code=result.returncode)
+            try:
+                record['response'] = json.loads(result.stdout)
+            except (ValueError, TypeError):
+                pass
+            record['outcome'] = classify(result.returncode, record['response'],
+                args.command == 'query' or (args.command == 'history' and args.action == 'rerun'))
+            if record['outcome'] == 'invalid_response' and mutating:
+                record['outcome'] = 'uncertain'
+    except TimeoutError as error:
+        record['outcome'] = 'uncertain' if mutating else 'timeout'
+        record['diagnostic'] = str(error)
+    except remote.Unreachable as error:
+        record['outcome'] = 'setup_error'
+        record['diagnostic'] = str(error)
     except subprocess.TimeoutExpired as error:
-        record['outcome'] = 'timeout'
-        if args.command == 'import' or (args.command == 'history' and args.action in ('rerun', 'retry')):
-            record['outcome'] = 'uncertain'
+        record['outcome'] = 'uncertain' if mutating else 'timeout'
         for key in ('stdout', 'stderr'):
             value = getattr(error, key) or ''
             record[key] = value.decode('utf-8', errors='replace') if isinstance(value, bytes) else value

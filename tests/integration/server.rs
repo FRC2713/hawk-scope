@@ -9,14 +9,16 @@ use serde_json::{Value, json};
 
 fn serve(dir: &std::path::Path, shared: &Library) -> (RunningServer, String) {
     let token = shared
-        .create_token("Test analyst", &fixture::control())
+        .create_token("Test analyst", None)
         .unwrap()
         .secret;
     let server = hawk_scope::server::start(ServerOptions {
-        library: shared.root.clone(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        work: dir.join("server-work"),
         query_slots: 1,
+        ..ServerOptions::new(
+            shared.root.clone(),
+            "127.0.0.1:0".parse().unwrap(),
+            dir.join("server-work"),
+        )
     })
     .unwrap();
     (server, token)
@@ -134,15 +136,14 @@ fn copies_join_push_and_pull_over_http_and_agents_query_with_a_token() {
 
     // A revoked token stops working once its cache entry expires; a new server
     // checks the catalog straight away.
-    let id = shared.tokens(&fixture::control()).unwrap()[0].id.clone();
-    shared.revoke_token(&id, &fixture::control()).unwrap();
+    let id = shared.tokens(None).unwrap()[0].id.clone();
+    shared.revoke_token(&id, None).unwrap();
     server.stop().unwrap();
-    let server = hawk_scope::server::start(ServerOptions {
-        library: shared.root.clone(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        work: dir.path().join("server-work"),
-        query_slots: 1,
-    })
+    let server = hawk_scope::server::start(ServerOptions::new(
+        shared.root.clone(),
+        "127.0.0.1:0".parse().unwrap(),
+        dir.path().join("server-work"),
+    ))
     .unwrap();
     let (status, _) = call(
         "GET",
@@ -151,5 +152,273 @@ fn copies_join_push_and_pull_over_http_and_agents_query_with_a_token() {
         None,
     );
     assert_eq!(status, 401);
+    server.stop().unwrap();
+}
+
+struct Web {
+    agent: ureq::Agent,
+    base: String,
+}
+
+impl Web {
+    fn new(base: String) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        Self { agent, base }
+    }
+    fn get(&self, path: &str, person: Option<&str>) -> (u16, Option<String>, String) {
+        let mut request = self.agent.get(format!("{}{path}", self.base));
+        if let Some(person) = person {
+            request = request.header("X-Signed-In", person);
+        }
+        Self::read(request.call().unwrap())
+    }
+    fn form(&self, path: &str, person: Option<&str>, form: &[(&str, &str)]) -> (u16, Option<String>, String) {
+        let mut request = self.agent.post(format!("{}{path}", self.base));
+        if let Some(person) = person {
+            request = request.header("X-Signed-In", person);
+        }
+        Self::read(request.send_form(form.iter().copied()).unwrap())
+    }
+    fn json(&self, path: &str, token: Option<&str>, body: Value) -> (u16, Option<String>, String) {
+        let mut request = self.agent.post(format!("{}{path}", self.base));
+        if let Some(token) = token {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        Self::read(request.send_json(body).unwrap())
+    }
+    fn read(mut response: ureq::http::Response<ureq::Body>) -> (u16, Option<String>, String) {
+        let header = [ureq::http::header::LOCATION, ureq::http::header::WWW_AUTHENTICATE]
+            .iter()
+            .find_map(|h| response.headers().get(h))
+            .map(|v| v.to_str().unwrap().to_owned());
+        let body = response.body_mut().read_to_string().unwrap();
+        (response.status().as_u16(), header, body)
+    }
+    fn mcp(&self, token: &str, method: &str, params: Value) -> Value {
+        let (status, _, body) = self.json(
+            "/mcp",
+            Some(token),
+            json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
+        );
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()["result"].take()
+    }
+}
+
+/// The value of the hidden input `name` in a rendered page.
+fn hidden(page: &str, name: &str) -> String {
+    let marker = format!("name=\"{name}\" value=\"");
+    let start = page.find(&marker).unwrap_or_else(|| panic!("{name} in {page}")) + marker.len();
+    page[start..].split('"').next().unwrap().to_owned()
+}
+
+fn query_value(location: &str, key: &str) -> Option<String> {
+    location
+        .split_once('?')?
+        .1
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(&format!("{key}=")))
+        .map(str::to_owned)
+}
+
+#[test]
+fn mcp_clients_sign_in_with_oauth_and_people_manage_tokens() {
+    use base64::Engine;
+    use sha2::Digest;
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Library::open(dir.path().join("shared")).unwrap();
+    shared
+        .create_robot("Test", 2026, Some(2713), &fixture::control())
+        .unwrap();
+    let server = hawk_scope::server::start(ServerOptions {
+        public_url: Some("https://scope.test/".into()),
+        sign_in_header: Some("X-Signed-In".into()),
+        ..ServerOptions::new(
+            shared.root.clone(),
+            "127.0.0.1:0".parse().unwrap(),
+            dir.path().join("server-work"),
+        )
+    })
+    .unwrap();
+    let web = Web::new(format!("http://{}", server.address));
+
+    // Discovery: an unauthenticated MCP request points at the metadata.
+    let (status, challenge, _) = web.json("/mcp", None, json!({"jsonrpc":"2.0","id":1,"method":"initialize"}));
+    assert_eq!(status, 401);
+    assert_eq!(
+        challenge.as_deref(),
+        Some("Bearer resource_metadata=\"https://scope.test/.well-known/oauth-protected-resource\"")
+    );
+    let (_, _, resource) = web.get("/.well-known/oauth-protected-resource", None);
+    let resource: Value = serde_json::from_str(&resource).unwrap();
+    assert_eq!(resource["resource"], json!("https://scope.test/mcp"));
+    let (_, _, metadata) = web.get("/.well-known/oauth-authorization-server", None);
+    let metadata: Value = serde_json::from_str(&metadata).unwrap();
+    assert_eq!(metadata["token_endpoint"], json!("https://scope.test/oauth/token"));
+    assert_eq!(metadata["code_challenge_methods_supported"], json!(["S256"]));
+
+    // Registration accepts https or this computer only.
+    let (status, _, _) = web.json(
+        "/oauth/register",
+        None,
+        json!({"redirect_uris":["http://elsewhere.test/cb"]}),
+    );
+    assert_eq!(status, 400);
+    let (status, _, client) = web.json(
+        "/oauth/register",
+        None,
+        json!({"redirect_uris":["https://client.test/cb"],"client_name":"Test <client>"}),
+    );
+    assert_eq!(status, 201, "{client}");
+    let client_id = serde_json::from_str::<Value>(&client).unwrap()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // The person signs in through the proxy and allows access.
+    let verifier = "a-verifier-long-enough-to-satisfy-pkce-rules-0123456789";
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let authorize = format!(
+        "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri=https%3A%2F%2Fclient.test%2Fcb&code_challenge={challenge}&code_challenge_method=S256&state=xyz&resource=https%3A%2F%2Fscope.test%2Fmcp"
+    );
+    let (status, _, _) = web.get(&authorize, None);
+    assert_eq!(status, 401, "no sign-in header, no consent page");
+    let (status, _, page) = web.get(&authorize, Some("ada@example.org"));
+    assert_eq!(status, 200);
+    assert!(page.contains("Test &lt;client&gt;"), "names are escaped: {page}");
+    let consent = hidden(&page, "consent");
+    let (status, _, _) = web.form(
+        "/oauth/authorize",
+        Some("eve@example.org"),
+        &[("consent", &consent), ("decision", "allow")],
+    );
+    assert_eq!(status, 403, "another person can't use this consent");
+    let (_, _, page) = web.get(&authorize, Some("ada@example.org"));
+    let (status, location, _) = web.form(
+        "/oauth/authorize",
+        Some("ada@example.org"),
+        &[("consent", &hidden(&page, "consent")), ("decision", "allow")],
+    );
+    assert_eq!(status, 303);
+    let location = location.unwrap();
+    assert!(location.starts_with("https://client.test/cb?code="), "{location}");
+    assert_eq!(query_value(&location, "state").as_deref(), Some("xyz"));
+    let code = query_value(&location, "code").unwrap();
+
+    // Exchange the code once, with the matching verifier.
+    let exchange = |code: &str, verifier: &str| {
+        web.form(
+            "/oauth/token",
+            None,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("client_id", &client_id),
+                ("redirect_uri", "https://client.test/cb"),
+                ("code_verifier", verifier),
+            ],
+        )
+    };
+    let (status, _, tokens) = exchange(&code, verifier);
+    assert_eq!(status, 200, "{tokens}");
+    let tokens: Value = serde_json::from_str(&tokens).unwrap();
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+    assert_eq!(tokens["expires_in"], json!(3600));
+    let (status, _, refused) = exchange(&code, verifier);
+    assert_eq!(status, 400);
+    assert!(refused.contains("invalid_grant"));
+
+    // The MCP route answers with the access token.
+    let init = web.mcp(&access, "initialize", json!({"protocolVersion":"2025-06-18"}));
+    assert_eq!(init["protocolVersion"], json!("2025-06-18"));
+    assert!(init["instructions"].as_str().unwrap().contains("discover"));
+    let listed = web.mcp(&access, "tools/list", json!({}));
+    let names: Vec<&str> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for expected in ["discover", "query", "knowledge_save", "read_guide"] {
+        assert!(names.contains(&expected), "{names:?}");
+    }
+    let robots = web.mcp(&access, "tools/call", json!({"name":"list_robots","arguments":{}}));
+    assert_eq!(robots["isError"], json!(false));
+    assert!(robots["content"][0]["text"].as_str().unwrap().contains("Test"));
+    let guide = web.mcp(&access, "tools/call", json!({"name":"read_guide","arguments":{"topic":"query"}}));
+    assert!(guide["content"][0]["text"].as_str().unwrap().starts_with("# Results and explanation"));
+    let refused = web.mcp(
+        &access,
+        "tools/call",
+        json!({"name":"query","arguments":{"sql":"DELETE FROM catalog.robots"}}),
+    );
+    assert_eq!(refused["isError"], json!(true));
+    assert!(refused["content"][0]["text"].as_str().unwrap().contains("read_only_violation"));
+
+    // Refresh tokens rotate; replaying a spent one revokes the whole grant.
+    let refresh_with = |token: &str| {
+        web.form(
+            "/oauth/token",
+            None,
+            &[("grant_type", "refresh_token"), ("refresh_token", token), ("client_id", &client_id)],
+        )
+    };
+    let (status, _, renewed) = refresh_with(&refresh);
+    assert_eq!(status, 200, "{renewed}");
+    let renewed: Value = serde_json::from_str(&renewed).unwrap();
+    let (status, _, _) = refresh_with(&refresh);
+    assert_eq!(status, 400);
+    let (status, _, _) = web.json(
+        "/mcp",
+        Some(renewed["access_token"].as_str().unwrap()),
+        json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
+    );
+    assert_eq!(status, 401);
+
+    // The token page creates and revokes personal tokens for the signed-in person.
+    let (status, _, page) = web.get("/tokens", Some("ada@example.org"));
+    assert_eq!(status, 200);
+    let (_, _, created) = web.form(
+        "/tokens",
+        Some("ada@example.org"),
+        &[("form", &hidden(&page, "form")), ("action", "create"), ("name", "Laptop")],
+    );
+    let secret = created
+        .split("<code>")
+        .nth(1)
+        .and_then(|s| s.split("</code>").next())
+        .unwrap()
+        .to_owned();
+    assert!(secret.starts_with("hst_"));
+    let status_with = |token: &str| {
+        web.agent
+            .get(format!("{}/v1/status", web.base))
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    assert_eq!(status_with(&secret), 200);
+    let (status, _, _) = web.form(
+        "/tokens",
+        Some("eve@example.org"),
+        &[("form", &hidden(&created, "form")), ("action", "revoke"), ("id", &hidden(&created, "id"))],
+    );
+    assert_eq!(status, 403, "another person's form key is refused");
+    let (_, _, revoked) = web.form(
+        "/tokens",
+        Some("ada@example.org"),
+        &[("form", &hidden(&created, "form")), ("action", "revoke"), ("id", &hidden(&created, "id"))],
+    );
+    assert!(revoked.contains("Token revoked."), "{revoked}");
+    assert_eq!(status_with(&secret), 401, "revoked on the page: refused at once");
+    assert_eq!(shared.tokens(Some("ada@example.org")).unwrap().len(), 1);
     server.stop().unwrap();
 }

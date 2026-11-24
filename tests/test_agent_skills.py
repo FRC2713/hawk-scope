@@ -125,7 +125,8 @@ class AgentSkills(unittest.TestCase):
             'hawk-scope/knowledge-contract.md', 'hawk-scope/scripts/run_knowledge.py',
             'hawk-scope/import-contract.md', 'hawk-scope/scripts/run_import.py',
             'hawk-scope/history-contract.md', 'hawk-scope/scripts/run_history.py',
-            'hawk-scope/direct-client.md', 'hawk-scope/scripts/read_native.py'})
+            'hawk-scope/direct-client.md', 'hawk-scope/scripts/read_native.py',
+            'hawk-scope/mcp.md', 'hawk-scope/scripts/remote.py', 'hawk-scope/sql-recipes.md'})
         for name, digest in manifest['files'].items():
             self.assertEqual(packager.digest(output / name), digest)
             if Path(name).suffix in ('.md', '.py'):
@@ -228,6 +229,154 @@ class WorkflowRunners(unittest.TestCase):
 
 
 knowledge_runner = module('knowledge_runner', 'skills/hawk-scope/scripts/run_knowledge.py')
+
+class Stub:
+    """A local HTTP server that records requests and answers with queued envelopes."""
+
+    def __init__(self):
+        import http.server
+        import threading
+        stub = self
+        self.requests, self.answers = [], []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self):
+                length = int(self.headers.get('Content-Length') or 0)
+                body = self.rfile.read(length) if length else b''
+                stub.requests.append(dict(method=self.command, path=self.path,
+                    authorization=self.headers.get('Authorization'),
+                    body=json.loads(body) if body else None))
+                status, envelope = stub.answers.pop(0)
+                data = json.dumps(envelope).encode()
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            do_GET = do_POST = answer
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = 'http://127.0.0.1:{}'.format(self.server.server_address[1])
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class RemoteMode(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.stub = Stub()
+        self.addCleanup(self.stub.close)
+        environment = patch.dict('os.environ', {'HAWK_SCOPE_TOKEN': 'hst_secret'})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def args(self, helper, extra, target=None):
+        return helper.parser().parse_args([*(target or ['--remote', self.stub.url]),
+            '--evidence', str(self.root / 'evidence'), *extra])
+
+    def test_discovery_and_query_use_the_api_and_never_record_the_token(self):
+        rows = {'columns': [{'name': 'n'}], 'rows': [['9007199254740993']], 'complete': True,
+                'run_id': 'run', 'snapshot_id': 7}
+        self.stub.answers += [(200, {'api_version': 1, 'ok': True, 'data': {'robots': []}}),
+                              (200, {'api_version': 1, 'ok': True, 'data': rows,
+                                     'history_save': {'saved': True}})]
+        with patch.object(runner.subprocess, 'run') as launch:
+            names, _ = runner.run(self.args(runner, ['names', 'discover', '--robot', 'r 1']))
+            query, path = runner.run(self.args(runner, ['--timeout-seconds', '45', 'query', '--sql',
+                'SELECT 1', '--max-rows', '5', '--session', 's', '--name', 'Check']))
+        launch.assert_not_called()
+        self.assertEqual(names['outcome'], 'complete')
+        self.assertEqual(self.stub.requests[0]['path'], '/v1/names?robot=r+1')
+        self.assertEqual(self.stub.requests[0]['authorization'], 'Bearer hst_secret')
+        self.assertEqual(self.stub.requests[1]['body'], {'sql': 'SELECT 1', 'max_rows': 5,
+            'max_bytes': 16777216, 'timeout_seconds': 45, 'session': 's', 'name': 'Check'})
+        self.assertEqual(query['outcome'], 'complete')
+        self.assertEqual(query['response']['data']['rows'], [['9007199254740993']])
+        self.assertEqual(query['command'], ['POST', self.stub.url + '/v1/query'])
+        for evidence in (self.root / 'evidence').iterdir():
+            self.assertNotIn('hst_secret', evidence.read_text(encoding='utf-8'))
+
+    def test_field_search_routes_locally_and_remotely(self):
+        self.stub.answers.append((200, {'api_version': 1, 'ok': True, 'data': {'matches': []}}))
+        record, _ = runner.run(self.args(runner, ['names', 'find', '--robot', 'r', '--text', 'shooter speed']))
+        self.assertEqual(record['outcome'], 'complete')
+        self.assertEqual(self.stub.requests[0]['path'], '/v1/fields?robot=r&text=shooter+speed&limit=20')
+        missing, _ = runner.run(self.args(runner, ['names', 'find', '--robot', 'r']))
+        self.assertEqual(missing['outcome'], 'setup_error')
+        cli = self.root / 'hawk-scope.exe'
+        cli.touch()
+        library = self.root / 'library'
+        library.mkdir()
+        (library / 'catalog.sqlite').touch()
+        with patch.object(runner.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{}', '')) as launch:
+            runner.run(self.args(runner, ['names', 'find', '--robot', 'r', '--text', 'shooter speed'],
+                                 ['--cli', str(cli), '--library', str(library)]))
+        self.assertEqual(launch.call_args.args[0][-7:],
+                         ['names', 'find', '--robot', 'r', '--limit', '20', 'shooter speed'])
+
+    def test_refused_and_cancelled_queries_keep_their_outcomes(self):
+        self.stub.answers += [(401, {'api_version': 1, 'ok': False, 'error': {'code': 'unauthorized'}}),
+                              (503, {'api_version': 1, 'ok': False, 'error': {'code': 'cancelled'}})]
+        refused, _ = runner.run(self.args(runner, ['runtime']))
+        cancelled, _ = runner.run(self.args(runner, ['query', '--sql', 'SELECT 1']))
+        self.assertEqual((refused['outcome'], refused['http_status']), ('error', 401))
+        self.assertEqual(cancelled['outcome'], 'cancelled')
+
+    def test_setup_errors_never_send_a_request(self):
+        cases = [['--remote', self.stub.url, '--cli', str(self.root / 'x.exe')],
+                 ['--remote', 'http://scope.example.org'],
+                 ['--remote', self.stub.url + '/v1']]
+        for target in cases:
+            record, _ = runner.run(self.args(runner, ['runtime'], target))
+            self.assertEqual(record['outcome'], 'setup_error', target)
+        with patch.dict('os.environ', {'HAWK_SCOPE_TOKEN': ''}):
+            record, _ = runner.run(self.args(runner, ['runtime']))
+        self.assertEqual(record['outcome'], 'setup_error')
+        self.assertIn('HAWK_SCOPE_TOKEN', record['diagnostic'])
+        self.assertEqual(self.stub.requests, [])
+
+    def test_unreachable_server_is_a_setup_error(self):
+        self.stub.close()
+        record, _ = runner.run(self.args(runner, ['runtime']))
+        self.assertEqual(record['outcome'], 'setup_error')
+        self.assertIn("Can't reach the server", record['diagnostic'])
+
+    def test_rerun_inspects_then_reruns_on_the_server(self):
+        history = {'id': 'h1', 'sql': 'SELECT 2', 'limits': {'rows': 3, 'bytes': 99}}
+        result = {'columns': [], 'rows': [], 'complete': True, 'run_id': 'r', 'snapshot_id': 1}
+        self.stub.answers += [(200, {'api_version': 1, 'ok': True, 'data': history}),
+                              (200, {'api_version': 1, 'ok': True, 'data': result})]
+        record, _ = history_runner.run(self.args(history_runner, ['rerun', '--id', 'h1']))
+        self.assertEqual([r['method'] + ' ' + r['path'] for r in self.stub.requests],
+                         ['GET /v1/history/h1', 'POST /v1/history/h1/rerun'])
+        self.assertEqual((record['outcome'], record['sql'], record['source_history_id']),
+                         ('empty', 'SELECT 2', 'h1'))
+        retry, _ = history_runner.run(self.args(history_runner, ['retry', '--operation-id', 'o']))
+        self.assertEqual(retry['outcome'], 'setup_error')
+        self.assertEqual(len(self.stub.requests), 2)
+
+    def test_knowledge_saves_post_the_retained_request(self):
+        knowledge = module('knowledge_remote', 'skills/hawk-scope/scripts/run_knowledge.py')
+        request = self.root / 'note.json'
+        request.write_text(json.dumps({'operation_id': 'op-1', 'claim': 'x'}))
+        self.stub.answers.append((200, {'api_version': 1, 'ok': True, 'data': {'id': 'k'}}))
+        record, attempt = knowledge.run(self.args(knowledge, ['create', '--request', str(request)]))
+        self.assertEqual(record['outcome'], 'saved')
+        self.assertEqual(self.stub.requests[0]['body'], {'operation_id': 'op-1', 'claim': 'x'})
+        self.assertEqual(record['command'], ['POST', self.stub.url + '/v1/knowledge'])
+        request.write_text(json.dumps({'operation_id': 'op-2', 'id': 'k'}))
+        with self.assertRaises(ValueError):
+            knowledge.run(self.args(knowledge, ['create', '--request', str(request)]))
+        self.assertEqual(len(self.stub.requests), 1)
+
 
 class KnowledgeRunner(unittest.TestCase):
     def test_changed_operation_input_is_retained_but_never_dispatched(self):

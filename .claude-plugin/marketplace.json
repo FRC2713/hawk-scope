@@ -1,0 +1,13 @@
+{
+  "name": "hawk-scope",
+  "owner": {
+    "name": "Hawk Scope"
+  },
+  "plugins": [
+    {
+      "name": "hawk-scope",
+      "source": "./",
+      "description": "Robot telemetry questions answered from a Hawk Scope library, locally or on the team's shared server."
+    }
+  ]
+}

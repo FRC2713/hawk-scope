@@ -49,6 +49,30 @@ Evidence receives a new UUID file per attempt; retain its path with the answer.
 The CLI remains the authority for SQL validation. The helpers never launch the desktop, retry automatically, or modify configuration. Requested imports use run_import.py with explicit placement. History inspection and explicit reruns use run_history.py. Runtime overrides inherited
 from `HAWK_SCOPE_RUNTIME` are removed so the selected package supplies the runtime.
 
+## Shared server (remote mode)
+
+Without a local library, the helpers can use the team's shared Hawk Scope server.
+Queries then run on the server; nothing is synced or installed besides this skill.
+The person supplies the server address, usually in `HAWK_SCOPE_REMOTE`, and a token
+from the server's `/tokens` page in `HAWK_SCOPE_TOKEN`. Pass the address with
+`--remote` in place of `--cli` and `--library`; the helpers read the token from the
+environment and never write it to evidence. Plain `http` is accepted only for this
+computer. If either value is missing, ask for it; never paste a token into a command.
+
+```powershell
+python C:\work\trial\.claude\skills\hawk-scope\scripts\run_query.py --remote $env:HAWK_SCOPE_REMOTE --evidence C:\work\trial\evidence catalog robots
+```
+
+```sh
+python3 scripts/run_query.py --remote "$HAWK_SCOPE_REMOTE" --evidence ./evidence catalog robots
+```
+
+Responses, outcomes and evidence files are the same as with the CLI; `http_status`
+is added. A server that can't be reached gives `setup_error`. Remote mode reads,
+queries, reruns history and saves knowledge; imports go through the Hawk Scope app
+or a synced copy. When both a local library and a server are set up, use the one the
+person names; a local copy works offline.
+
 Readable discovery: append `names discover --robot ID` to the bounded helper.
 Use its exact four-task examples as described in query-contract.md. For explicitly
 requested native read-only analysis, [direct-client.md](direct-client.md) gives

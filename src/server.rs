@@ -1,10 +1,17 @@
 //! `hawk-scope serve`: the shared library over HTTP.
 //!
-//! Every response uses the CLI envelope `{"api_version":1,"ok":...}`. Requests need
-//! `Authorization: Bearer <token>` with a token from `hawk-scope token create`. The
-//! server listens on loopback by default; put it behind a TLS proxy to share it.
+//! Every `/v1` response uses the CLI envelope `{"api_version":1,"ok":...}`. `/v1` and
+//! `/mcp` need `Authorization: Bearer <token>`: a personal token from `hawk-scope
+//! token create` or the token page, or an OAuth access token. The server listens on
+//! loopback by default; put it behind a TLS proxy to share it. With a public address
+//! and a sign-in header, the proxy's sign-in (Caddy with caddy-security) guards the
+//! two browser pages, `/oauth/authorize` and `/tokens`; see [`oauth`].
+mod mcp;
+mod oauth;
+
 use crate::core::{
     Control, Error, Library, Result,
+    access::Bearer,
     history::{Search, Submission},
     knowledge::SaveRequest,
     query::Limits,
@@ -14,7 +21,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderName, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -34,7 +41,8 @@ use tokio::{io::AsyncWriteExt, sync::Semaphore};
 
 /// Largest original log accepted for upload.
 const MAX_ORIGINAL_BYTES: u64 = 4 << 30;
-/// How long a verified token is trusted before the catalog is checked again.
+/// How long a verified token is trusted before it is checked again. Tokens revoked
+/// on the token page stop at once; revocation through the CLI takes up to this long.
 const TOKEN_TTL: Duration = Duration::from_secs(60);
 /// How long a change set stays available for download.
 const CHANGE_SET_TTL: Duration = Duration::from_secs(3600);
@@ -49,13 +57,37 @@ pub struct ServerOptions {
     pub work: PathBuf,
     /// Queries that may run at once; each can use up to the query memory limit.
     pub query_slots: usize,
+    /// The address people and MCP clients use, such as `https://scope.example.org`.
+    /// OAuth sign-in needs it.
+    pub public_url: Option<String>,
+    /// The header the proxy sets to the signed-in person, such as
+    /// `X-Token-User-Email`. Without it, OAuth sign-in and the token page are off.
+    pub sign_in_header: Option<String>,
+}
+
+impl ServerOptions {
+    /// Loopback-only options without OAuth sign-in.
+    pub fn new(library: PathBuf, listen: SocketAddr, work: PathBuf) -> Self {
+        Self {
+            library,
+            listen,
+            work,
+            query_slots: 2,
+            public_url: None,
+            sign_in_header: None,
+        }
+    }
 }
 
 struct AppState {
     library: Library,
     work: PathBuf,
     queries: Semaphore,
-    tokens: Mutex<HashMap<String, Instant>>,
+    /// Verified tokens by secret hash.
+    tokens: Mutex<HashMap<String, (Instant, Bearer)>>,
+    public_url: Option<String>,
+    sign_in_header: Option<HeaderName>,
+    oauth: oauth::Pending,
 }
 
 /// A running server; dropping it does not stop it, call [`RunningServer::stop`].
@@ -94,6 +126,41 @@ pub fn start(options: ServerOptions) -> Result<RunningServer> {
             "Allow at least one query at a time",
         ));
     }
+    let public_url = options
+        .public_url
+        .map(|url| url.trim_end_matches('/').to_owned())
+        .map(|url| {
+            let host = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .unwrap_or_default();
+            if host.is_empty() || host.contains(['/', '?', '#']) {
+                Err(Error::new(
+                    "invalid_arguments",
+                    "Give the public address without a path, such as https://scope.example.org",
+                ))
+            } else {
+                Ok(url)
+            }
+        })
+        .transpose()?;
+    let sign_in_header = options
+        .sign_in_header
+        .map(|name| {
+            HeaderName::try_from(name.as_str()).map_err(|_| {
+                Error::new(
+                    "invalid_arguments",
+                    "Give the sign-in header name, such as X-Token-User-Email",
+                )
+            })
+        })
+        .transpose()?;
+    if sign_in_header.is_some() && public_url.is_none() {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Sign-in needs the public address too; add --public-url",
+        ));
+    }
     for directory in ["uploads", "changes"] {
         std::fs::create_dir_all(options.work.join(directory))?;
     }
@@ -107,6 +174,9 @@ pub fn start(options: ServerOptions) -> Result<RunningServer> {
         work: options.work,
         queries: Semaphore::new(options.query_slots),
         tokens: Mutex::new(HashMap::new()),
+        public_url,
+        sign_in_header,
+        oauth: oauth::Pending::default(),
     });
     let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::spawn(move || {
@@ -137,16 +207,18 @@ pub fn serve(options: ServerOptions, stop: &std::sync::atomic::AtomicBool) -> Re
 }
 
 fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let bearer = Router::new()
         .route("/v1/status", get(status))
         .route("/v1/runtime", get(runtime))
         .route("/v1/catalog/{kind}", get(catalog))
         .route("/v1/schema", get(schema))
         .route("/v1/names", get(names))
+        .route("/v1/fields", get(fields))
         .route("/v1/search", get(search))
         .route("/v1/query", post(query))
         .route("/v1/history", get(history_search))
         .route("/v1/history/{id}", get(history_get))
+        .route("/v1/history/{id}/rerun", post(history_rerun))
         .route("/v1/knowledge", get(knowledge_search).post(knowledge_save))
         .route("/v1/knowledge/{id}", get(knowledge_get))
         .route("/v1/knowledge/operations/{id}", get(knowledge_operation))
@@ -160,8 +232,9 @@ fn router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/changes", get(changes))
         .route("/v1/changes/{id}/{*path}", get(change_file))
-        .layer(middleware::from_fn_with_state(state.clone(), authorize))
-        .with_state(state)
+        .route("/mcp", post(mcp::handle).get(mcp::no_stream).delete(mcp::no_stream))
+        .layer(middleware::from_fn_with_state(state.clone(), authorize));
+    bearer.merge(oauth::routes()).with_state(state)
 }
 
 fn status_for(code: &str) -> StatusCode {
@@ -228,7 +301,34 @@ async fn blocking<T: Serialize + Send + 'static>(
     result?
 }
 
-async fn authorize(State(state): State<Arc<AppState>>, request: Request, next: Next) -> Response {
+/// Run quick access-store work (tokens, OAuth clients) on a blocking thread.
+async fn access<T: Send + 'static>(
+    state: &Arc<AppState>,
+    work: impl FnOnce(&Library) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let library = state.library.clone();
+    tokio::task::spawn_blocking(move || work(&library))
+        .await
+        .map_err(|e| Error::new("internal", e))?
+}
+
+/// A 401 that tells OAuth clients where to find sign-in.
+fn unauthorized(state: &AppState, message: &str) -> Response {
+    let mut response = envelope(Err(Error::new("unauthorized", message)));
+    if let Some(public) = &state.public_url {
+        let challenge = format!(
+            "Bearer resource_metadata=\"{public}/.well-known/oauth-protected-resource\""
+        );
+        if let Ok(value) = HeaderValue::from_str(&challenge) {
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, value);
+        }
+    }
+    response
+}
+
+async fn authorize(State(state): State<Arc<AppState>>, mut request: Request, next: Next) -> Response {
     let secret = request
         .headers()
         .get(header::AUTHORIZATION)
@@ -236,10 +336,7 @@ async fn authorize(State(state): State<Arc<AppState>>, request: Request, next: N
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_owned);
     let Some(secret) = secret else {
-        return envelope(Err(Error::new(
-            "unauthorized",
-            "Sign in with a Hawk Scope token",
-        )));
+        return unauthorized(&state, "Sign in with a Hawk Scope token");
     };
     let key = crate::core::access::hash(&secret);
     let cached = state
@@ -247,30 +344,34 @@ async fn authorize(State(state): State<Arc<AppState>>, request: Request, next: N
         .lock()
         .expect("token cache lock")
         .get(&key)
-        .is_some_and(|verified| verified.elapsed() < TOKEN_TTL);
-    if !cached {
-        let valid = blocking(&state, Duration::from_secs(30), move |library, c| {
-            library.verify_token(&secret, c).map(|t| t.is_some())
-        })
-        .await;
-        match valid {
-            Ok(Value::Bool(true)) => {
+        .filter(|(verified, _)| verified.elapsed() < TOKEN_TTL)
+        .map(|(_, bearer)| bearer.clone());
+    let bearer = match cached {
+        Some(bearer) => bearer,
+        None => match access(&state, move |l| l.verify_token(&secret)).await {
+            Ok(Some(bearer)) => {
                 state
                     .tokens
                     .lock()
                     .expect("token cache lock")
-                    .insert(key, Instant::now());
+                    .insert(key, (Instant::now(), bearer.clone()));
+                bearer
             }
-            Ok(_) => {
-                return envelope(Err(Error::new(
-                    "unauthorized",
-                    "This token isn't valid. Ask for a new one",
-                )));
-            }
+            Ok(None) => return unauthorized(&state, "This token isn't valid. Sign in again"),
             Err(error) => return envelope(Err(error)),
-        }
-    }
+        },
+    };
+    request.extensions_mut().insert(bearer);
     next.run(request).await
+}
+
+/// Forget cached tokens, so a revocation takes effect at once.
+fn forget_token(state: &AppState, token_id: &str) {
+    state
+        .tokens
+        .lock()
+        .expect("token cache lock")
+        .retain(|_, (_, bearer)| bearer.token_id != token_id);
 }
 
 async fn status(State(state): State<Arc<AppState>>) -> Response {
@@ -305,23 +406,44 @@ async fn schema(State(state): State<Arc<AppState>>, Query(filter): Query<RobotFi
             let robot = filter
                 .robot
                 .ok_or_else(|| Error::new("invalid_arguments", "Choose a robot"))?;
-            if l.discover("robots", Some(&robot), c)?.rows.is_empty() {
-                return Err(Error::new("missing_entity", "Robot does not exist"));
-            }
-            Ok(json!({
-                "relation": format!("lake.raw.robot_{robot}"),
-                "fields": l.discover("fields", Some(&robot), c)?,
-                "signal_names": l.discover("signal_names", Some(&robot), c)?,
-            }))
+            robot_schema(l, robot, c)
         })
         .await,
     )
+}
+
+fn robot_schema(l: &Library, robot: String, c: &Control) -> Result<Value> {
+    if l.discover("robots", Some(&robot), c)?.rows.is_empty() {
+        return Err(Error::new("missing_entity", "Robot does not exist"));
+    }
+    Ok(json!({
+        "relation": format!("lake.raw.robot_{robot}"),
+        "fields": l.discover("fields", Some(&robot), c)?,
+        "signal_names": l.discover("signal_names", Some(&robot), c)?,
+    }))
 }
 
 async fn names(State(state): State<Arc<AppState>>, Query(filter): Query<RobotFilter>) -> Response {
     envelope(
         blocking(&state, QUERY_TIMEOUT, move |l, c| {
             l.readable_names(filter.robot.as_deref(), c)
+        })
+        .await,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldQuery {
+    robot: String,
+    text: String,
+    limit: Option<usize>,
+}
+
+async fn fields(State(state): State<Arc<AppState>>, Query(q): Query<FieldQuery>) -> Response {
+    envelope(
+        blocking(&state, QUERY_TIMEOUT, move |l, c| {
+            l.find_fields(&q.robot, &q.text, q.limit.unwrap_or(20), c)
         })
         .await,
     )
@@ -348,47 +470,94 @@ struct QueryRequest {
     sql: String,
     max_rows: Option<usize>,
     max_bytes: Option<usize>,
+    /// 1–120 seconds; 120 when omitted.
+    timeout_seconds: Option<u64>,
     name: Option<String>,
     robot: Option<String>,
     session: Option<String>,
     source: Option<String>,
 }
 
-async fn query(State(state): State<Arc<AppState>>, Json(request): Json<QueryRequest>) -> Response {
-    let Ok(_slot) = state.queries.acquire().await else {
-        return envelope(Err(Error::new("internal", "Query slots closed")));
+enum Execution {
+    New(QueryRequest),
+    /// Run a history record's SQL and limits again, linked to that record.
+    Rerun(String),
+}
+
+/// Run a query in a query slot. Returns the CLI envelope, with `history_save` beside
+/// `data`, or the error.
+async fn execute(state: &Arc<AppState>, execution: Execution) -> Result<Value> {
+    let timeout = match &execution {
+        Execution::New(QueryRequest {
+            timeout_seconds: Some(seconds),
+            ..
+        }) => Duration::from_secs(*seconds),
+        _ => QUERY_TIMEOUT,
     };
-    let result = blocking(&state, QUERY_TIMEOUT, move |l, c| {
-        let defaults = Limits::default();
-        let mut submission = Submission::new(
-            request.sql,
-            "api",
-            Limits {
-                rows: request.max_rows.unwrap_or(defaults.rows),
-                bytes: request.max_bytes.unwrap_or(defaults.bytes),
-            },
-        );
-        submission.name = request.name;
-        submission.requested_context.robot_id = request.robot;
-        submission.requested_context.session_id = request.session;
-        submission.requested_context.source_id = request.source;
+    if timeout.is_zero() || timeout > QUERY_TIMEOUT {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Use a timeout between 1 and 120 seconds",
+        ));
+    }
+    let _slot = state
+        .queries
+        .acquire()
+        .await
+        .map_err(|_| Error::new("internal", "Query slots closed"))?;
+    let mut both = blocking(state, timeout, move |l, c| {
+        let submission = match execution {
+            Execution::New(request) => {
+                let defaults = Limits::default();
+                let mut submission = Submission::new(
+                    request.sql,
+                    "api",
+                    Limits {
+                        rows: request.max_rows.unwrap_or(defaults.rows),
+                        bytes: request.max_bytes.unwrap_or(defaults.bytes),
+                    },
+                );
+                submission.name = request.name;
+                submission.requested_context.robot_id = request.robot;
+                submission.requested_context.session_id = request.session;
+                submission.requested_context.source_id = request.source;
+                submission
+            }
+            Execution::Rerun(id) => {
+                let record = l.history_get(&id, c)?;
+                let mut submission = Submission::new(record.sql, "api", record.limits);
+                submission.name = record.name;
+                submission.source_history_id = Some(id);
+                submission.requested_context = record.requested_context;
+                submission
+            }
+        };
         let result = l.submit_query(submission, c)?;
         let history = result.history_save.clone();
         Ok(json!({"result": value(result)?, "history_save": history}))
     })
-    .await;
-    // Keep the CLI envelope: history_save sits beside data.
+    .await?;
+    let history = both["history_save"].take();
+    let mut envelope = json!({"api_version":1,"ok":true,"data":both["result"].take()});
+    if !history.is_null() {
+        envelope["history_save"] = history;
+    }
+    Ok(envelope)
+}
+
+fn executed(result: Result<Value>) -> Response {
     match result {
-        Ok(mut both) => {
-            let history = both["history_save"].take();
-            let mut response = json!({"api_version":1,"ok":true,"data":both["result"].take()});
-            if !history.is_null() {
-                response["history_save"] = history;
-            }
-            Json(response).into_response()
-        }
+        Ok(envelope) => Json(envelope).into_response(),
         Err(error) => envelope(Err(error)),
     }
+}
+
+async fn query(State(state): State<Arc<AppState>>, Json(request): Json<QueryRequest>) -> Response {
+    executed(execute(&state, Execution::New(request)).await)
+}
+
+async fn history_rerun(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {
+    executed(execute(&state, Execution::Rerun(id)).await)
 }
 
 #[derive(Deserialize)]
@@ -403,27 +572,25 @@ struct HistoryQuery {
     limit: Option<usize>,
 }
 
+impl From<HistoryQuery> for Search {
+    fn from(q: HistoryQuery) -> Self {
+        Search {
+            text: q.text,
+            outcome: q.outcome,
+            robot_id: q.robot,
+            session_id: q.session,
+            source_id: q.source,
+            before: q.before,
+            limit: q.limit.unwrap_or(20),
+        }
+    }
+}
+
 async fn history_search(
     State(state): State<Arc<AppState>>,
     Query(q): Query<HistoryQuery>,
 ) -> Response {
-    envelope(
-        blocking(&state, QUERY_TIMEOUT, move |l, c| {
-            l.history_search(
-                &Search {
-                    text: q.text,
-                    outcome: q.outcome,
-                    robot_id: q.robot,
-                    session_id: q.session,
-                    source_id: q.source,
-                    before: q.before,
-                    limit: q.limit.unwrap_or(20),
-                },
-                c,
-            )
-        })
-        .await,
-    )
+    envelope(blocking(&state, QUERY_TIMEOUT, move |l, c| l.history_search(&q.into(), c)).await)
 }
 
 async fn history_get(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Response {

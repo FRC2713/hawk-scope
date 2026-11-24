@@ -10,6 +10,7 @@ use std::{
 pub mod access;
 pub mod alignment;
 pub mod alignment_candidates;
+pub mod field_search;
 pub mod history;
 pub mod import;
 pub mod knowledge;

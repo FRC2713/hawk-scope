@@ -350,14 +350,59 @@ hawk-scope --library ./team-copy sync status
 - **What's shared.** Telemetry, sessions, mappings, alignments, names and knowledge.
   Query history stays on each machine. Regeneration isn't shared: the server
   regenerates its own data, and a copy's regeneration is replaced at the next pull.
-- **Agents without a copy.** An agent can query the shared library directly over the
-  HTTP API with a token. Endpoints mirror the CLI and return the same envelope:
-  `/v1/names`, `/v1/catalog/{kind}`, `/v1/search`, `/v1/query`, `/v1/knowledge` and
-  `/v1/history`. Queries keep the CLI's read-only checks and limits; `--query-slots`
-  bounds how many run at once.
-- **Tokens.** `token list` and `token revoke --id ID` manage them. Only hashes are
-  stored, and tokens never leave the server's library. A revoked token keeps working
-  for up to a minute on a running server.
+- **Tokens.** `token create`, `token list` and `token revoke --id ID` manage personal
+  tokens on the server's computer; people can also make their own on the `/tokens`
+  page (below). Only hashes are stored, in `access.sqlite` beside the catalog, which
+  never syncs. A token revoked on the page stops at once; one revoked with the CLI
+  keeps working for up to a minute on a running server.
+
+### Let agents use the shared library
+
+Agents get the same discovery, query limits and envelope as the CLI in three ways:
+
+| Who | How | Needs |
+| --- | --- | --- |
+| Someone with a copy | The `hawk-scope` skill calls the local CLI | The app; works offline |
+| Claude Code without the app | The plugin's skill in remote mode | The plugin and a token |
+| claude.ai or any MCP client | The `/mcp` connector | Nothing; sign in with Slack |
+
+- **Claude Code plugin.** This repository is a plugin marketplace:
+  `/plugin marketplace add <owner>/hawk-scope`, then `/plugin install hawk-scope@hawk-scope`.
+  For remote mode set `HAWK_SCOPE_REMOTE=https://scope.example.org` and
+  `HAWK_SCOPE_TOKEN` to a token from the `/tokens` page. The skill's helpers then call
+  the HTTP API with the Python standard library and keep the same evidence files.
+- **MCP connector.** Add `https://scope.example.org/mcp` as a custom connector. The
+  client registers itself, sends you to Slack sign-in and an Allow page, and gets an
+  hour-long token that it refreshes. Tools: `discover`, `find_fields`, `catalog`, `schema`,
+  `search_sessions`, `query`, `history_*`, `knowledge_*` and `read_guide`, which serves
+  the skill's own query, recipes, knowledge and history guides.
+- **HTTP API.** `/v1/names`, `/v1/fields`, `/v1/catalog/{kind}`, `/v1/schema`, `/v1/search`,
+  `/v1/query`, `/v1/history` (and `/v1/history/{id}/rerun`) and `/v1/knowledge`.
+  `--query-slots` bounds how many queries run at once.
+
+Sign-in needs the public address and the header your proxy sets after Slack sign-in:
+
+```powershell
+hawk-scope --library ./shared-library serve --listen 127.0.0.1:8750 `
+  --public-url https://scope.example.org --sign-in-header X-Token-User-Email
+```
+
+Only `/oauth/authorize` and `/tokens` go through caddy-security; everything else
+checks Hawk Scope tokens itself, because MCP clients can't follow a browser sign-in.
+With caddy-security, inject the signed-in person into the header you named, and
+remove any copy of that header a client sends:
+
+```caddyfile
+scope.example.org {
+    request_header -X-Token-User-Email
+    @signin path /oauth/authorize /tokens
+    route @signin {
+        authorize with slack_users   # your policy; it injects X-Token-User-Email
+        reverse_proxy 127.0.0.1:8750
+    }
+    reverse_proxy 127.0.0.1:8750
+}
+```
 
 ### Library maintenance and compatibility
 
@@ -384,7 +429,7 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application reads and creates metadata schema **12** with telemetry layout
+This application reads and creates metadata schema **16** with telemetry layout
 **typed_payload version 1**. Unknown metadata and layout versions are rejected
 independently on the operation's attachment before application writes. Automatic
 DuckLake migration is disabled. Errors keep versions and paths in details.
@@ -400,8 +445,12 @@ See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged 
 ## Sample-driven analytical queries
 
 `names discover --robot ID` lists each robot's published relations, readable
-column names, session and source keys and executable examples. Each robot has
-three readable views, quoted by its published name:
+column names, session and source keys and executable examples. `names find --robot
+ID "shooter speed"` suggests columns from everyday words; common FRC synonyms such as
+flywheel and shooter match each other. Tested queries for summaries, time above a
+threshold, value changes and values at a moment are in
+[the SQL recipes](skills/hawk-scope/sql-recipes.md). Each robot has three readable
+views, quoted by its published name:
 
 | View | One row per | Values |
 | --- | --- | --- |

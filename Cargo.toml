@@ -31,7 +31,7 @@ egui_extras = { version = "=0.37.0", optional = true, default-features = false }
 rfd = { version = "0.17", optional = true }
 dirs = "6"
 tempfile = "3"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "macros"], optional = true }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "form", "tokio", "macros"], optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "fs", "io-util", "macros", "sync", "time"], optional = true }
 tokio-util = { version = "0.7.20", features = ["io"], optional = true }
 futures-util = { version = "0.3.34", default-features = false, optional = true }

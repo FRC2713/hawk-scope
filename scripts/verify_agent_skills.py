@@ -69,7 +69,8 @@ def check_package(path):
             'setup.md', 'import-contract.md', 'history-contract.md', 'knowledge-contract.md',
             'report-contract.md', 'scripts/run_query.py',
             'scripts/run_import.py', 'scripts/run_history.py', 'scripts/run_knowledge.py',
-            'scripts/write_report.py', 'direct-client.md', 'scripts/read_native.py')}
+            'scripts/write_report.py', 'direct-client.md', 'scripts/read_native.py',
+            'mcp.md', 'scripts/remote.py', 'sql-recipes.md')}
     if not required <= set(files):
         raise ValueError(f'Package missing essential resources: {sorted(required - set(files))}')
     for name, expected in files.items():

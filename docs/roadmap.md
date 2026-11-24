@@ -31,8 +31,12 @@ record the reasons in [decisions](decisions.md).
       and query endpoints, original uploads, operation replay and change-set downloads,
       plus `sync join|push|pull|now|status` on copies. Remote profiles and keychain
       storage are still open (step 4).
-   3. **Agent access with nothing installed.** Remote mode for the skill, the Claude
-      plugin, `/mcp`, and the skill improvements and evals. Needs step 2 only.
+   3. **Agent access with nothing installed.** Built: `--remote` mode for the skill's
+      helpers, the Claude plugin manifest and marketplace, `/mcp` with OAuth sign-in
+      through the proxy, the `/tokens` page, field search that knows FRC synonyms
+      (`names find`, `find_fields`), and tested SQL recipes. Still to do: evals with
+      gold answers and command budgets, run in all three modes on a real library; and
+      a test with a real claude.ai connector behind Caddy.
    4. **Sync.** `hawk-scope sync` push and pull, and remote profiles.
    5. **Desktop sync status.** Show waiting uploads, pull progress and conflicts in the
       Catalog view.

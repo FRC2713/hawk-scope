@@ -7,13 +7,35 @@ belong in tests, not here.
 
 ## Sharing and agent access
 
+- **2026-11-23: Access lives beside the catalog, not in it.** Personal tokens, OAuth
+  clients and OAuth tokens are in `access.sqlite` in the library folder, never synced.
+  Why: MCP clients refresh hourly, and a DuckLake write would wait behind an import's
+  writer lock and add a snapshot to the change feed. Replaces: the catalog token
+  table in "The server is part of the application" below.
+- **2026-11-23: The server is its own OAuth authorization server.** Clients register
+  openly (RFC 7591) and use PKCE S256; codes last five minutes and are single use.
+  Access tokens last an hour; refresh tokens last 30 days and rotate, and reusing a
+  spent one revokes that client's tokens for that person. Codes and consent pages
+  live in memory, so a restart only means signing in again. The sign-in header is
+  read only on `/oauth/authorize` and `/tokens`; the proxy must strip it from
+  requests. Why: claude.ai connectors need OAuth 2.1, and a separate identity
+  provider would be one more service to run for a small team.
+- **2026-11-23: `/mcp` is stateless and answers with JSON.** No sessions or event
+  streams; each POST is one JSON-RPC message. Tools return the CLI envelope, and the
+  guidance is the skill's own documents (`mcp.md` plus the query, knowledge and
+  history guides). Queries default to 1,000 rows and 1 MiB, at most 10,000 and 4 MiB,
+  because results go into the agent's context. Why: no long-running work needs
+  streaming, and stateless requests survive restarts and proxies.
+- **2026-11-23: Remote helpers take the token only from the environment.** The skill's
+  `--remote` mode reads `HAWK_SCOPE_TOKEN`, never writes it to evidence, and refuses
+  plain http except on this computer. Imports stay in the app or a synced copy.
 - **2026-11-23: The server is part of the application.** `serve` runs axum on loopback
   in the same binary and library code, behind a TLS proxy. Copies use a blocking ureq
   client. Change sets are directories of Parquet files downloaded one file at a time,
   so a copy skips originals it already has. Personal tokens are stored only as hashes
   in a catalog table that never syncs. A verified token is trusted for a minute, so
   revocation takes up to a minute on a running server. Why: one implementation of the
-  query limits, replay and change sets, and no archive format to maintain.
+  query limits, replay and change sets, and no archive format to maintain. Tokens: superseded by "Access lives beside the catalog" above.
 - **2026-11-23: Copies rewind their own edits, then take the server's rows.** A copy's
   shared catalog tables equal the server's at its last pull. Before the next pull, it
   undoes its local edits with DuckLake time travel and the change feed, then applies the

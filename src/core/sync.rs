@@ -12,7 +12,7 @@ use duckdb::{Connection, OptionalExt, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.operations (sequence BIGINT, operation_id VARCHAR, kind VARCHAR, request_json VARCHAR, status VARCHAR, outcome_json VARCHAR); CREATE TABLE catalog.sync_state (role VARCHAR, remote_library VARCHAR, cursor BIGINT); CREATE TABLE catalog.access_tokens (id VARCHAR, name VARCHAR, token_hash VARCHAR, created_ms BIGINT, revoked_ms BIGINT);";
+pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.operations (sequence BIGINT, operation_id VARCHAR, kind VARCHAR, request_json VARCHAR, status VARCHAR, outcome_json VARCHAR); CREATE TABLE catalog.sync_state (role VARCHAR, remote_library VARCHAR, cursor BIGINT);";
 
 /// Catalog tables that belong to one library and are never exchanged.
 /// Publication bookkeeping is rebuilt from the shared tables after a pull.
@@ -23,7 +23,6 @@ const LOCAL_TABLES: &[&str] = &[
     "history_operations",
     "operations",
     "sync_state",
-    "access_tokens",
     "discovery_publication",
     "raw_publications",
     "published_columns",

@@ -7,7 +7,8 @@ claims: inspect matching records and refine deliberately. Contradictions remain
 separate notes. Never infer applicability from team number, labels or omitted scope.
 
 Use bundled `scripts/run_knowledge.py` by absolute path, with `--cli`, `--library`
-and `--evidence` outside the library, followed by:
+and `--evidence` outside the library (or `--remote URL` and `--evidence` for a shared
+server), followed by:
 
 - `search --robot ID [--season YEAR] [--text TEXT] [--limit 20]`
 - `search --season YEAR` (season-wide and global notes only)
