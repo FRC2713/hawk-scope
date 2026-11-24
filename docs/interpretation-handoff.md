@@ -2,7 +2,7 @@
 
 This is the current contract for the delivered catalog, mapping, alignment and
 query increment. The chronological [catalog handoff](catalog-handoff.md) retains
-historical evidence. The supported contract is **metadata schema 16, typed-payload
+historical evidence. The supported contract is **metadata schema 17, typed-payload
 layout 1, SQL contract 4, generator 4, archive format 6**. Earlier metadata and
 archives are rejected without mutation or conversion. There is no upgrade command
 or automatic migration. See [knowledge handoff](knowledge-handoff.md) for knowledge

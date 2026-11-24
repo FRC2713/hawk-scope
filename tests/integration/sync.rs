@@ -143,6 +143,7 @@ fn setup() -> Setup {
     let copy = Library::open(dir.path().join("copy")).unwrap();
     copy.initialize_replica(
         &shared.sync_status(&fixture::control()).unwrap().library_id,
+        "https://scope.test",
         &fixture::control(),
     )
     .unwrap();
@@ -355,6 +356,7 @@ fn the_same_log_imported_on_two_copies_becomes_one_source() {
     other
         .initialize_replica(
             &shared.sync_status(&fixture::control()).unwrap().library_id,
+            "https://scope.test",
             &fixture::control(),
         )
         .unwrap();

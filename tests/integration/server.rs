@@ -77,9 +77,12 @@ fn copies_join_push_and_pull_over_http_and_agents_query_with_a_token() {
     assert_eq!(status, 401);
 
     // A copy joins, works offline, and syncs.
-    let remote = Remote::new(&base, &token);
+    let remote = Remote::new(&base, &token).unwrap();
     let copy = Library::open(dir.path().join("copy")).unwrap();
     remote.create_copy(&copy, &fixture::control()).unwrap();
+    // The copy remembers its server, so later syncs need no address.
+    let status = copy.sync_status(&fixture::control()).unwrap();
+    assert_eq!(status.remote.as_deref(), Some(base.as_str()));
     assert_eq!(observable(&shared), observable(&copy));
     fixture::session_b(&dir.path().join("b.wpilog"));
     fixture::import(

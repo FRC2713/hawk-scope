@@ -66,32 +66,23 @@ enum TokenCommand {
 #[derive(clap::Args)]
 struct RemoteArgs {
     /// Address of the shared library, such as https://scope.example.org.
-    /// The token comes from the HAWK_SCOPE_TOKEN environment variable.
     #[arg(long)]
     remote: String,
 }
 #[derive(Subcommand)]
 enum SyncCommand {
     /// Make --library, an empty folder, into a copy of the shared library.
+    /// Uses HAWK_SCOPE_TOKEN, or the token saved by sign-in.
     Join {
         #[command(flatten)]
         remote: RemoteArgs,
     },
     /// Send this copy's edits and imports to the shared library.
-    Push {
-        #[command(flatten)]
-        remote: RemoteArgs,
-    },
+    Push,
     /// Bring this copy up to date with the shared library.
-    Pull {
-        #[command(flatten)]
-        remote: RemoteArgs,
-    },
+    Pull,
     /// Push, then pull.
-    Now {
-        #[command(flatten)]
-        remote: RemoteArgs,
-    },
+    Now,
     /// Show edits waiting to be pushed and the last pull.
     Status,
 }
@@ -114,6 +105,17 @@ enum Command {
         /// Turns on OAuth sign-in for MCP clients and the token page.
         #[arg(long, requires = "public_url")]
         sign_in_header: Option<String>,
+    },
+    /// Save your token for a shared library in this computer's keychain.
+    /// Reads the token from standard input so it stays out of shell history.
+    SignIn {
+        #[command(flatten)]
+        remote: RemoteArgs,
+    },
+    /// Remove the token saved for a shared library.
+    SignOut {
+        #[command(flatten)]
+        remote: RemoteArgs,
     },
     /// Manage tokens for the shared library.
     Token {
@@ -401,6 +403,23 @@ fn default_library() -> Option<PathBuf> {
         "hawkscope"
     };
     dirs::data_local_dir().map(|directory| directory.join(application).join("library"))
+}
+
+/// Read a token from standard input, check it with the server, then save it.
+fn sign_in(remote: &str) -> Result<Value> {
+    let remote = hawk_scope::remote::address(remote)?;
+    let mut token = String::new();
+    std::io::stdin().read_line(&mut token)?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Paste your token from the server's /tokens page, then press Enter",
+        ));
+    }
+    let status = hawk_scope::remote::Remote::new(&remote, token)?.status()?;
+    hawk_scope::remote::save_token(&remote, token)?;
+    Ok(json!({"status": "signed_in", "remote": remote, "library_id": status.library_id}))
 }
 
 fn value<T: serde::Serialize>(v: T) -> Result<Value> {
@@ -709,8 +728,17 @@ fn dispatch(
             )?;
             return Ok(json!({"status":"stopped"}));
         }
+        match &command {
+            Command::SignIn { remote } => return sign_in(&remote.remote),
+            Command::SignOut { remote } => {
+                let removed = hawk_scope::remote::forget_token(&remote.remote)?;
+                return Ok(json!({"status": if removed { "signed_out" } else { "not_signed_in" }}));
+            }
+            _ => {}
+        }
         let library = Library::open(library_path)?;
         match command {
+            Command::SignIn { .. } | Command::SignOut { .. } => unreachable!("handled above"),
             #[cfg(feature = "server")]
             Command::Serve { .. } => unreachable!("handled above"),
             Command::Token { command } => match command {
@@ -722,28 +750,15 @@ fn dispatch(
                 }
             },
             Command::Sync { command } => {
-                let remote = |args: RemoteArgs| -> Result<hawk_scope::remote::Remote> {
-                    let token = std::env::var("HAWK_SCOPE_TOKEN").map_err(|_| {
-                        Error::new(
-                            "invalid_arguments",
-                            "Set HAWK_SCOPE_TOKEN to your token for the shared library",
-                        )
-                    })?;
-                    Ok(hawk_scope::remote::Remote::new(&args.remote, &token))
-                };
+                use hawk_scope::remote::Remote;
+                let copy = || Remote::for_copy(&library, &control);
                 match command {
-                    SyncCommand::Join { remote: args } => {
-                        value(remote(args)?.create_copy(&library, &control)?)
+                    SyncCommand::Join { remote } => {
+                        value(Remote::signed_in(&remote.remote)?.create_copy(&library, &control)?)
                     }
-                    SyncCommand::Push { remote: args } => {
-                        value(remote(args)?.push(&library, &control)?)
-                    }
-                    SyncCommand::Pull { remote: args } => {
-                        value(remote(args)?.pull(&library, &control)?)
-                    }
-                    SyncCommand::Now { remote: args } => {
-                        value(remote(args)?.sync(&library, &control)?)
-                    }
+                    SyncCommand::Push => value(copy()?.push(&library, &control)?),
+                    SyncCommand::Pull => value(copy()?.pull(&library, &control)?),
+                    SyncCommand::Now => value(copy()?.sync(&library, &control)?),
                     SyncCommand::Status => value(library.sync_status(&control)?),
                 }
             }

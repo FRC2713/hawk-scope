@@ -1,4 +1,5 @@
-//! Client for a shared library served by `hawk-scope serve`.
+//! Client for a shared library served by `hawk-scope serve`. Tokens come from
+//! `HAWK_SCOPE_TOKEN` or this computer's keychain, keyed by the server address.
 use crate::core::{
     Control, Error, Library, Result,
     sync::{ChangeSet, Operation, OperationOutcome, OperationStatus, PullOutcome},
@@ -9,6 +10,8 @@ use std::{io::Write, path::Path, time::Duration};
 
 /// Largest JSON response accepted, matching the largest query result.
 const MAX_JSON_BYTES: u64 = 80 << 20;
+/// Keychain service under which tokens are saved, one entry per server address.
+const KEYCHAIN_SERVICE: &str = "hawk-scope";
 
 pub struct Remote {
     agent: ureq::Agent,
@@ -58,19 +61,110 @@ fn unreachable(error: impl std::fmt::Display) -> Error {
     )
 }
 
+/// Check a shared library address and return it without a trailing slash. HTTPS is
+/// required, except for a server on this computer.
+pub fn address(base: &str) -> Result<String> {
+    let base = base.trim().trim_end_matches('/');
+    let invalid = || {
+        Error::new(
+            "invalid_arguments",
+            "Give the shared library's address without a path, such as https://scope.example.org",
+        )
+    };
+    let (host, secure) = match (base.strip_prefix("https://"), base.strip_prefix("http://")) {
+        (Some(host), _) => (host, true),
+        (_, Some(host)) => (host, false),
+        _ => return Err(invalid()),
+    };
+    if host.is_empty() || host.contains(['/', '?', '#', '@', ' ']) {
+        return Err(invalid());
+    }
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    if !secure && !matches!(name, "localhost" | "127.0.0.1" | "::1") {
+        return Err(Error::new(
+            "invalid_arguments",
+            "Use an https address; plain http works only for a server on this computer",
+        ));
+    }
+    Ok(base.to_owned())
+}
+
+fn keychain(error: keyring::Error) -> Error {
+    Error::new(
+        "keychain_unavailable",
+        format!("Can't use this computer's keychain: {error}. Set HAWK_SCOPE_TOKEN instead"),
+    )
+}
+
+/// Save a token for the shared library at `base` in this computer's keychain.
+pub fn save_token(base: &str, token: &str) -> Result<()> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, &address(base)?)
+        .and_then(|entry| entry.set_password(token))
+        .map_err(keychain)
+}
+
+/// Remove the saved token for `base`. Returns false when none was saved.
+pub fn forget_token(base: &str) -> Result<bool> {
+    match keyring::Entry::new(KEYCHAIN_SERVICE, &address(base)?)
+        .and_then(|entry| entry.delete_credential())
+    {
+        Ok(()) => Ok(true),
+        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(error) => Err(keychain(error)),
+    }
+}
+
+fn saved_token(base: &str) -> Result<Option<String>> {
+    match keyring::Entry::new(KEYCHAIN_SERVICE, base).and_then(|entry| entry.get_password()) {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(keychain(error)),
+    }
+}
+
 impl Remote {
     /// `base` is the server address, such as `https://scope.example.org`.
-    pub fn new(base: &str, token: &str) -> Self {
+    pub fn new(base: &str, token: &str) -> Result<Self> {
+        let base = address(base)?;
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(15)))
             .build()
             .into();
-        Self {
+        Ok(Self {
             agent,
-            base: base.trim_end_matches('/').to_owned(),
+            base,
             authorization: format!("Bearer {token}"),
-        }
+        })
+    }
+
+    /// Connect with `HAWK_SCOPE_TOKEN`, or else the token saved by `sign-in`.
+    pub fn signed_in(base: &str) -> Result<Self> {
+        let base = address(base)?;
+        let token = match std::env::var("HAWK_SCOPE_TOKEN") {
+            Ok(token) if !token.trim().is_empty() => token,
+            _ => saved_token(&base)?.ok_or_else(|| {
+                Error::new(
+                    "signed_out",
+                    format!("Sign in to {base} first: hawk-scope sign-in --remote {base}"),
+                )
+            })?,
+        };
+        Self::new(&base, token.trim())
+    }
+
+    /// Connect to the shared library this copy syncs with.
+    pub fn for_copy(library: &Library, c: &Control) -> Result<Self> {
+        let base = library.sync_status(c)?.remote.ok_or_else(|| {
+            Error::new(
+                "not_a_copy",
+                "This library isn't a copy of a shared library. Use sync join to make one",
+            )
+        })?;
+        Self::signed_in(&base)
     }
 
     fn url(&self, path: &str) -> String {
@@ -121,7 +215,7 @@ impl Remote {
     /// Make an empty folder into a copy of the shared library and pull everything.
     pub fn create_copy(&self, library: &Library, c: &Control) -> Result<PullOutcome> {
         let status = self.status()?;
-        library.initialize_replica(&status.library_id, c)?;
+        library.initialize_replica(&status.library_id, &self.base, c)?;
         self.pull(library, c)
     }
 
@@ -229,5 +323,34 @@ impl Remote {
         let push = self.push(library, c)?;
         let pull = self.pull(library, c)?;
         Ok(SyncOutcome { push, pull })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::address;
+
+    #[test]
+    fn addresses_need_https_except_on_this_computer() {
+        for (given, expected) in [
+            ("https://scope.example.org/", "https://scope.example.org"),
+            ("https://scope.example.org:8443", "https://scope.example.org:8443"),
+            ("http://127.0.0.1:8750", "http://127.0.0.1:8750"),
+            ("http://localhost:8750", "http://localhost:8750"),
+            ("http://[::1]:8750", "http://[::1]:8750"),
+        ] {
+            assert_eq!(address(given).unwrap(), expected);
+        }
+        for refused in [
+            "http://scope.example.org",
+            "http://127.0.0.1.example.org",
+            "https://scope.example.org/v1",
+            "https://user@scope.example.org",
+            "ftp://scope.example.org",
+            "scope.example.org",
+            "https://",
+        ] {
+            assert_eq!(address(refused).unwrap_err().code, "invalid_arguments", "{refused}");
+        }
     }
 }

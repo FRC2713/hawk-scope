@@ -278,7 +278,7 @@ Regeneration supports the current metadata schema, WPILog 1.0 with the current W
 
 ## Open a library
 
-Current libraries require metadata schema 16, telemetry layout `typed_payload` version 1 and archive format 6. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
+Current libraries require metadata schema 17, telemetry layout `typed_payload` version 1 and archive format 6. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
 
 ## Measure lifecycle performance
 
@@ -335,12 +335,19 @@ and syncs when they're online.
 hawk-scope --library ./shared-library token create --name "Alex laptop"
 hawk-scope --library ./shared-library serve --listen 127.0.0.1:8750
 
-# On a laptop: make an empty folder into a copy, then sync after offline work.
-$env:HAWK_SCOPE_TOKEN = "hst_..."
+# On a laptop: save your token (paste it when asked), make an empty folder into a
+# copy, then sync after offline work. The copy remembers its server.
+hawk-scope sign-in --remote https://scope.example.org
 hawk-scope --library ./team-copy sync join --remote https://scope.example.org
-hawk-scope --library ./team-copy sync now --remote https://scope.example.org
+hawk-scope --library ./team-copy sync now
 hawk-scope --library ./team-copy sync status
 ```
+
+- **Signing in.** `sign-in` reads the token from standard input, checks it with the
+  server, and saves it in the computer's keychain (Windows Credential Manager, macOS
+  Keychain or the Secret Service on Linux) under the server address. `sign-out`
+  removes it. `HAWK_SCOPE_TOKEN` takes precedence, for scripts and machines without a
+  keychain. Addresses must use https, except for a server on the same computer.
 
 - **Sync order.** `sync now` pushes this copy's imports and edits, then pulls. The
   server replays each edit with the same IDs. An edit made against data that changed
@@ -429,7 +436,7 @@ timeout (`--timeout-seconds` overrides it); Ctrl+C cancels. Failure or cancellat
 can leave partial reclamation or snapshot expiration committed. Error details report
 observed partial progress; current data and originals remain usable and retry is safe.
 
-This application reads and creates metadata schema **16** with telemetry layout
+This application reads and creates metadata schema **17** with telemetry layout
 **typed_payload version 1**. Unknown metadata and layout versions are rejected
 independently on the operation's attachment before application writes. Automatic
 DuckLake migration is disabled. Errors keep versions and paths in details.

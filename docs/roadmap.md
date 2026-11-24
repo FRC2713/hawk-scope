@@ -29,8 +29,7 @@ record the reasons in [decisions](decisions.md).
       goes over a network yet.
    2. **Server and HTTP API.** Built: `hawk-scope serve` with bearer tokens, the read
       and query endpoints, original uploads, operation replay and change-set downloads,
-      plus `sync join|push|pull|now|status` on copies. Remote profiles and keychain
-      storage are still open (step 4).
+      plus `sync join|push|pull|now|status` on copies.
    3. **Agent access with nothing installed.** Built: `--remote` mode for the skill's
       helpers, the Claude plugin manifest and marketplace, `/mcp` with OAuth sign-in
       through the proxy, the `/tokens` page, field search that knows FRC synonyms
@@ -38,7 +37,9 @@ record the reasons in [decisions](decisions.md).
       with gold answers and tool-call budgets on a synthetic library, run through
       headless Claude in all three modes. Still to do: harder eval questions on a
       real team library, and a test with a real claude.ai connector behind Caddy.
-   4. **Sync.** `hawk-scope sync` push and pull, and remote profiles.
+   4. **Sync sign-in.** Built: a copy remembers its server at `sync join`, and
+      `sign-in`/`sign-out` keep the token in the OS keychain. Still to do: measure a
+      pull of a real season's logs.
    5. **Desktop sync status.** Show waiting uploads, pull progress and conflicts in the
       Catalog view.
    6. **Deploy.** Server behind Caddy with the Slack sign-in, tokens, nightly backup to

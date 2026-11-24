@@ -7,6 +7,11 @@ belong in tests, not here.
 
 ## Sharing and agent access
 
+- **2026-11-23: A copy belongs to one server; no named remotes.** `sync join` stores
+  the server address with the copy, and push and pull always use it. Tokens sit in
+  the OS keychain keyed by that address. Why: a copy holds one shared library's IDs
+  and cursor, so pushing it to another server could only fail or mix libraries;
+  named profiles would add a choice with one right answer.
 - **2026-11-23: Access lives beside the catalog, not in it.** Personal tokens, OAuth
   clients and OAuth tokens are in `access.sqlite` in the library folder, never synced.
   Why: MCP clients refresh hourly, and a DuckLake write would wait behind an import's

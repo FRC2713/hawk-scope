@@ -12,7 +12,7 @@ use duckdb::{Connection, OptionalExt, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.operations (sequence BIGINT, operation_id VARCHAR, kind VARCHAR, request_json VARCHAR, status VARCHAR, outcome_json VARCHAR); CREATE TABLE catalog.sync_state (role VARCHAR, remote_library VARCHAR, cursor BIGINT);";
+pub(crate) const SCHEMA: &str = "CREATE TABLE catalog.operations (sequence BIGINT, operation_id VARCHAR, kind VARCHAR, request_json VARCHAR, status VARCHAR, outcome_json VARCHAR); CREATE TABLE catalog.sync_state (role VARCHAR, remote_library VARCHAR, remote_url VARCHAR, cursor BIGINT);";
 
 /// Catalog tables that belong to one library and are never exchanged.
 /// Publication bookkeeping is rebuilt from the shared tables after a pull.
@@ -162,17 +162,19 @@ fn json<T: Serialize>(value: &T) -> Result<String> {
 #[derive(Debug)]
 struct SyncState {
     remote_library: String,
+    remote_url: String,
     cursor: Option<i64>,
 }
 fn role(conn: &Connection) -> Result<Option<SyncState>> {
     Ok(conn
         .query_row(
-            "SELECT remote_library,cursor FROM catalog.sync_state WHERE role='replica'",
+            "SELECT remote_library,remote_url,cursor FROM catalog.sync_state WHERE role='replica'",
             [],
             |r| {
                 Ok(SyncState {
                     remote_library: r.get(0)?,
-                    cursor: r.get(1)?,
+                    remote_url: r.get(1)?,
+                    cursor: r.get(2)?,
                 })
             },
         )
@@ -396,6 +398,8 @@ pub struct SyncStatus {
     pub library_id: String,
     /// True for a copy that pulls from a shared library.
     pub copy: bool,
+    /// Address of the shared library this copy syncs with.
+    pub remote: Option<String>,
     /// The shared library snapshot of the last pull.
     pub cursor: Option<i64>,
     pub pending: i64,
@@ -419,6 +423,7 @@ impl Library {
         Ok(SyncStatus {
             library_id,
             copy: state.is_some(),
+            remote: state.as_ref().map(|s| s.remote_url.clone()),
             cursor: state.and_then(|s| s.cursor),
             pending,
             conflicts,
@@ -426,8 +431,14 @@ impl Library {
         })
     }
 
-    /// Create an empty replica of the shared library with this identity.
-    pub fn initialize_replica(&self, remote_library: &str, c: &Control) -> Result<()> {
+    /// Create an empty replica of the shared library with this identity, served at
+    /// `remote_url`.
+    pub fn initialize_replica(
+        &self,
+        remote_library: &str,
+        remote_url: &str,
+        c: &Control,
+    ) -> Result<()> {
         if remote_library.is_empty() {
             return Err(Error::new(
                 "invalid_arguments",
@@ -449,8 +460,8 @@ impl Library {
         )?;
         conn.execute_batch("BEGIN")?;
         conn.execute(
-            "INSERT INTO catalog.sync_state VALUES ('replica',?,NULL)",
-            [remote_library],
+            "INSERT INTO catalog.sync_state VALUES ('replica',?,?,NULL)",
+            [remote_library, remote_url],
         )?;
         conn.execute_batch("COMMIT")?;
         Ok(())
@@ -911,10 +922,11 @@ impl Library {
             }
             recovery::reconstruct(&conn, c)?;
             drop_unpublished_views(&conn)?;
+            // Delete and insert: the next pull finds its base from this insert.
             conn.execute("DELETE FROM catalog.sync_state", [])?;
             conn.execute(
-                "INSERT INTO catalog.sync_state VALUES ('replica',?,?)",
-                params![set.library_id, set.cursor],
+                "INSERT INTO catalog.sync_state VALUES ('replica',?,?,?)",
+                params![set.library_id, state.remote_url, set.cursor],
             )?;
             conn.execute(
                 "UPDATE catalog.operations SET status='synced' WHERE status='pushed'",
