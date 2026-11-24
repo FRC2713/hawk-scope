@@ -523,6 +523,31 @@ impl Library {
                 "Open the existing library used for this preview",
             ));
         }
+        self.store_candidate(candidate, payload, true, &sync::Origin::local(), c)
+    }
+    /// Apply a candidate reviewed on a replica. The server derives it again from the
+    /// same inputs and applies it only when that gives the same placement and offset.
+    pub(crate) fn replay_alignment_candidate(
+        &self,
+        payload: &str,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<()> {
+        let candidate: Candidate =
+            serde_json::from_str(payload).map_err(|_| invalid("Malformed candidate data"))?;
+        if candidate.version != 1 {
+            return Err(invalid("Unsupported candidate version"));
+        }
+        self.store_candidate(candidate, payload.to_owned(), false, origin, c)
+    }
+    fn store_candidate(
+        &self,
+        candidate: Candidate,
+        payload: String,
+        reviewed_here: bool,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<()> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
@@ -536,19 +561,42 @@ impl Library {
         if library != candidate.library {
             return Err(invalid("Report belongs to another library"));
         }
-        if revision != candidate.revision || fingerprint(&conn, c)? != candidate.fingerprint {
-            return Err(Error::new(
-                "stale_candidate",
-                "Catalog changed. Generate and review a new preview",
-            ));
-        }
-        // Validate the supplied interpretation and scoring inputs, never substitute a new candidate.
-        if encode(&build(&conn, &candidate.request, c)?)? != encode(&candidate)? {
-            return Err(invalid("Candidate does not match its bound inputs"));
-        }
-        conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=?",params![candidate.offset_us,candidate.method,WARNING,payload,candidate.target.source])?;
+        let evidence = if reviewed_here {
+            if revision != candidate.revision || fingerprint(&conn, c)? != candidate.fingerprint {
+                return Err(Error::new(
+                    "stale_candidate",
+                    "Catalog changed. Generate and review a new preview",
+                ));
+            }
+            // Validate the supplied interpretation and scoring inputs, never substitute a new candidate.
+            if encode(&build(&conn, &candidate.request, c)?)? != encode(&candidate)? {
+                return Err(invalid("Candidate does not match its bound inputs"));
+            }
+            payload.clone()
+        } else {
+            let current = build(&conn, &candidate.request, c)?;
+            if current.target != candidate.target
+                || current.reference != candidate.reference
+                || current.offset_us != candidate.offset_us
+                || current.method != candidate.method
+            {
+                return Err(Error::new(
+                    "stale_candidate",
+                    "The shared library's clocks or data changed. Generate and review a new preview",
+                ));
+            }
+            encode(&current)?
+        };
+        conn.execute("UPDATE catalog.alignments SET offset_us=?,method=?,residual_us=NULL,uncertainty_us=NULL,warning=?,evidence_json=? WHERE source_id=?",params![candidate.offset_us,candidate.method,WARNING,evidence,candidate.target.source])?;
         super::alignment::validate(&conn)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::ApplyAlignmentCandidate {
+                candidate_json: payload,
+            },
+        )?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
         Ok(())

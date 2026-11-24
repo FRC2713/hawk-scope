@@ -218,7 +218,7 @@ impl Library {
             .transpose()?;
         let prepared_hoot = hoot_reader.as_ref().zip(hoot_report.as_ref());
         let (mut fields, observations, _) =
-            prepare_fields(&bytes, prepared_hoot, c, &mut progress)?;
+            prepare_fields(source, &bytes, prepared_hoot, c, &mut progress)?;
         bind_fields(&conn, source, &state.robot, &mut fields, prepared_hoot)?;
         let bindings: Vec<_> = fields.iter().map(|field| field.id.clone()).collect();
         progress(ImportPhase::Prepared)?;

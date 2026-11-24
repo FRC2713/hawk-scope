@@ -541,11 +541,24 @@ impl Library {
     }
 
     pub fn knowledge_save(&self, request: &SaveRequest, c: &Control) -> Result<Note> {
-        self.knowledge_save_inner(request, c, false, false)
+        self.knowledge_save_as(request, &sync::Origin::local(), c)
+    }
+    pub(crate) fn knowledge_save_as(
+        &self,
+        request: &SaveRequest,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<Note> {
+        let origin = sync::Origin {
+            operation_id: request.operation_id.clone(),
+            remote: origin.remote,
+        };
+        self.knowledge_save_inner(request, &origin, c, false, false)
     }
     fn knowledge_save_inner(
         &self,
         request: &SaveRequest,
+        origin: &sync::Origin,
         c: &Control,
         fail_before_commit: bool,
         lose_ack: bool,
@@ -614,7 +627,11 @@ impl Library {
             validate_input(&conn, &input)?;
             let time = now();
             Ok(Note {
-                id: old.as_ref().map(|o| o.id.clone()).unwrap_or_else(id),
+                // Every library replaying this operation creates the same note.
+                id: old
+                    .as_ref()
+                    .map(|o| o.id.clone())
+                    .unwrap_or_else(|| derived_id(&["knowledge", &request.operation_id])),
                 revision: old.as_ref().map(|o| o.revision + 1).unwrap_or(1),
                 created_at: old
                     .as_ref()
@@ -660,6 +677,13 @@ impl Library {
             "INSERT INTO catalog.knowledge_operations VALUES (?,?,?)",
             params![request.operation_id, serialized, encode(&operation)?],
         )?;
+        if result.is_ok() {
+            sync::record(
+                &conn,
+                origin,
+                &sync::Operation::SaveKnowledge(request.clone()),
+            )?;
+        }
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         c.check()?;
         if fail_before_commit {
@@ -1240,14 +1264,19 @@ mod tests {
             claim: req.note.claim.clone(),
             scope: req.note.scope.clone(),
         });
-        assert!(l.knowledge_save_inner(&req, &c, true, false).is_err());
+        assert!(
+            l.knowledge_save_inner(&req, &sync::Origin::local(), &c, true, false)
+                .is_err()
+        );
         assert_eq!(
             l.knowledge_operation(&req.operation_id, &c)
                 .unwrap_err()
                 .code,
             "missing_entity"
         );
-        let saved = l.knowledge_save_inner(&req, &c, false, true).unwrap();
+        let saved = l
+            .knowledge_save_inner(&req, &sync::Origin::local(), &c, false, true)
+            .unwrap();
         assert_eq!(l.knowledge_save(&req, &c).unwrap().revision, 1);
         let backup = dir.path().join("archive");
         l.backup(&backup, &c).unwrap();

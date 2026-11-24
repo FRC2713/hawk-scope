@@ -9,12 +9,7 @@ pub(super) struct ResolvedColumns {
 
 /// Length-delimited components preserve the exact decoder namespace, including punctuation.
 pub(crate) fn identity(robot: &str, format: &str, bus: &str, device: &str, path: &str) -> String {
-    let mut hash = Sha256::new();
-    for part in [robot, format, bus, device, path] {
-        hash.update((part.len() as u64).to_be_bytes());
-        hash.update(part.as_bytes());
-    }
-    format!("{:x}", hash.finalize())[..32].to_owned()
+    derived_id(&[robot, format, bus, device, path])
 }
 
 pub(super) fn resolve(

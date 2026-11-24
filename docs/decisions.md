@@ -5,6 +5,67 @@ Add new entries at the top of their section. When a decision changes, mark the o
 entry superseded and say what replaced it; don't rewrite it. Rules the code enforces
 belong in tests, not here.
 
+## Sharing and agent access
+
+- **2026-11-23: The server is part of the application.** `serve` runs axum on loopback
+  in the same binary and library code, behind a TLS proxy. Copies use a blocking ureq
+  client. Change sets are directories of Parquet files downloaded one file at a time,
+  so a copy skips originals it already has. Personal tokens are stored only as hashes
+  in a catalog table that never syncs. A verified token is trusted for a minute, so
+  revocation takes up to a minute on a running server. Why: one implementation of the
+  query limits, replay and change sets, and no archive format to maintain.
+- **2026-11-23: Copies rewind their own edits, then take the server's rows.** A copy's
+  shared catalog tables equal the server's at its last pull. Before the next pull, it
+  undoes its local edits with DuckLake time travel and the change feed, then applies the
+  server's net row changes. The pull also brings the telemetry of each changed source
+  as Parquet, and the original log. Edits the server refused stay listed as conflicts;
+  their local effect is gone after the pull. Publication bookkeeping, history and
+  operations stay local, and views are rebuilt. Why: the server's names, raw column
+  order and sequence numbers depend on import order, so replaying edits on each copy
+  would drift. Pulling Parquet gives exact rows without decoding again.
+- **2026-11-23: Content-derived identities.** A source is a hash of its robot, SHA-256
+  and length. A session or recording that an import creates for itself is a hash of
+  that source. A field is a hash of its source and declaration order, and a new note a
+  hash of its operation ID. Robots, signals and explicitly created sessions keep random
+  IDs, which travel with the edit. Why: two copies that import the same log offline
+  must agree, and pushed mappings refer to field IDs.
+- **2026-11-23: Replayed edits check content, not the local revision.** Alignment edits
+  checked this library's catalog revision, which another library never shares. A
+  replayed reference choice now needs the session's reference to be unchanged. A
+  replayed alignment candidate is derived again from its inputs and applies only with
+  the same placement and offset. A replayed practice edit needs the name and tags the
+  editor saw. Signal, name and knowledge edits already carried their own revisions.
+- **2026-11-23: Sync original logs and edit operations, not catalog files.** Each library
+  rebuilds telemetry from byte-identical originals, addressed by SHA-256. Knowledge,
+  mapping, alignment, practice and name edits travel as operations with an
+  `operation_id` and an expected revision, and carry their robot, session, recording and
+  source IDs. A stale revision is refused and shown as a conflict, never merged
+  automatically. Query history stays local. Why: catalog and Parquet paths are partly
+  absolute, WAL needs a checkpoint before copying, and IDs would collide.
+- **2026-11-23: One Hawk Scope server owns the shared library.** `hawk-scope serve` runs
+  a normal library (SQLite catalog, WAL) as the only writer. It serves the CLI's commands
+  over HTTP with the same envelope and query limits, accepts original uploads, and
+  publishes a change feed for replicas. Queries run on the server, and on each analyst's
+  full local replica, which keeps offline work. Rejected for now: DuckLake with a
+  PostgreSQL catalog, because two clients both committed the same source (2026-11-10).
+  Also rejected: Quack on Demand, which is PostgreSQL-only, runs on the JVM and is at
+  0.x with breaking upgrades about weekly; it can expose the lake later if plain DuckDB
+  clients need to attach. MotherDuck's generic MCP was rejected because it lacks
+  discovery, contract rules and limits.
+- **2026-11-23: Agents reach shared data three ways.** The skill calls the local CLI,
+  which is best and works offline. The plugin's skill has a remote mode that uses only
+  the Python standard library. A remote MCP route on the same server needs nothing
+  installed. No separate MCP process exists. The MCP instructions and the skill docs
+  come from one source. Why: users should not have to install an MCP. bigdata showed
+  that targeted inspection, recipes and evals with a command budget matter more than
+  the transport.
+- **2026-11-23: Caddy and caddy-security keep the Slack sign-in; Hawk Scope issues
+  tokens.** Only `/oauth/authorize` and the token page sit behind caddy-security.
+  Discovery metadata, client registration, the token endpoint, `/mcp` and `/v1` check
+  Hawk Scope bearer tokens. Why: claude.ai connectors need OAuth 2.1 with PKCE and
+  protected-resource metadata, which a cookie portal can't provide. The authorize step
+  is the only one that runs in the user's browser.
+
 ## Data and alignment
 
 - **2026-11-23: Equal values meet in the cross-source query.** When several sources log
@@ -129,8 +190,5 @@ belong in tests, not here.
 
 Not built, and still candidates:
 
-- Shared cloud data for a small analyst team, with queries still running on each
-  analyst's machine, and analyses shared by browser link. Offline work stays required.
-  Planning target: about 10 GB of uploaded storage across several seasons, to fit a free
-  tier. Candidates: DuckLake with a PostgreSQL or Quack catalog; marimo in the system
-  browser for shared analysis.
+- Analyses shared by browser link. Candidate: marimo in the system browser. Shared cloud
+  data is now decided; see Sharing and agent access.

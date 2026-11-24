@@ -808,6 +808,25 @@ impl Library {
         name: &str,
         c: &Control,
     ) -> Result<()> {
+        self.set_query_name_as(
+            kind,
+            entity,
+            expected_revision,
+            name,
+            &sync::Origin::local(),
+            c,
+        )
+    }
+    pub(crate) fn set_query_name_as(
+        &self,
+        kind: &str,
+        entity: &str,
+        expected_revision: i64,
+        name: &str,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<()> {
+        let submitted = entity;
         if !["robot", "field"].contains(&kind)
             || name.is_empty()
             || name.trim() != name
@@ -895,6 +914,16 @@ impl Library {
         conn.execute("UPDATE catalog.name_bindings SET preferred=?,revision=revision+1 WHERE kind=? AND entity_id=?",params![preferred,kind,entity])?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         super::publication::publish(&conn, if kind == "robot" { entity } else { &scope }, c)?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::SetQueryName {
+                name_kind: kind.into(),
+                entity_id: submitted.into(),
+                expected_revision,
+                name: name.into(),
+            },
+        )?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
         Ok(())

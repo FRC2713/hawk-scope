@@ -3,7 +3,7 @@ use duckdb::{Connection, params};
 use locking::Lock;
 
 /// Library metadata version. Libraries in another version are recreated and reimported.
-pub(crate) const SCHEMA_VERSION: i64 = 15;
+pub(crate) const SCHEMA_VERSION: i64 = 16;
 /// The raw SQL star projection is a durable part of the catalog contract.
 pub(crate) fn validate_raw_columns(conn: &Connection) -> Result<()> {
     let invalid: i64 = conn.query_row("SELECT
@@ -380,7 +380,7 @@ impl Library {
         self.initialize_catalog(c, existing, &id(), 0).map(|_| ())
     }
 
-    fn initialize_catalog(
+    pub(crate) fn initialize_catalog(
         &self,
         c: &Control,
         existing: bool,
@@ -439,6 +439,7 @@ impl Library {
                 params![library_id, SCHEMA_VERSION, modified_sequence],
             )?;
             conn.execute_batch(super::names::SCHEMA)?;
+            conn.execute_batch(super::sync::SCHEMA)?;
             super::publication::initialize(&conn)?;
             conn.execute_batch("COMMIT")?;
         }
@@ -451,6 +452,17 @@ impl Library {
         team: Option<i32>,
         c: &Control,
     ) -> Result<String> {
+        self.create_robot_as(&id(), name, season, team, &sync::Origin::local(), c)
+    }
+    pub(crate) fn create_robot_as(
+        &self,
+        robot: &str,
+        name: &str,
+        season: i32,
+        team: Option<i32>,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<String> {
         if name.trim().is_empty()
             || !(1900..=9999).contains(&season)
             || team.is_some_and(|x| x <= 0)
@@ -459,6 +471,9 @@ impl Library {
                 "invalid_arguments",
                 "Robot requires a name, season (1900–9999), and optional positive team",
             ));
+        }
+        if robot.is_empty() || !robot.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::new("invalid_arguments", "Robot IDs are hexadecimal"));
         }
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
@@ -473,20 +488,41 @@ impl Library {
             Some(conn) => conn,
             None => self.initialize_catalog(c, false, &id(), 0)?,
         };
-        let robot = id();
         conn.execute_batch(
             "BEGIN; UPDATE catalog.library SET modified_sequence=modified_sequence+1;",
         )?;
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM catalog.robots WHERE id=?)",
+            [robot],
+            |r| r.get(0),
+        )?;
+        if taken {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(Error::new(
+                "conflict",
+                "A robot with this ID already exists",
+            ));
+        }
         conn.execute(
             "INSERT INTO catalog.robots SELECT ?,?,?,?,modified_sequence,1 FROM catalog.library",
             params![robot, name.trim(), season, team],
         )?;
-        conn.execute_batch(&create_payload_table_sql(&robot))?;
-        super::names::publish_robot(&conn, &robot, name.trim(), season, team)?;
-        super::publication::publish(&conn, &robot, c)?;
+        conn.execute_batch(&create_payload_table_sql(robot))?;
+        super::names::publish_robot(&conn, robot, name.trim(), season, team)?;
+        super::publication::publish(&conn, robot, c)?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::CreateRobot {
+                robot_id: robot.into(),
+                name: name.trim().into(),
+                season,
+                team,
+            },
+        )?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
-        Ok(robot)
+        Ok(robot.into())
     }
     /// Change only analyst-owned practice metadata in one publication transaction.
     pub fn update_practice(
@@ -495,6 +531,20 @@ impl Library {
         session: &str,
         name: &str,
         tags: &[String],
+        c: &Control,
+    ) -> Result<()> {
+        self.update_practice_as(robot, session, name, tags, None, &sync::Origin::local(), c)
+    }
+    /// `previous` holds the values the editor saw; a replay refuses other current values.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_practice_as(
+        &self,
+        robot: &str,
+        session: &str,
+        name: &str,
+        tags: &[String],
+        previous: Option<(&String, &Vec<String>)>,
+        origin: &sync::Origin,
         c: &Control,
     ) -> Result<()> {
         let name = name.trim();
@@ -533,6 +583,26 @@ impl Library {
                 "Only practice metadata can be edited",
             ));
         }
+        let (current_name, current_tags): (String, Option<String>) = conn.query_row(
+            "SELECT s.name,p.tags FROM catalog.sessions s LEFT JOIN catalog.practice_metadata p ON p.session_id=s.id WHERE s.id=?",
+            [session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let current_tags: Vec<String> = current_tags
+            .map(|tags| serde_json::from_str(&tags))
+            .transpose()
+            .map_err(|e| Error::new("invalid_catalog", e))?
+            .unwrap_or_default();
+        if let Some((previous_name, previous_tags)) = previous {
+            let unchanged = &current_name == previous_name && &current_tags == previous_tags;
+            let already = current_name == name && current_tags == tags;
+            if !unchanged && !already {
+                return Err(Error::new(
+                    "conflict",
+                    "Someone else changed this practice. Review their name and tags, then edit again",
+                ));
+            }
+        }
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         conn.execute("UPDATE catalog.sessions SET name=?, modified_sequence=(SELECT modified_sequence FROM catalog.library) WHERE id=? AND robot_id=?", params![name, session, robot])?;
         conn.execute(
@@ -545,6 +615,18 @@ impl Library {
                 session,
                 serde_json::to_string(&tags).map_err(|e| Error::new("serialization", e))?
             ],
+        )?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::UpdatePractice {
+                robot_id: robot.into(),
+                session_id: session.into(),
+                name: name.into(),
+                tags,
+                previous_name: current_name,
+                previous_tags: current_tags,
+            },
         )?;
         c.check()?;
         conn.execute_batch("COMMIT")?;

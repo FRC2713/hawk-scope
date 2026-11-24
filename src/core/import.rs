@@ -335,9 +335,16 @@ impl Library {
                     stopped = Some(error.clone());
                     ImportFileOutcome::NotAttempted { error }
                 } else {
-                    match self.import_assigned(conn, path, robot, options, None, c, |phase| {
-                        progress(index, phase)
-                    }) {
+                    match self.import_assigned(
+                        conn,
+                        path,
+                        robot,
+                        options,
+                        None,
+                        c,
+                        |phase| progress(index, phase),
+                        None,
+                    ) {
                         Ok(data) => ImportFileOutcome::Completed { data },
                         Err(error) => {
                             complete = false;
@@ -491,6 +498,7 @@ impl Library {
                     Some(&assignment),
                     c,
                     |phase| progress(index, phase),
+                    None,
                 ) {
                     Ok(data) => ImportFileOutcome::Completed { data },
                     Err(error) => {
@@ -634,8 +642,37 @@ impl Library {
         c: &Control,
         progress: impl FnMut(ImportPhase) -> Result<()>,
     ) -> Result<ImportOutcome> {
-        self.import_assigned(None, input, robot, options, None, c, progress)
+        self.import_assigned(None, input, robot, options, None, c, progress, None)
     }
+    /// Import an uploaded original into the placement a replica chose.
+    pub(crate) fn replay_import(
+        &self,
+        operation: &sync::ImportOperation,
+        original: &Path,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<ImportOutcome> {
+        let assignment = Assignment {
+            session: operation.session_id.clone(),
+            recording: operation.recording_id.clone(),
+            label: operation.session_label.clone(),
+            run_directory: None,
+        };
+        let options = ImportOptions {
+            allow_additional_robot: operation.allow_additional_robot,
+        };
+        self.import_assigned(
+            None,
+            original,
+            &operation.robot_id,
+            options,
+            Some(&assignment),
+            c,
+            |_| Ok(()),
+            Some((operation, origin)),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
     fn import_assigned(
         &self,
         connection: Option<&duckdb::Connection>,
@@ -645,6 +682,7 @@ impl Library {
         assignment: Option<&Assignment>,
         c: &Control,
         mut progress: impl FnMut(ImportPhase) -> Result<()>,
+        replay: Option<(&sync::ImportOperation, &sync::Origin)>,
     ) -> Result<ImportOutcome> {
         let mut trace = crate::diagnostics::ImportTrace::new(input);
         let mut field_count = None;
@@ -660,6 +698,7 @@ impl Library {
                 trace.phase(phase);
                 progress(phase)
             },
+            replay,
         );
         // A shared operation attachment survives a failed source. Also cover
         // failures while BEGIN/UPDATE is starting, before the inner rollback
@@ -690,9 +729,17 @@ impl Library {
         c: &Control,
         field_count: &mut Option<usize>,
         mut progress: impl FnMut(ImportPhase) -> Result<()>,
+        replay: Option<(&sync::ImportOperation, &sync::Origin)>,
     ) -> Result<ImportOutcome> {
         c.check()?;
-        let hoot = is_hoot(input);
+        let hoot = match replay {
+            Some((operation, _)) => match operation.format.as_str() {
+                "hoot" => true,
+                "wpilog" => false,
+                _ => return Err(Error::new("invalid_arguments", "Unknown log format")),
+            },
+            None => is_hoot(input),
+        };
         if hoot && assignment.is_none() {
             let mut error = Error::new(
                 "destination_required",
@@ -703,7 +750,26 @@ impl Library {
         }
         let extension = if hoot { "hoot" } else { "wpilog" };
         require_regular_file(input)?;
-        let original_path = std::fs::canonicalize(input)?;
+        // Provenance is text from the machine that chose the file.
+        let (original_text, run_text, relative_text) = match replay {
+            Some((operation, _)) => (
+                operation.original_path.clone(),
+                operation.run_directory.clone(),
+                operation.relative_path.clone(),
+            ),
+            None => {
+                let original_path = std::fs::canonicalize(input)?;
+                let run = assignment.and_then(|a| a.run_directory.as_ref());
+                let relative = run
+                    .and_then(|run| original_path.strip_prefix(run).ok())
+                    .unwrap_or(input);
+                (
+                    original_path.to_string_lossy().into_owned(),
+                    run.map(|p| p.to_string_lossy().into_owned()),
+                    relative.to_string_lossy().into_owned(),
+                )
+            }
+        };
         let _life = if connection.is_none() {
             Some(self.lifecycle(c)?)
         } else {
@@ -726,11 +792,10 @@ impl Library {
         if owned.is_some() {
             check_destination(conn, robot, c)?;
         }
-        let source = id();
         let staging = self
             .root
             .join("staging")
-            .join(format!("{source}.{extension}"));
+            .join(format!("{}.{extension}", id()));
         let mut original = File::open(input)?;
         let total_bytes = original.metadata()?.len();
         let mut staged = OpenOptions::new()
@@ -758,6 +823,21 @@ impl Library {
         staged.sync_all()?;
         drop(staged);
         let digest = format!("{:x}", hash.finalize());
+        // Every library that imports this content for this robot names it the same.
+        let source = derived_id(&["source", robot, &digest, &length.to_string()]);
+        if let Some((operation, _)) = replay {
+            if operation.sha256 != digest
+                || operation.byte_length != length
+                || operation.source_id != source
+                || operation.robot_id != robot
+            {
+                std::fs::remove_file(&staging)?;
+                return Err(Error::new(
+                    "invalid_arguments",
+                    "The uploaded log doesn't match its import",
+                ));
+            }
+        }
         if let Some(outcome) = duplicate_import(&conn, robot, &digest, length, options, assignment)?
         {
             std::fs::remove_file(&staging)?;
@@ -783,7 +863,7 @@ impl Library {
             .transpose()?;
         let prepared_hoot = hoot_reader.as_ref().zip(hoot_report.as_ref());
         let (fields, observations, agreed) =
-            prepare_fields(&bytes, prepared_hoot, c, &mut progress)?;
+            prepare_fields(&source, &bytes, prepared_hoot, c, &mut progress)?;
         *field_count = Some(fields.len());
         // DriverStation and FMSInfo may supply complementary identity fields.
         // Use the last recorded value for each authoritative identity field.
@@ -801,7 +881,19 @@ impl Library {
         }
         let relative = format!("originals/{source}.{extension}");
         let retained = self.root.join(&relative);
-        promote_original(&staging, &retained)?;
+        // A cancelled attempt or a pulled copy may already hold this exact content.
+        if retained.exists() {
+            if file_digest(&retained)? != (digest.clone(), length) {
+                std::fs::remove_file(&staging)?;
+                return Err(Error::new(
+                    "invalid_catalog",
+                    format!("{relative} doesn't match its content hash. Restore it from a backup"),
+                ));
+            }
+            std::fs::remove_file(&staging)?;
+        } else {
+            promote_original(&staging, &retained)?;
+        }
         OpenOptions::new()
             .read(true)
             .write(true)
@@ -814,8 +906,13 @@ impl Library {
         )?;
         let result = (|| -> Result<()> {
             progress(ImportPhase::Writing)?;
-            let session = assignment.map(|a| a.session.clone()).unwrap_or_else(id);
-            let recording = assignment.map(|a| a.recording.clone()).unwrap_or_else(id);
+            let session = assignment
+                .map(|a| a.session.clone())
+                .unwrap_or_else(|| derived_id(&["session", &source]));
+            let recording = assignment
+                .map(|a| a.recording.clone())
+                .unwrap_or_else(|| derived_id(&["recording", &source]));
+            let mut created_label = None;
             let session_exists: i64 = conn.query_row(
                 "SELECT count(*) FROM catalog.sessions WHERE id=? AND robot_id=?",
                 params![session, robot],
@@ -836,6 +933,7 @@ impl Library {
                         .into_owned()
                 });
                 conn.execute("INSERT INTO catalog.sessions SELECT ?,?,?,?,?,?,?,modified_sequence FROM catalog.library",params![session,robot,if match_number>0 && !event.is_empty(){"match"}else{"practice"},event,match_number,match_type,label])?;
+                created_label = Some(label);
             }
             let clock = if hoot {
                 "Hoot source microseconds; header Unix seconds retained separately"
@@ -848,15 +946,11 @@ impl Library {
                 .as_ref()
                 .map(|r| r.header().compliancy as i64)
                 .unwrap_or(reader.get_version() as i64);
-            conn.execute("INSERT INTO catalog.sources SELECT ?,?,?,?,?,?,?,?,?,1,modified_sequence,?,? FROM catalog.library",params![source,robot,recording,digest,length,relative,original_path.to_string_lossy().as_ref(),decoder,version,id(),observations])?;
+            conn.execute("INSERT INTO catalog.sources SELECT ?,?,?,?,?,?,?,?,?,1,modified_sequence,?,? FROM catalog.library",params![source,robot,recording,digest,length,relative,original_text,decoder,version,id(),observations])?;
             if (!hoot && version == 256) || (hoot && version == 19) {
                 conn.execute("INSERT INTO catalog.session_references SELECT ?,?,'source_reference',1 WHERE NOT EXISTS (SELECT 1 FROM catalog.session_references WHERE session_id=?)", params![session,source,session])?;
             }
             conn.execute_batch("CREATE TABLE IF NOT EXISTS catalog.source_provenance (source_id VARCHAR, robot_id VARCHAR, recording_id VARCHAR, format VARCHAR, run_directory VARCHAR, relative_path VARCHAR, bus VARCHAR, header_json VARCHAR, diagnostics_json VARCHAR)")?;
-            let run = assignment.and_then(|a| a.run_directory.as_ref());
-            let relative_input = run
-                .and_then(|run| original_path.strip_prefix(run).ok())
-                .unwrap_or(input);
             let header = hoot_reader
                 .as_ref()
                 .map(|r| serde_json::to_string(r.header()))
@@ -874,8 +968,8 @@ impl Library {
                     robot,
                     recording,
                     extension,
-                    run.map(|p| p.to_string_lossy().into_owned()),
-                    relative_input.to_string_lossy().as_ref(),
+                    run_text,
+                    relative_text,
                     hoot_reader.as_ref().map(|r| r.header().source.as_str()),
                     header,
                     diagnostics
@@ -941,6 +1035,25 @@ impl Library {
                     progress(ImportPhase::UpdatingColumns { completed, total })
                 })?;
             }
+            let local = sync::Origin::local();
+            sync::record(
+                conn,
+                replay.map_or(&local, |(_, origin)| origin),
+                &sync::Operation::Import(sync::ImportOperation {
+                    robot_id: robot.into(),
+                    source_id: source.clone(),
+                    sha256: digest.clone(),
+                    byte_length: length,
+                    format: extension.into(),
+                    session_id: session.clone(),
+                    recording_id: recording.clone(),
+                    session_label: created_label,
+                    original_path: original_text.clone(),
+                    run_directory: run_text.clone(),
+                    relative_path: relative_text.clone(),
+                    allow_additional_robot: options.allow_additional_robot,
+                }),
+            )?;
             progress(ImportPhase::BeforeCommit)?;
             c.check()?;
             Ok(())
@@ -1105,6 +1218,22 @@ fn duplicate_import(
         }
     }
     Ok(None)
+}
+
+fn file_digest(path: &Path) -> Result<(String, i64)> {
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut length = 0i64;
+    let mut buffer = vec![0u8; 1024 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        length += n as i64;
+    }
+    Ok((format!("{:x}", hash.finalize()), length))
 }
 
 fn promote_original(from: &Path, to: &Path) -> Result<()> {
@@ -1383,18 +1512,29 @@ mod tests {
             .execute_batch("DROP VIEW observations.test")
             .unwrap();
         let next = dir.path().join("second.wpilog");
-        test_fixture::metadata_fixture(&next, &[("heading", "double", 2f64.to_le_bytes().to_vec())]);
+        test_fixture::metadata_fixture(
+            &next,
+            &[("heading", "double", 2f64.to_le_bytes().to_vec())],
+        );
         let error = library
             .import_with_progress(&next, &robot, &c, |phase| {
                 assert!(
-                    !matches!(phase, ImportPhase::Copying { .. } | ImportPhase::Decoding { .. }),
+                    !matches!(
+                        phase,
+                        ImportPhase::Copying { .. } | ImportPhase::Decoding { .. }
+                    ),
                     "{phase:?}"
                 );
                 Ok(())
             })
             .unwrap_err();
         assert_eq!(error.code, "publication_incompatible");
-        assert_eq!(std::fs::read_dir(dir.path().join("staging")).unwrap().count(), 0);
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("staging"))
+                .unwrap()
+                .count(),
+            0
+        );
     }
     #[test]
     fn import_rejects_an_invalid_reference_in_an_unrelated_session() {
@@ -1682,6 +1822,7 @@ type PreparedHoot<'reader, 'bytes> = Option<(
 )>;
 
 fn prepare_fields(
+    source: &str,
     bytes: &[u8],
     hoot: PreparedHoot<'_, '_>,
     c: &Control,
@@ -1695,7 +1836,7 @@ fn prepare_fields(
     if let Some((reader, report)) = hoot {
         for (index, signal) in report.schema.signals().enumerate() {
             fields.push(Field {
-                id: id(),
+                id: derived_id(&["field", source, &index.to_string()]),
                 entry: signal.raw_id,
                 lifecycle: index as i64,
                 name: signal.name.clone(),
@@ -1723,7 +1864,7 @@ fn prepare_fields(
                 let s = record.get_start_data()?;
                 let index = fields.len();
                 fields.push(Field {
-                    id: id(),
+                    id: derived_id(&["field", source, &index.to_string()]),
                     entry: s.entry,
                     lifecycle: index as i64,
                     name: s.name,

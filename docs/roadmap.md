@@ -20,13 +20,27 @@ record the reasons in [decisions](decisions.md).
 
 ## Next: shared analysis
 
-Required, but not yet split into stories. Settle the open questions first.
+1. **Shared cloud data and agent access.** The architecture is in
+   [decisions](decisions.md) under Sharing and agent access. Target: about 10 GB
+   uploaded across several seasons. Steps, in order:
+   1. **Operations and shared identity in core.** Built in `src/core/sync.rs`: every
+      edit records a replayable operation, the shared library exports change sets, and
+      copies rewind and pull them. Tested between libraries on one machine; nothing
+      goes over a network yet.
+   2. **Server and HTTP API.** Built: `hawk-scope serve` with bearer tokens, the read
+      and query endpoints, original uploads, operation replay and change-set downloads,
+      plus `sync join|push|pull|now|status` on copies. Remote profiles and keychain
+      storage are still open (step 4).
+   3. **Agent access with nothing installed.** Remote mode for the skill, the Claude
+      plugin, `/mcp`, and the skill improvements and evals. Needs step 2 only.
+   4. **Sync.** `hawk-scope sync` push and pull, and remote profiles.
+   5. **Desktop sync status.** Show waiting uploads, pull progress and conflicts in the
+      Catalog view.
+   6. **Deploy.** Server behind Caddy with the Slack sign-in, tokens, nightly backup to
+      R2 and a restore drill.
 
-1. **Shared cloud data.** A small analyst team shares published sessions; queries still
-   run on each analyst's machine, and offline work keeps working. Settle: workload,
-   who may publish, authentication, concurrency and how offline edits merge. Candidate:
-   DuckLake with a PostgreSQL or Quack catalog. Target: about 10 GB uploaded across
-   several seasons.
+   Still open: who may create robots; whether replicas pull Parquet when re-importing
+   is too slow (measure 10 GB first); and how Slack users map to roles.
 2. **Browser sharing.** A teammate opens a link to an analysis, reads its context,
    interacts with it, and copies or extends it. Settle: access, hosting, provenance,
    retention and rerun guarantees. Candidate: marimo opened in the system browser.

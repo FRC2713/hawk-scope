@@ -407,6 +407,13 @@ pub(crate) fn recompute(conn: &Connection, session: &str, c: &Control) -> Result
     }
     Ok(())
 }
+/// What an alignment edit expects to replace.
+pub(crate) enum Expected<'a> {
+    /// This library's catalog revision, seen by the editor.
+    Revision(i64),
+    /// The session reference a replicated edit was made against.
+    Reference(Option<&'a str>),
+}
 impl Library {
     /// Recompute or choose a reference source. The revision is the catalog snapshot ID.
     pub fn establish_alignment(
@@ -416,16 +423,46 @@ impl Library {
         expected_revision: i64,
         c: &Control,
     ) -> Result<()> {
+        self.establish_alignment_as(
+            session,
+            reference,
+            Expected::Revision(expected_revision),
+            &sync::Origin::local(),
+            c,
+        )
+    }
+    pub(crate) fn establish_alignment_as(
+        &self,
+        session: &str,
+        reference: Option<&str>,
+        expected: Expected<'_>,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<()> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
         let _interrupt = InterruptGuard::start(&conn, c)?;
         conn.execute_batch("BEGIN")?;
-        let revision: i64 =
-            conn.query_row("SELECT modified_sequence FROM catalog.library", [], |r| {
-                r.get(0)
-            })?;
-        if revision != expected_revision {
+        let previous: Option<String> = conn
+            .query_row(
+                "SELECT source_id FROM catalog.session_references WHERE session_id=?",
+                [session],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let current = match expected {
+            Expected::Revision(expected) => {
+                conn.query_row("SELECT modified_sequence FROM catalog.library", [], |r| {
+                    r.get::<_, i64>(0)
+                })? == expected
+            }
+            Expected::Reference(expected) => {
+                previous.as_deref() == expected
+                    || reference.is_some_and(|r| previous.as_deref() == Some(r))
+            }
+        };
+        if !current {
             return Err(Error::new(
                 "stale_revision",
                 "Catalog changed. Refresh before changing alignment",
@@ -439,6 +476,7 @@ impl Library {
         if !exists {
             return Err(Error::new("missing_entity", "Session does not exist"));
         }
+
         if let Some(source) = reference {
             let supported: bool = conn.query_row(
                 &format!("SELECT ? IN ({SESSION_SOURCES})"),
@@ -467,6 +505,15 @@ impl Library {
         }
         recompute(&conn, session, c)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::EstablishAlignment {
+                session_id: session.into(),
+                reference: reference.map(Into::into),
+                previous_reference: previous,
+            },
+        )?;
         c.check()?;
         conn.execute_batch("COMMIT")?;
         Ok(())

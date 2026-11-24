@@ -42,7 +42,73 @@ enum NamesCommand {
     },
 }
 #[derive(Subcommand)]
+enum TokenCommand {
+    /// Create a token for one person or machine. It is shown only once.
+    Create {
+        #[arg(long)]
+        name: String,
+    },
+    List,
+    Revoke {
+        #[arg(long)]
+        id: String,
+    },
+}
+#[derive(clap::Args)]
+struct RemoteArgs {
+    /// Address of the shared library, such as https://scope.example.org.
+    /// The token comes from the HAWK_SCOPE_TOKEN environment variable.
+    #[arg(long)]
+    remote: String,
+}
+#[derive(Subcommand)]
+enum SyncCommand {
+    /// Make --library, an empty folder, into a copy of the shared library.
+    Join {
+        #[command(flatten)]
+        remote: RemoteArgs,
+    },
+    /// Send this copy's edits and imports to the shared library.
+    Push {
+        #[command(flatten)]
+        remote: RemoteArgs,
+    },
+    /// Bring this copy up to date with the shared library.
+    Pull {
+        #[command(flatten)]
+        remote: RemoteArgs,
+    },
+    /// Push, then pull.
+    Now {
+        #[command(flatten)]
+        remote: RemoteArgs,
+    },
+    /// Show edits waiting to be pushed and the last pull.
+    Status,
+}
+#[derive(Subcommand)]
 enum Command {
+    /// Share this library over HTTP for copies and agents.
+    #[cfg(feature = "server")]
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8750")]
+        listen: std::net::SocketAddr,
+        /// Folder for uploads and downloads in progress. Defaults beside the library.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 2)]
+        query_slots: usize,
+    },
+    /// Manage tokens for the shared library.
+    Token {
+        #[command(subcommand)]
+        command: TokenCommand,
+    },
+    /// Keep a copy of a shared library up to date.
+    Sync {
+        #[command(subcommand)]
+        command: SyncCommand,
+    },
     /// Rebuild owned durable query views from authoritative metadata.
     Repair,
     /// Discover or edit durable readable query names.
@@ -531,6 +597,7 @@ fn dispatch(
                     | Command::Import { .. }
                     | Command::ImportReview { .. }
                     | Command::ImportExecute { .. }
+                    | Command::Sync { .. }
             )
         ) {
             1800
@@ -599,8 +666,67 @@ fn dispatch(
                 ));
             }
         }
+        #[cfg(feature = "server")]
+        if let Command::Serve {
+            listen,
+            work_dir,
+            query_slots,
+        } = command
+        {
+            let work = work_dir.unwrap_or_else(|| {
+                let mut name = library_path.file_name().unwrap_or_default().to_os_string();
+                name.push("-server");
+                library_path.with_file_name(name)
+            });
+            hawk_scope::server::serve(
+                hawk_scope::server::ServerOptions {
+                    library: library_path,
+                    listen,
+                    work,
+                    query_slots,
+                },
+                &control.cancelled,
+            )?;
+            return Ok(json!({"status":"stopped"}));
+        }
         let library = Library::open(library_path)?;
         match command {
+            #[cfg(feature = "server")]
+            Command::Serve { .. } => unreachable!("handled above"),
+            Command::Token { command } => match command {
+                TokenCommand::Create { name } => value(library.create_token(&name, &control)?),
+                TokenCommand::List => value(library.tokens(&control)?),
+                TokenCommand::Revoke { id } => {
+                    library.revoke_token(&id, &control)?;
+                    Ok(json!({"status":"revoked"}))
+                }
+            },
+            Command::Sync { command } => {
+                let remote = |args: RemoteArgs| -> Result<hawk_scope::remote::Remote> {
+                    let token = std::env::var("HAWK_SCOPE_TOKEN").map_err(|_| {
+                        Error::new(
+                            "invalid_arguments",
+                            "Set HAWK_SCOPE_TOKEN to your token for the shared library",
+                        )
+                    })?;
+                    Ok(hawk_scope::remote::Remote::new(&args.remote, &token))
+                };
+                match command {
+                    SyncCommand::Join { remote: args } => {
+                        value(remote(args)?.create_copy(&library, &control)?)
+                    }
+                    SyncCommand::Push { remote: args } => {
+                        value(remote(args)?.push(&library, &control)?)
+                    }
+                    SyncCommand::Pull { remote: args } => {
+                        value(remote(args)?.pull(&library, &control)?)
+                    }
+                    SyncCommand::Now { remote: args } => {
+                        value(remote(args)?.sync(&library, &control)?)
+                    }
+                    SyncCommand::Status => value(library.sync_status(&control)?),
+                }
+            }
             Command::Repair => value(library.repair_publication(&control)?),
             Command::Names { command } => match command {
                 NamesCommand::Discover { robot } => {

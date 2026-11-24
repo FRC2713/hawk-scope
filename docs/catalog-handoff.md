@@ -401,7 +401,7 @@ reference consistency and one row per source without scanning telemetry.
 
 ## Measured alignment tolerance (story 3.17 follow-up)
 
-The current development target is metadata 15 / typed-payload layout 1 / SQL contract 4 / generator 4 / archive 6.
+The current development target is metadata 16 / typed-payload layout 1 / SQL contract 4 / generator 4 / archive 6.
 
 Exact-equality alignment never accepted a real log: WPILog anchors read the wall clock partway through the loop, and
 enable edges are logged once per 20 ms loop in a WPILog and once per device in a Hoot log. Each source's epoch offset is

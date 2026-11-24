@@ -7,6 +7,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub mod access;
 pub mod alignment;
 pub mod alignment_candidates;
 pub mod history;
@@ -20,6 +21,7 @@ mod publication;
 pub mod query;
 pub mod recovery;
 pub mod storage;
+pub mod sync;
 pub use storage::Library;
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
@@ -155,6 +157,17 @@ impl Drop for InterruptGuard {
 }
 pub(crate) fn id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+/// A stable identity derived from length-delimited parts, so every library that
+/// sees the same content assigns the same ID.
+pub(crate) fn derived_id(parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    format!("{:x}", hash.finalize())[..32].to_owned()
 }
 pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))

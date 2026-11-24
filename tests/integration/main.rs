@@ -24,3 +24,5 @@ mod readable_signals;
 mod readable_sql;
 mod real_fixtures;
 mod regeneration;
+mod server;
+mod sync;

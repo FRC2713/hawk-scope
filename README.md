@@ -278,7 +278,7 @@ Regeneration supports the current metadata schema, WPILog 1.0 with the current W
 
 ## Open a library
 
-Current libraries require metadata schema 15, telemetry layout `typed_payload` version 1 and archive format 6. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
+Current libraries require metadata schema 16, telemetry layout `typed_payload` version 1 and archive format 6. Only the current format is supported; earlier versions are rejected without migration. Import original logs into a new library when needed. Durable query relations are published by writers, and imports preserve raw-column order. Use `hawk-scope --library PATH repair` to reconstruct damaged definitions with supported ownership records.
 
 ## Measure lifecycle performance
 
@@ -325,7 +325,39 @@ Restore verifies archive paths (rejecting links), compatibility, file integrity,
 Restored libraries preserve IDs, relationships, practice metadata, provenance, exact observations and derived telemetry. After restore, `search`, `catalog`, and `query` work without the source library or external files. `regenerate --source SOURCE_ID` can rebuild telemetry from restored originals under the decoder compatibility rules above. The private restored catalog's DuckLake data root is relocated to the final directory before publication; no staged data path is needed afterward.
 
 Future durable entities must live in application tables so automatic table enumeration includes them. Their owning change must extend round-trip recovery acceptance with their types and relationships. New durable files outside the existing referenced-original convention must explicitly extend archive coverage and compatibility. Format 6 preserves application table data and logical column types, and restore reconstructs application-owned query views. Additional durable objects require explicit archive coverage before relying on them for recovery. Scheduling, cloud destinations and desktop backup controls are outside this feature.
+## Share a library with a team
 
+One machine serves the shared library. Everyone else keeps a full copy, works offline,
+and syncs when they're online.
+
+```powershell
+# On the server: create a token per person, then serve on loopback behind a TLS proxy.
+hawk-scope --library ./shared-library token create --name "Alex laptop"
+hawk-scope --library ./shared-library serve --listen 127.0.0.1:8750
+
+# On a laptop: make an empty folder into a copy, then sync after offline work.
+$env:HAWK_SCOPE_TOKEN = "hst_..."
+hawk-scope --library ./team-copy sync join --remote https://scope.example.org
+hawk-scope --library ./team-copy sync now --remote https://scope.example.org
+hawk-scope --library ./team-copy sync status
+```
+
+- **Sync order.** `sync now` pushes this copy's imports and edits, then pulls. The
+  server replays each edit with the same IDs. An edit made against data that changed
+  meanwhile becomes a conflict: it stays listed in `sync status` and its local effect
+  is replaced by the shared version. A copy can't pull while edits are unpushed.
+- **Content-derived IDs.** The same log imported on two laptops becomes one source.
+- **What's shared.** Telemetry, sessions, mappings, alignments, names and knowledge.
+  Query history stays on each machine. Regeneration isn't shared: the server
+  regenerates its own data, and a copy's regeneration is replaced at the next pull.
+- **Agents without a copy.** An agent can query the shared library directly over the
+  HTTP API with a token. Endpoints mirror the CLI and return the same envelope:
+  `/v1/names`, `/v1/catalog/{kind}`, `/v1/search`, `/v1/query`, `/v1/knowledge` and
+  `/v1/history`. Queries keep the CLI's read-only checks and limits; `--query-slots`
+  bounds how many run at once.
+- **Tokens.** `token list` and `token revoke --id ID` manage them. Only hashes are
+  stored, and tokens never leave the server's library. A revoked token keeps working
+  for up to a minute on a running server.
 
 ### Library maintenance and compatibility
 

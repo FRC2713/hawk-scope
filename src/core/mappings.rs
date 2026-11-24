@@ -219,7 +219,7 @@ impl Library {
     }
 
     pub fn create_signal(&self, robot: &str, input: &SignalInput, c: &Control) -> Result<Signal> {
-        self.save_signal(robot, None, input, c)
+        self.save_signal_as(robot, &id(), None, input, &sync::Origin::local(), c)
     }
     pub fn update_signal(
         &self,
@@ -229,15 +229,27 @@ impl Library {
         input: &SignalInput,
         c: &Control,
     ) -> Result<Signal> {
-        self.save_signal(robot, Some((signal, expected_revision)), input, c)
+        self.save_signal_as(
+            robot,
+            signal,
+            Some(expected_revision),
+            input,
+            &sync::Origin::local(),
+            c,
+        )
     }
-    fn save_signal(
+    /// Create the signal with this ID when `expected_revision` is None, else update it.
+    pub(crate) fn save_signal_as(
         &self,
         robot: &str,
-        existing: Option<(&str, i64)>,
+        signal_id: &str,
+        expected_revision: Option<i64>,
         input: &SignalInput,
+        origin: &sync::Origin,
         c: &Control,
     ) -> Result<Signal> {
+        let existing = expected_revision.map(|revision| (signal_id, revision));
+        let submitted = input;
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
@@ -245,6 +257,18 @@ impl Library {
         conn.execute_batch("BEGIN")?;
         if let Some((signal, revision)) = existing {
             check_revision(&conn, robot, signal, revision)?;
+        } else {
+            let taken: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM catalog.signals WHERE id=?)",
+                [signal_id],
+                |r| r.get(0),
+            )?;
+            if taken {
+                return Err(Error::new(
+                    "conflict",
+                    "A shared signal with this ID already exists",
+                ));
+            }
         }
         let mut canonical = input.clone();
         canonical.field_ids.clear();
@@ -294,7 +318,7 @@ impl Library {
                 ));
             }
         }
-        let signal = existing.map(|v| v.0.to_owned()).unwrap_or_else(id);
+        let signal = signal_id.to_owned();
         let revision = existing.map(|v| v.1 + 1).unwrap_or(1);
         if existing.is_some() {
             delete_rows(&conn, &signal)?;
@@ -318,6 +342,16 @@ impl Library {
         super::names::reserve_signals(&conn)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         super::publication::publish(&conn, robot, c)?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::SaveSignal {
+                robot_id: robot.into(),
+                signal_id: signal.clone(),
+                expected_revision,
+                input: submitted.clone(),
+            },
+        )?;
         c.check()?;
         let expected = Signal {
             id: signal,
@@ -349,6 +383,16 @@ impl Library {
                 "Confirm removal with this shared signal's ID. Source fields and logs are preserved",
             ));
         }
+        self.remove_signal_as(robot, signal, expected_revision, &sync::Origin::local(), c)
+    }
+    pub(crate) fn remove_signal_as(
+        &self,
+        robot: &str,
+        signal: &str,
+        expected_revision: i64,
+        origin: &sync::Origin,
+        c: &Control,
+    ) -> Result<()> {
         let _life = self.lifecycle(c)?;
         let _writer = self.writer(c)?;
         let conn = self.connect(false, c)?;
@@ -358,6 +402,15 @@ impl Library {
         delete_rows(&conn, signal)?;
         conn.execute_batch("UPDATE catalog.library SET modified_sequence=modified_sequence+1")?;
         super::publication::publish(&conn, robot, c)?;
+        sync::record(
+            &conn,
+            origin,
+            &sync::Operation::RemoveSignal {
+                robot_id: robot.into(),
+                signal_id: signal.into(),
+                expected_revision,
+            },
+        )?;
         c.check()?;
         let commit = conn.execute_batch("COMMIT");
         drop(_interrupt);
