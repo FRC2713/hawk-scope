@@ -17,6 +17,15 @@ pub struct Remote {
     agent: ureq::Agent,
     base: String,
     authorization: String,
+    progress: Option<Box<dyn Fn(SyncPhase) + Send + Sync>>,
+}
+
+/// Where a push or pull is, with actual counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncPhase {
+    Sending { done: usize, total: usize },
+    Downloading { done: usize, total: usize },
+    Applying,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -138,7 +147,20 @@ impl Remote {
             agent,
             base,
             authorization: format!("Bearer {token}"),
+            progress: None,
         })
+    }
+
+    /// Report each step of later pushes and pulls to `report`.
+    pub fn with_progress(mut self, report: impl Fn(SyncPhase) + Send + Sync + 'static) -> Self {
+        self.progress = Some(Box::new(report));
+        self
+    }
+
+    fn report(&self, phase: SyncPhase) {
+        if let Some(report) = &self.progress {
+            report(phase);
+        }
     }
 
     /// Connect with `HAWK_SCOPE_TOKEN`, or else the token saved by `sign-in`.
@@ -222,8 +244,11 @@ impl Remote {
     /// Push this copy's edits in order, uploading each imported log first.
     pub fn push(&self, library: &Library, c: &Control) -> Result<PushOutcome> {
         let mut outcome = PushOutcome::default();
-        for pending in library.pending_operations(c)? {
+        let pending = library.pending_operations(c)?;
+        let total = pending.len();
+        for (done, pending) in pending.into_iter().enumerate() {
             c.check()?;
+            self.report(SyncPhase::Sending { done, total });
             if let (Operation::Import(import), Some(original)) =
                 (&pending.operation, &pending.original)
             {
@@ -291,10 +316,13 @@ impl Remote {
                 files.push(original);
             }
         }
-        for file in files {
+        let total = files.len();
+        for (done, file) in files.iter().enumerate() {
             c.check()?;
-            self.download(&changes.change_id, &file, &directory.path().join(&file))?;
+            self.report(SyncPhase::Downloading { done, total });
+            self.download(&changes.change_id, file, &directory.path().join(file))?;
         }
+        self.report(SyncPhase::Applying);
         std::fs::write(
             directory.path().join("manifest.json"),
             serde_json::to_vec(&changes.change_set).map_err(|e| Error::new("serialization", e))?,

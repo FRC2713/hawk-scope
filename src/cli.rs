@@ -85,6 +85,13 @@ enum SyncCommand {
     Now,
     /// Show edits waiting to be pushed and the last pull.
     Status,
+    /// List edits the shared library didn't apply: conflicts and refused edits.
+    Problems,
+    /// Stop listing a reviewed conflict or refused edit.
+    Dismiss {
+        #[arg(long)]
+        id: String,
+    },
 }
 #[derive(Subcommand)]
 enum Command {
@@ -760,6 +767,11 @@ fn dispatch(
                     SyncCommand::Pull => value(copy()?.pull(&library, &control)?),
                     SyncCommand::Now => value(copy()?.sync(&library, &control)?),
                     SyncCommand::Status => value(library.sync_status(&control)?),
+                    SyncCommand::Problems => value(library.sync_problems(&control)?),
+                    SyncCommand::Dismiss { id } => {
+                        library.dismiss_problem(&id, &control)?;
+                        Ok(json!({"status": "dismissed"}))
+                    }
                 }
             }
             Command::Repair => value(library.repair_publication(&control)?),

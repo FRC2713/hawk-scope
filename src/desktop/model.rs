@@ -91,7 +91,16 @@ pub struct Catalog {
     pub signals: Vec<crate::core::mappings::Signal>,
     pub snapshot: String,
     pub names: Option<crate::core::names::Discovery>,
+    /// Present when this library is a copy of a shared library.
+    pub sync: Option<SyncSummary>,
 }
+
+#[derive(Clone)]
+pub struct SyncSummary {
+    pub status: crate::core::sync::SyncStatus,
+    pub problems: Vec<crate::core::sync::SyncProblem>,
+}
+
 impl Catalog {
     pub fn load(library: &Library, control: &Control) -> Result<Self> {
         if library.root.join("reset-in-progress").try_exists()? {
@@ -240,10 +249,20 @@ impl Catalog {
                 raw_relation: text(&row[10]),
             })
             .collect();
+        let status = library.sync_status(control)?;
+        let sync = if status.copy {
+            Some(SyncSummary {
+                problems: library.sync_problems(control)?,
+                status,
+            })
+        } else {
+            None
+        };
         Ok(Self {
+            sync,
             robots,
-            sessions,
             sources,
+            sessions,
             fields,
             signals: snapshot.signals(None, control)?,
             names: Some(snapshot.readable_names(None, control)?),

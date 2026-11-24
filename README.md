@@ -351,8 +351,13 @@ hawk-scope --library ./team-copy sync status
 
 - **Sync order.** `sync now` pushes this copy's imports and edits, then pulls. The
   server replays each edit with the same IDs. An edit made against data that changed
-  meanwhile becomes a conflict: it stays listed in `sync status` and its local effect
-  is replaced by the shared version. A copy can't pull while edits are unpushed.
+  meanwhile becomes a conflict: its local effect is replaced by the shared version,
+  and it stays listed (`sync problems`) until someone dismisses it (`sync dismiss
+  --id ID`). A copy can't pull while edits are unpushed.
+- **In the app.** A copy shows a Sync button in the toolbar with the number of edits
+  waiting or to review. Its window syncs with actual counts ("Downloading 4 of 12
+  files"), lists conflicts and refused edits with a Dismiss button beside each, and
+  asks for a token when the copy isn't signed in.
 - **Content-derived IDs.** The same log imported on two laptops becomes one source.
 - **What's shared.** Telemetry, sessions, mappings, alignments, names and knowledge.
   Query history stays on each machine. Regeneration isn't shared: the server

@@ -40,8 +40,9 @@ record the reasons in [decisions](decisions.md).
    4. **Sync sign-in.** Built: a copy remembers its server at `sync join`, and
       `sign-in`/`sign-out` keep the token in the OS keychain. Still to do: measure a
       pull of a real season's logs.
-   5. **Desktop sync status.** Show waiting uploads, pull progress and conflicts in the
-      Catalog view.
+   5. **Desktop sync status.** Built: a Sync button for copies with waiting and
+      to-review counts, progress with actual counts, sign-in, and conflicts and refused
+      edits listed with Dismiss (also `sync problems` and `sync dismiss`).
    6. **Deploy.** Server behind Caddy with the Slack sign-in, tokens, nightly backup to
       R2 and a restore drill.
 

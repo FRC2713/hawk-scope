@@ -9,6 +9,7 @@ mod log_ui;
 mod model;
 mod query_ui;
 mod signal_ui;
+mod sync_ui;
 
 use crate::core::{
     Control, Error, Library, Result,
@@ -227,6 +228,7 @@ struct Desktop {
     pending_history_id: Option<String>,
     history: history_ui::History,
     knowledge: knowledge_ui::Knowledge,
+    sync: sync_ui::SyncPanel,
     mutation: Option<Job<Mutation>>,
     intake: Intake,
     retired_reviews: Vec<Job<ImportBatchReview>>,
@@ -274,6 +276,7 @@ impl Desktop {
             pending_history_id: None,
             history: Default::default(),
             knowledge: Default::default(),
+            sync: Default::default(),
             mutation: None,
             intake: Intake::default(),
             retired_reviews: Vec::new(),
@@ -519,6 +522,7 @@ impl Desktop {
     }
     fn any_busy(&self) -> bool {
         self.knowledge.busy()
+            || self.sync.busy()
             || self.history.busy()
             || self.catalog_job.is_some()
             || self.practice_job.is_some()
@@ -533,6 +537,7 @@ impl Desktop {
     }
     fn user_work_running(&self) -> bool {
         self.signal_job.is_some()
+            || self.sync.running()
             || self.practice_job.is_some()
             || self.mutation.is_some()
             || self.query.job.is_some()
@@ -540,6 +545,7 @@ impl Desktop {
     fn cancel_all(&self) {
         self.history.cancel();
         self.knowledge.cancel();
+        self.sync.cancel();
         if let Some(job) = &self.signal_job {
             job.cancel();
         }
@@ -568,6 +574,9 @@ impl Desktop {
     fn poll(&mut self) {
         self.history.poll();
         self.knowledge.poll();
+        if self.sync.poll(&self.library) {
+            self.reload();
+        }
         if let Some(operation) = self.history.saved_retry.take() {
             if let Some(status) = &mut self.query.history_save {
                 if status.operation_id == operation {
@@ -838,6 +847,7 @@ impl Desktop {
                     if response.clicked() {
                         self.intake.visible = true;
                     }
+                    self.sync_button(ui);
                 });
             });
             if let Some(message) = self.notice.clone() {
@@ -1014,6 +1024,7 @@ impl Desktop {
         self.signal_window(&ctx);
         self.history_window(&ctx);
         self.knowledge_window(&ctx);
+        self.sync_window(&ctx);
         self.dialogs(&ctx);
         if self.any_busy() || self.closing {
             ctx.request_repaint_after(Duration::from_millis(50));

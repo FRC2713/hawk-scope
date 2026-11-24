@@ -91,6 +91,33 @@ impl Operation {
             Self::SaveKnowledge(_) => "save_knowledge",
         }
     }
+
+    /// What the edit did, in words a person recognizes.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::CreateRobot { name, .. } => format!("Create robot {name}"),
+            Self::Import(import) => {
+                let file = import
+                    .original_path
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&import.original_path);
+                format!("Import {file}")
+            }
+            Self::UpdatePractice {
+                name,
+                previous_name,
+                ..
+            } if name != previous_name => format!("Rename practice {previous_name} to {name}"),
+            Self::UpdatePractice { name, .. } => format!("Change tags of practice {name}"),
+            Self::SaveSignal { input, .. } => format!("Save signal {}", input.name),
+            Self::RemoveSignal { .. } => "Remove a signal".into(),
+            Self::SetQueryName { name, .. } => format!("Rename a query name to {name}"),
+            Self::EstablishAlignment { .. } => "Change a session's alignment".into(),
+            Self::ApplyAlignmentCandidate { .. } => "Apply an alignment".into(),
+            Self::SaveKnowledge(request) => format!("Save note {}", request.note.title),
+        }
+    }
 }
 
 /// The resolved placement of one imported log. Provenance paths are text from
@@ -192,6 +219,16 @@ pub enum OperationStatus {
 pub struct OperationOutcome {
     pub status: OperationStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Error>,
+}
+
+/// An edit the shared library didn't apply, kept until someone dismisses it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SyncProblem {
+    pub operation_id: String,
+    /// What the edit did, in words.
+    pub edit: String,
+    pub status: OperationStatus,
     pub error: Option<Error>,
 }
 
@@ -620,6 +657,55 @@ impl Library {
                 })
             })
             .collect()
+    }
+
+    /// Edits the shared library didn't apply, oldest first. A conflict's local effect
+    /// was replaced by the shared version at the next pull.
+    pub fn sync_problems(&self, c: &Control) -> Result<Vec<SyncProblem>> {
+        let conn = self.connect(true, c)?;
+        let mut statement = conn.prepare("SELECT operation_id,request_json,outcome_json FROM catalog.operations WHERE status IN ('conflict','rejected') ORDER BY sequence")?;
+        let rows = statement
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(operation_id, request, outcome)| {
+                let invalid = |e: serde_json::Error| Error::new("invalid_catalog", e);
+                let operation: Operation = serde_json::from_str(&request).map_err(invalid)?;
+                let outcome: OperationOutcome = serde_json::from_str(&outcome).map_err(invalid)?;
+                Ok(SyncProblem {
+                    operation_id,
+                    edit: operation.describe(),
+                    status: outcome.status,
+                    error: outcome.error,
+                })
+            })
+            .collect()
+    }
+
+    /// Stop listing a conflict or refused edit once someone has reviewed it.
+    pub fn dismiss_problem(&self, operation_id: &str, c: &Control) -> Result<()> {
+        let _life = self.lifecycle(c)?;
+        let _writer = self.writer(c)?;
+        let conn = self.connect(false, c)?;
+        conn.execute_batch("BEGIN")?;
+        let changed = conn.execute(
+            "UPDATE catalog.operations SET status='dismissed' WHERE operation_id=? AND status IN ('conflict','rejected')",
+            [operation_id],
+        )?;
+        if changed != 1 {
+            return Err(Error::new(
+                "missing_entity",
+                "This edit is no longer waiting for review",
+            ));
+        }
+        conn.execute_batch("COMMIT")?;
+        Ok(())
     }
 
     /// Record the server's answer to a pushed operation.

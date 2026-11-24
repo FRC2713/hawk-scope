@@ -329,6 +329,7 @@ fn catalog() -> Catalog {
         signals: vec![],
         snapshot: "2".into(),
         names: None,
+        sync: None,
     }
 }
 fn result() -> QueryResult {
@@ -3477,4 +3478,60 @@ fn readable_consumer_rendered_comparison_keeps_third_selected_session() {
             ["Readable robot", "new speed", 30.0]
         ])
     );
+}
+
+#[test]
+fn a_copy_shows_waiting_edits_problems_and_sign_in_beside_sync() {
+    use crate::core::sync::{OperationStatus, SyncProblem, SyncStatus};
+    let (_directory, mut app) = app();
+    assert!(!rendered_text(|ui| app.toolbar(ui)).contains("Sync"));
+    let status = SyncStatus {
+        library_id: "shared".into(),
+        copy: true,
+        remote: Some("https://scope.test".into()),
+        cursor: Some(7),
+        pending: 2,
+        conflicts: 1,
+        rejected: 0,
+    };
+    app.catalog.sync = Some(model::SyncSummary {
+        status: status.clone(),
+        problems: vec![],
+    });
+    assert!(rendered_text(|ui| app.toolbar(ui)).contains("Sync · 2 waiting"));
+    app.catalog.sync = Some(model::SyncSummary {
+        status,
+        problems: vec![SyncProblem {
+            operation_id: "op".into(),
+            edit: "Save signal pace".into(),
+            status: OperationStatus::Conflict,
+            error: Some(Error::new("stale_revision", "The signal changed first")),
+        }],
+    });
+    assert!(rendered_text(|ui| app.toolbar(ui)).contains("Sync · 1 to review"));
+
+    app.sync.visible = true;
+    let context = egui::Context::default();
+    let mut window = |app: &mut Desktop| {
+        frame(&context, vec![], |ui| app.sync_window(ui.ctx()));
+        output_text(&frame(&context, vec![], |ui| app.sync_window(ui.ctx())))
+    };
+    let text = window(&mut app);
+    for expected in [
+        "Shared library: https://scope.test",
+        "2 edits waiting to send.",
+        "Sync now",
+        "Conflict:",
+        "Save signal pace",
+        "The signal changed first",
+        "Dismiss",
+    ] {
+        assert!(text.contains(expected), "{expected} missing from {text}");
+    }
+    assert!(!text.contains("Token"));
+
+    app.sync.result = Some(Err(Error::new("signed_out", "Sign in first")));
+    let text = window(&mut app);
+    assert!(text.contains("Sign in to sync with the shared library."));
+    assert!(text.contains("Paste a token from https://scope.test/tokens."));
 }

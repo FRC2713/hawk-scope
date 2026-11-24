@@ -342,6 +342,26 @@ fn stale_edits_become_conflicts_and_the_copy_takes_the_shared_version() {
     );
     let status = copy.sync_status(&fixture::control()).unwrap();
     assert_eq!((status.pending, status.conflicts), (0, 1));
+
+    // The conflict is listed in words until someone dismisses it, once.
+    let problems = copy.sync_problems(&fixture::control()).unwrap();
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].edit, "Save signal pace");
+    assert_eq!(problems[0].status, OperationStatus::Conflict);
+    assert!(problems[0].error.is_some());
+    copy.dismiss_problem(&problems[0].operation_id, &fixture::control())
+        .unwrap();
+    assert!(copy.sync_problems(&fixture::control()).unwrap().is_empty());
+    assert_eq!(
+        copy.sync_status(&fixture::control()).unwrap().conflicts,
+        0
+    );
+    assert_eq!(
+        copy.dismiss_problem(&problems[0].operation_id, &fixture::control())
+            .unwrap_err()
+            .code,
+        "missing_entity"
+    );
 }
 
 #[test]
