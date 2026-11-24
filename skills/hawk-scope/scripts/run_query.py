@@ -236,9 +236,20 @@ def run(args, prepare=None, route_request=route):
     return record, path
 
 
+def report(record, path):
+    """Print what the agent needs; the full record stays in the evidence file."""
+    shown = {'evidence': str(path), 'outcome': record['outcome']}
+    for key in ('command', 'sql', 'http_status', 'diagnostic', 'response'):
+        if record.get(key) is not None:
+            shown[key] = record[key]
+    if record.get('response') is None and record.get('stderr'):
+        shown['stderr'] = record['stderr'][-2000:]
+    print(json.dumps(shown, ensure_ascii=False))
+
+
 def main():
     record, path = run(parser().parse_args())
-    print(json.dumps({'evidence': str(path), **record}, indent=2))
+    report(record, path)
     return 0 if record['outcome'] in ('complete', 'empty', 'limited') else 1
 
 

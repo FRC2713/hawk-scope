@@ -30,9 +30,11 @@ Choose the requested action before following the analysis steps below:
    the supplied executable and existing library, or the shared server address and
    token for remote mode (setup.md). If neither is set up, stop with the setup
    action needed. Never guess a library location. Import only when explicitly requested, following [import-contract.md](import-contract.md).
-2. Use the helper for `runtime`, `catalog robots`, `names discover --robot ID`, then robot-scoped `catalog
-   sessions`, `recordings`, `sources`, `fields`, `signal_names`, `alignments`,
-   `source_provenance` and `schema`. Retain the responses. Resolve the requested
+2. Use the helper for `catalog robots`, then `names discover --robot ID`: it lists
+   the robot's sessions, sources, readable columns and tested example SQL. Use the
+   robot-scoped `catalog sessions`, `recordings`, `sources`, `fields`, `signal_names`,
+   `alignments`, `source_provenance` or `schema` only for a question discovery leaves
+   open. Retain the responses. Resolve the requested
    names to unique identities and exact fields/types/relations. Missing or ambiguous
    identities or fields require reporting or clarification; do not substitute or
    broaden scope. Exact recorded paths share a typed column across sources on a robot. Inspect explicit mappings for different paths.

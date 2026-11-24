@@ -13,6 +13,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import remote  # noqa: E402
+import run_query  # noqa: E402
 
 
 def parser():
@@ -172,7 +173,7 @@ def run(args):
 
 def main():
     record, attempt = run(parser().parse_args())
-    print(json.dumps({'evidence': str(attempt), **record}, indent=2))
+    run_query.report(record, attempt)
     return 0 if record['outcome'] in ('saved', 'complete') else 1
 
 

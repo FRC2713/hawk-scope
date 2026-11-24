@@ -94,5 +94,5 @@ def run(args):
 
 if __name__ == '__main__':
     record, path = run(parser().parse_args())
-    print(json.dumps({'evidence': str(path), **record}, indent=2))
+    run_query.report(record, path)
     raise SystemExit(0 if record['outcome'] in ('complete', 'empty', 'limited') else 1)

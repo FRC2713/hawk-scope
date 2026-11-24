@@ -97,6 +97,23 @@ class AgentSkills(unittest.TestCase):
             paths.append(path)
         self.assertEqual(len(set(paths)), len(cases))
 
+    def test_printed_result_is_one_compact_line_without_raw_output(self):
+        response = {'api_version': 1, 'ok': True, 'data': dict(
+            columns=[{'name': 'x', 'logical_type': 'BIGINT', 'encoding': 'decimal_string'}],
+            rows=[['9007199254740993']], complete=True, run_id='r', snapshot_id='s')}
+        result = subprocess.CompletedProcess([], 0, json.dumps(response), '')
+        with patch.object(runner.subprocess, 'run', return_value=result), \
+                patch('sys.argv', ['run_query.py', '--cli', str(self.cli), '--library', str(self.library),
+                                   '--evidence', str(self.root / 'evidence'), 'query', '--sql', 'SELECT 1']), \
+                patch('builtins.print') as printed:
+            self.assertEqual(runner.main(), 0)
+        text = printed.call_args.args[0]
+        self.assertNotIn('\n', text)
+        shown = json.loads(text)
+        self.assertEqual((shown['outcome'], shown['sql'], shown['response']), ('complete', 'SELECT 1', response))
+        self.assertNotIn('stdout', shown)
+        self.assertEqual(json.loads(Path(shown['evidence']).read_text())['stdout'], json.dumps(response))
+
     def test_timeout_is_distinct_and_never_retries(self):
         with patch.object(runner.subprocess, 'run', side_effect=subprocess.TimeoutExpired(
                 ['cli'], 30, output=b'partial', stderr=b'stopped')) as execute:

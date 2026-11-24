@@ -46,6 +46,11 @@ For scoped discovery append `--robot ID` after `catalog fields` or `schema`.
 For SQL use `query --file C:\work\trial\question.sql --max-rows 1000
 --max-bytes 1048576`. Default finite bounds are 10,000 rows, 16 MiB and 30 seconds.
 Evidence receives a new UUID file per attempt; retain its path with the answer.
+Each helper prints one line of JSON: `evidence`, `outcome`, the command or SQL and
+the `response`; the full record is in the evidence file. Run each helper as one
+plain command with literal paths. Shell variables, `cd`, pipes and redirects add
+nothing, and each one needs the person's approval. Write SQL files inside the
+working directory.
 The CLI remains the authority for SQL validation. The helpers never launch the desktop, retry automatically, or modify configuration. Requested imports use run_import.py with explicit placement. History inspection and explicit reruns use run_history.py. Runtime overrides inherited
 from `HAWK_SCOPE_RUNTIME` are removed so the selected package supplies the runtime.
 
@@ -59,12 +64,10 @@ from the server's `/tokens` page in `HAWK_SCOPE_TOKEN`. Pass the address with
 environment and never write it to evidence. Plain `http` is accepted only for this
 computer. If either value is missing, ask for it; never paste a token into a command.
 
-```powershell
-python C:\work\trial\.claude\skills\hawk-scope\scripts\run_query.py --remote $env:HAWK_SCOPE_REMOTE --evidence C:\work\trial\evidence catalog robots
-```
+Write the address itself into the command; the token stays in the environment.
 
-```sh
-python3 scripts/run_query.py --remote "$HAWK_SCOPE_REMOTE" --evidence ./evidence catalog robots
+```powershell
+python C:\work\trial\.claude\skills\hawk-scope\scripts\run_query.py --remote https://scope.example.org --evidence C:\work\trial\evidence catalog robots
 ```
 
 Responses, outcomes and evidence files are the same as with the CLI; `http_status`
