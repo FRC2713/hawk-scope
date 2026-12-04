@@ -106,7 +106,6 @@ belong in tests, not here.
   using the bus `RobotEnable` before per-device enable strings. Why: real anchors run
   late by up to 2.65 s in startup loops but drift only 3–6 ms afterwards; exact equality
   never accepted a real log. Per-device enables flip up to 8 times for 4 real events.
-  Rules: README and `docs/catalog-handoff.md`.
 - **2026-11-22: One clock per source file.** Replaces continuity segments, which started
   a new segment at any earlier timestamp. Why: Hoot logs store frames late, so the full
   Q48 roboRIO log split into 2,341 segments and the CANivore import ran out of memory.
@@ -200,7 +199,7 @@ belong in tests, not here.
 - **2026-11-06: egui/eframe for the desktop.** A GPUI prototype worked but would have
   needed custom viewport navigation and plotting; egui_plot provides them. Rerun was
   rejected from earlier experience: poor results, hard to operate, very long builds.
-  This was a judgment of fit, not a benchmark. The prototype is in `historical/gpui`.
+  This was a judgment of fit, not a benchmark.
 - **2026-11-05: Out of scope:** in-app agent chat and model providers (Claude Code and
   Codex run outside the app), and autonomous anomaly detection.
 

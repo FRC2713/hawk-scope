@@ -91,7 +91,7 @@ Prepare the runtime first and choose an output directory that does not already e
 
 ## Runtime and behavior reference
 
-Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and egui desktop. Story 2.1 is **accepted**: implementation, review and automated verification passed, and the user confirmed the desktop journey and remaining Windows bundle acceptance. Evidence is recorded in [runtime-baseline.md](docs/runtime-baseline.md).
+Offline WPILog import, robot/session discovery, and read-only analytical SQL using one DuckLake catalog with SQLite WAL. The shared Rust core serves the CLI and egui desktop.
 
 Build with Rust 1.96.0 and native C/C++ build tools. Runtime packaging downloads pinned build inputs once; installed execution uses only local files:
 
@@ -102,7 +102,7 @@ cargo build --locked --features desktop
 python scripts/package_application.py --binary target/debug/hawk-scope.exe --output target/application
 ```
 
-The package command creates a new directory containing the executable, verified `runtime/<platform>/`, documentation, a hash manifest and, on Windows, app-local Visual C++ runtime DLLs. Its destination must not already exist. Use the executable without `.exe` on Linux/macOS; supply a release binary when preparing a release. Executables in the repository's target/debug or target/release build directories (including test deps) also find its runtime directory; `HAWK_SCOPE_RUNTIME` can explicitly select an extension directory. Missing or incompatible runtime files fail with an actionable error. The SQLite extension is rebuilt with SQLite 3.54.1 because the stock 2.0.0 extension embeds vulnerable SQLite 3.38.1. See the build evidence and pins in [runtime-baseline.md](docs/runtime-baseline.md).
+The package command creates a new directory containing the executable, verified `runtime/<platform>/`, documentation, a hash manifest and, on Windows, app-local Visual C++ runtime DLLs. Its destination must not already exist. Use the executable without `.exe` on Linux/macOS; supply a release binary when preparing a release. Executables in the repository's target/debug or target/release build directories (including test deps) also find its runtime directory; `HAWK_SCOPE_RUNTIME` can explicitly select an extension directory. Missing or incompatible runtime files fail with an actionable error. The SQLite extension is rebuilt with SQLite 3.54.1 because the stock 2.0.0 extension embeds vulnerable SQLite 3.38.1. The runtime manifest records the packaged extension hashes.
 
 The Windows bundle contains a repeatable installed CLI check. From its directory, run the following with a new evidence directory. It generates a synthetic log and records exact values, retention, duplicate handling, mutation rejection and runtime identity in `verification.json`; it does not delete or overwrite an existing library. Running this on the development host does not establish clean-host acceptance.
 
@@ -158,12 +158,12 @@ cargo test --locked --no-default-features
 cargo check --locked --features desktop
 $env:HAWK_SCOPE_Q5 = 'PRIVATE_Q5_PATH'
 $env:HAWK_SCOPE_PRACTICE = 'PRIVATE_PRACTICE_PATH'
-powershell -NoProfile -File scripts/verify-story-2-1.ps1
+cargo test --locked --no-default-features --test integration real_fixtures:: -- --ignored --nocapture
 ```
 
-The private-fixture check fails when either required fixture is unavailable; ordinary tests mark it explicitly ignored. Private logs, runtime binaries and generated telemetry are excluded from Git. The GPUI/SQLite experiment, its lockfile, tests and original README remain independently buildable in [historical/gpui](historical/gpui/README.md). Existing architecture/UX/experiment reports remain historical evidence.
+The private-fixture check fails when either required fixture is unavailable; ordinary tests mark it explicitly ignored. Private logs, runtime binaries and generated telemetry are excluded from Git.
 
-Development verification policy: Windows x64 is the incremental acceptance target. Linux x64 and Apple Silicon macOS remain supported build/delivery targets; their runtime, native desktop and packaging verification is deferred to release preparation, not required for individual stories or epic handoffs. See the initiative development platform verification policy and `docs/runtime-baseline.md`.
+CI runs on Windows x64. Release builds can also run on Linux x64 and Apple Silicon macOS through the workflow’s platform matrix.
 
 CI runs Windows on pushes and pull requests. For release preparation, manually dispatch `Native catalog builds` with `all_platforms` enabled to run the full supported matrix.
 
@@ -450,9 +450,7 @@ Keep backups with their matching runtime. Maintenance is not a corruption-repair
 
 ## Integrated catalog delivery
 
-See the [current interpretation and Epic 4 handoff](docs/interpretation-handoff.md) for the current contracts, the bundled comparison verifier and the pending person-performed native acceptance journey.
-
-See [catalog delivery and epic 3 handoff](docs/catalog-handoff.md) for packaged verification, named fixtures, operational budgets and the user-accepted native Windows checklist. The bundled verifier checks integrated catalog lifecycle operations; story 2.11 human acceptance was confirmed by the user on 2026-11-12.
+The Windows bundle includes `verification/verify-comparisons.ps1`. Run it with `-PackageDirectory` and a new `-EvidenceDirectory` to check interpreted comparisons, regeneration, and restore.
 
 ## Sample-driven analytical queries
 
@@ -625,16 +623,16 @@ use this version when reopening or restoring corrected libraries.
 ## Headless agent skills
 
 Use the portable Hawk Scope skill with Codex or Claude Code to discover a prepared
-library and answer scoped questions through bounded CLI queries. See
-[agent setup and verification](docs/agent-skills.md) for packaging, local installation,
-evidence capture and the pending person-performed acceptance checks.
+library and answer scoped questions through bounded CLI queries. Package the skill with
+`python scripts/package_agent_skills.py --output target/agent-skills` and follow
+the [installation instructions](skills/hawk-scope/setup.md).
 
 Ask for an offline HTML report to include findings, positional SVG charts, exact
 results, executed SQL and source context in one movable file. The packaged
 `write_report.py` renders retained query evidence without reopening the library.
 Reports use unique files under `<output-root>/reports/` (current directory by
 default), outside contributing libraries, with a 10,000-row / 16 MiB limit.
-See [report setup and verification](docs/agent-skills.md#offline-analysis-reports).
+See the [report instructions](skills/hawk-scope/report-contract.md).
 
 
 ### Sourced knowledge
@@ -643,8 +641,8 @@ Use `knowledge search --robot ID` or `--season YEAR` to recall applicable source
 notes; `--all` is explicit maintenance inspection. Use `knowledge get --id ID` to
 inspect retained evidence without executing SQL. Knowledge commands require an
 explicit `--library PATH`. Create/update consume bounded JSON with stable operation
-identities; updates require the expected revision. Knowledge requires metadata 12; archive 6 backups restore into new libraries. See [the knowledge handoff](docs/knowledge-handoff.md) and
-[agent contract](skills/hawk-scope/knowledge-contract.md) for requests and recovery.
+identities; updates require the expected revision. See the
+[knowledge contract](skills/hawk-scope/knowledge-contract.md) for requests and recovery.
 
 ### Query history
 
@@ -663,5 +661,4 @@ hawk-scope --library PATH history recover
 
 History-save status is separate from query outcome. Save retries never execute
 SQL. Search supports literal text, outcome, requested robot/session/source context,
-and `--before` cursors for older pages. See [history handoff](docs/history-handoff.md)
-for history behavior, recovery, limits and backup coverage.
+and `--before` cursors for older pages. See the [history contract](skills/hawk-scope/history-contract.md) for recovery and limits.

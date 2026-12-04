@@ -263,7 +263,7 @@ impl Library {
                     return Err(Error::new(
                         "runtime_missing",
                         format!(
-                            "Missing packaged extension: {}. Run scripts/package-runtime.ps1",
+                            "Missing packaged extension: {}. Run python scripts/package_runtime.py",
                             p.display()
                         ),
                     ));

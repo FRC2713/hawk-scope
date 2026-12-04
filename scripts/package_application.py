@@ -15,10 +15,6 @@ from package_agent_skills import source_state
 from hoot_dependency import hoot_source_dir
 
 ROOT = Path(__file__).resolve().parents[1]
-VERIFICATION_SCRIPTS = ('package_agent_skills.py', 'verify_agent_skills.py',
-    'verify_agent_journeys.py', 'verify_reports.py', 'verify_knowledge.py',
-    'verify_knowledge_viewer.py', 'verify_release.py', 'verify_release_recovery.py',
-    'verify_readable_delivery.py')
 PLATFORMS = {
     ("Windows", "AMD64"): "windows_amd64",
     ("Linux", "x86_64"): "linux_amd64",
@@ -88,21 +84,12 @@ def main():
     notices.mkdir(parents=True)
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md"]:
         shutil.copy2(hoot_source / name, notices / name)
-    (output / "docs").mkdir()
-    for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md", "release-handoff.md", "readable-sql-handoff.md"]:
-        shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
-    (output / "verification").mkdir()
-    (output / 'verification/scripts').mkdir()
-    for name in VERIFICATION_SCRIPTS:
-        shutil.copy2(ROOT / 'scripts' / name, output / 'verification/scripts' / name)
-    (output / 'verification/tests/fixtures').mkdir(parents=True)
-    shutil.copy2(ROOT / 'tests/fixtures/readable-expected.json',
-                 output / 'verification/tests/fixtures/readable-expected.json')
-    shutil.copy2(ROOT / 'tests/fixtures/comparison-expected.json',
-                 output / 'verification/tests/fixtures/comparison-expected.json')
-    shutil.copy2(ROOT / "tests/fixtures/synthetic-two-double.hoot", output / "verification/synthetic-two-double.hoot")
-    shutil.copy2(ROOT / "tests/fixtures/comparison-expected.json", output / "verification/comparison-expected.json")
+    shutil.copytree(ROOT / "skills" / "hawk-scope", output / "skills" / "hawk-scope",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if platform.system() == "Windows":
+        (output / "verification").mkdir()
+        for name in ["synthetic-two-double.hoot", "comparison-expected.json"]:
+            shutil.copy2(ROOT / "tests" / "fixtures" / name, output / "verification" / name)
         for name in ["verify-installed.ps1", "verify-comparisons.ps1"]:
             shutil.copy2(ROOT / "scripts" / name, output / "verification" / name)
     files = {path.relative_to(output).as_posix(): digest(path)

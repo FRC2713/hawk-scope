@@ -142,7 +142,7 @@ fn small_mixed_type_import_matches_every_decoder_tuple() {
 }
 
 #[test]
-#[ignore = "requires private Q5 and practice fixtures; run verify-story-2-1.ps1"]
+#[ignore = "requires HAWK_SCOPE_Q5 and HAWK_SCOPE_PRACTICE fixture paths"]
 fn private_fixtures_match_pinned_record_api() {
     for env in ["HAWK_SCOPE_Q5", "HAWK_SCOPE_PRACTICE"] {
         let input = PathBuf::from(
