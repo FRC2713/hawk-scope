@@ -4,8 +4,9 @@ Synthetic data only; this is a fixture builder, not a decoder oracle.
 from pathlib import Path
 import re
 import struct
+from hoot_dependency import hoot_source_dir
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / "vendor/hoot-reader/src/huffman.rs").read_text(encoding="utf-8")
+source = (hoot_source_dir() / "src/huffman.rs").read_text(encoding="utf-8")
 book = source.split("const CODEBOOK: [(u16, u8); 257] = [", 1)[1].split("];", 1)[0]
 codes = [(int(a, 0), int(b)) for a, b in re.findall(r"\((0b[01]+|0x[0-9a-f]+|[0-9]+), ([0-9]+)\)", book)]
 assert len(codes) == 257

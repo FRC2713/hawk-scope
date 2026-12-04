@@ -172,7 +172,7 @@ Imports accept multiple paths: `hawk-scope --library PATH import --robot ROBOT_I
 
 ### Hoot intake and recording boundaries
 
-Hoot decoding is built in: the raw reader is vendored from `hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984`, MIT OR Apache-2.0. See `vendor/hoot-reader/UPSTREAM.md`; packages include its licenses/notices. `runtime` reports both decoder identities.
+Hawk Scope uses the raw reader from the `hoot-polars` Git revision pinned in `Cargo.toml`, with default features disabled. Application packages include its licenses and third-party notices under `licenses/hoot-polars`. Run `hawk-scope runtime` to see both decoder revisions.
 
 Choose a destination explicitly for Hoot:
 

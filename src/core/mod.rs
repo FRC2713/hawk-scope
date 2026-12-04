@@ -212,8 +212,8 @@ pub(crate) fn runtime_dir() -> Result<PathBuf> {
     }
 }
 
-impl From<hoot_reader::HootError> for Error {
-    fn from(e: hoot_reader::HootError) -> Self {
+impl From<hoot_polars::HootError> for Error {
+    fn from(e: hoot_polars::HootError) -> Self {
         Self::new("decode", e)
     }
 }

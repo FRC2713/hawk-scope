@@ -12,6 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from package_agent_skills import source_state
+from hoot_dependency import hoot_source_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFICATION_SCRIPTS = ('package_agent_skills.py', 'verify_agent_skills.py',
@@ -72,6 +73,7 @@ def main():
         for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
             if name not in {path.name.lower() for path in crt_files}:
                 raise RuntimeError(f"Missing Windows runtime dependency: {crt / name}")
+    hoot_source = hoot_source_dir()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     shutil.copy2(binary, output / ("hawk-scope.exe" if platform.system() == "Windows" else "hawk-scope"))
@@ -82,10 +84,10 @@ def main():
     for path in crt_files:
         shutil.copy2(path, output / path.name)
     shutil.copy2(ROOT / "README.md", output / "README.md")
-    notices = output / "licenses" / "hoot-reader"
+    notices = output / "licenses" / "hoot-polars"
     notices.mkdir(parents=True)
-    for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "UPSTREAM.md"]:
-        shutil.copy2(ROOT / "vendor" / "hoot-reader" / name, notices / name)
+    for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md"]:
+        shutil.copy2(hoot_source / name, notices / name)
     (output / "docs").mkdir()
     for name in ["runtime-baseline.md", "desktop-redesign-verification.md", "catalog-handoff.md", "interpretation-handoff.md", "agent-skills.md", "knowledge-handoff.md", "history-handoff.md", "release-handoff.md", "readable-sql-handoff.md"]:
         shutil.copy2(ROOT / "docs" / name, output / "docs" / name)

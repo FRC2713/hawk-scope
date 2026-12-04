@@ -12,7 +12,7 @@ pub(crate) mod regenerate;
 pub(super) mod signal_registry;
 pub use regenerate::RegenerationOutcome;
 pub mod review;
-pub const HOOT_DECODER: &str = "hoot-polars@9e61d0695fd5b401fec48f2626d124a1d74bd984/raw-vendored";
+pub const HOOT_DECODER: &str = "hoot-polars@25b10bfc5d03bb92200e3aa092fa4061ca5cc415";
 pub const DECODER: &str = "wpilog-polars@fb2a65bae3a825692f5dfb43dd1f102385208977";
 #[derive(Debug, Clone, Serialize)]
 pub struct ImportOutcome {
@@ -46,11 +46,11 @@ struct Assignment {
     run_directory: Option<PathBuf>,
 }
 pub fn hoot_evidence(path: &Path) -> serde_json::Value {
-    let header = (|| -> Result<hoot_reader::HootHeader> {
+    let header = (|| -> Result<hoot_polars::HootHeader> {
         require_regular_file(path)?;
-        let mut bytes = [0; hoot_reader::header::HEADER_LEN];
+        let mut bytes = [0; hoot_polars::header::HEADER_LEN];
         File::open(path)?.read_exact(&mut bytes)?;
-        Ok(hoot_reader::HootHeader::parse(&bytes)?)
+        Ok(hoot_polars::HootHeader::parse(&bytes)?)
     })();
     serde_json::json!({"filename_suggestion": path.file_stem().unwrap_or_default().to_string_lossy(), "header_evidence": header.as_ref().ok(), "header_error": header.as_ref().err(), "choices": ["create_session", "attach_session"], "association_inferred": false})
 }
@@ -146,8 +146,8 @@ fn loose_create_choice(
     Ok(None)
 }
 
-fn hoot_value(value: hoot_reader::SignalValue) -> Value {
-    use hoot_reader::SignalValue as H;
+fn hoot_value(value: hoot_polars::SignalValue) -> Value {
+    use hoot_polars::SignalValue as H;
     match value {
         H::Raw(v) => Value::Blob(v),
         H::Boolean(v) => Value::Boolean(v),
@@ -847,10 +847,10 @@ impl Library {
         progress(ImportPhase::Decoding { observations: 0 })?;
         let reader = DataLogReader::new(&bytes);
         let hoot_reader = if hoot {
-            Some(hoot_reader::HootReader::with_options(
+            Some(hoot_polars::HootReader::with_options(
                 &bytes,
-                hoot_reader::DecodeOptions {
-                    tail_policy: hoot_reader::TailPolicy::Lenient,
+                hoot_polars::DecodeOptions {
+                    tail_policy: hoot_polars::TailPolicy::Lenient,
                     ..Default::default()
                 },
             )?)
@@ -1817,8 +1817,8 @@ mod tests {
 }
 
 type PreparedHoot<'reader, 'bytes> = Option<(
-    &'reader hoot_reader::HootReader<'bytes>,
-    &'reader hoot_reader::SchemaReport,
+    &'reader hoot_polars::HootReader<'bytes>,
+    &'reader hoot_polars::SchemaReport,
 )>;
 
 fn prepare_fields(

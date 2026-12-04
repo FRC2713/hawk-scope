@@ -110,10 +110,10 @@ pub fn decode(path: &Path) -> Result<Corpus> {
         .and_then(|extension| extension.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("hoot"))
     {
-        let reader = hoot_reader::HootReader::with_options(
+        let reader = hoot_polars::HootReader::with_options(
             &bytes,
-            hoot_reader::DecodeOptions {
-                tail_policy: hoot_reader::TailPolicy::Lenient,
+            hoot_polars::DecodeOptions {
+                tail_policy: hoot_polars::TailPolicy::Lenient,
                 ..Default::default()
             },
         )?;
@@ -127,7 +127,7 @@ pub fn decode(path: &Path) -> Result<Corpus> {
         }
         for (sequence, update) in reader.updates(&schema.schema).enumerate() {
             let update = update?;
-            use hoot_reader::SignalValue as H;
+            use hoot_polars::SignalValue as H;
             let value = match update.value {
                 H::Raw(v) => Value::Blob(v),
                 H::Boolean(v) => Value::Boolean(v),

@@ -202,10 +202,10 @@ impl Library {
             ));
         }
         let hoot_reader = if hoot {
-            Some(hoot_reader::HootReader::with_options(
+            Some(hoot_polars::HootReader::with_options(
                 &bytes,
-                hoot_reader::DecodeOptions {
-                    tail_policy: hoot_reader::TailPolicy::Lenient,
+                hoot_polars::DecodeOptions {
+                    tail_policy: hoot_polars::TailPolicy::Lenient,
                     ..Default::default()
                 },
             )?)

@@ -6,7 +6,7 @@ use hawk_scope::core::{
     },
     query::Limits,
 };
-use hoot_reader::{DecodeOptions, HootReader, SignalValue, TailPolicy};
+use hoot_polars::{DecodeOptions, HootReader, SignalValue, TailPolicy};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -70,7 +70,7 @@ fn verify_observations(input: &Path) {
     let report = reader.infer_schema().unwrap();
     let updates = reader
         .updates(&report.schema)
-        .collect::<hoot_reader::Result<Vec<_>>>()
+        .collect::<hoot_polars::Result<Vec<_>>>()
         .unwrap();
     let reopened = Library::open(directory.path()).unwrap();
     let fields = reopened
